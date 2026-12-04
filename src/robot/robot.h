@@ -1,0 +1,67 @@
+#pragma once
+
+#include "physics.h"
+#include "neat/neat_genome.h"
+#include <vector>
+#include <string>
+#include <cstdint>
+
+namespace mech {
+
+class Robot {
+public:
+    Robot() = delete;
+
+    Robot(int inputCount, int outputCount);
+
+    // Build a default 2D walker robot (chest + 2 legs + thrusters) in the physics world.
+    // ownerId is used for collision filtering: robots with different ownerIds do not collide
+    void buildDefault(PhysicsWorld& world, double startX = 0.0, double startY = 3.0, int ownerId = -1);
+
+    // Read sensor inputs into a vector (size = inputCount)
+    std::vector<double> getInputs() const;
+
+    // Apply network outputs to actuators
+    void applyOutputs(const std::vector<double>& outputs);
+
+    // Update fitness based on current state
+    void updateScore();
+    void finalizeScore();
+
+    double fitness() const { return _network.fitness; }
+    void setFitness(double f) { _network.fitness = f; }
+
+    NEATGenome& network() { return _network; }
+    const NEATGenome& network() const { return _network; }
+
+    Vec2 getPosition() const;
+
+    void setVisible(bool /*visible*/) {}
+
+    int inputCount = 0;
+    int outputCount = 0;
+
+    // Body accessors for rendering (public)
+    const std::vector<uint32_t>& bodyIdList() const { return bodyIds; }
+    uint32_t chestId() const { return chestBodyId; }
+    PhysicsWorld* worldPtr() const { return world; }
+    Body* bodyById(uint32_t id) const;
+
+private:
+    NEATGenome _network;
+    double _curentFitness = 0.0;
+    double _recordHeight = 0.0;
+    bool _recordHeightSet = false;
+
+    PhysicsWorld* world = nullptr;
+    uint32_t chestBodyId = 0;
+    std::vector<uint32_t> bodyIds;
+    std::vector<uint32_t> hingeJointIndices;
+    std::vector<uint32_t> thrusterIndices;
+
+    // helpers to look up current objects
+    Joint* jointByIndex(uint32_t idx) const;
+    Thruster* thrusterByIndex(uint32_t idx) const;
+};
+
+} // namespace mech
