@@ -18,6 +18,12 @@ public:
     // ownerId is used for collision filtering: robots with different ownerIds do not collide
     void buildDefault(PhysicsWorld& world, double startX = 0.0, double startY = 3.0, int ownerId = -1);
 
+    // Build from an editable design (used by the editor). Mirrors buildDefault but uses
+    // the provided RobotDesign blueprint. startX/Y is an additional offset applied to every part.
+    struct DesignTag {};
+    void buildFromDesign(PhysicsWorld& world, const class RobotDesign& design, double startX = 0.0, double startY = 0.0, int ownerId = -1);
+    void buildFromDesignOffset(PhysicsWorld& world, const class RobotDesign& design, Vec2 offset, int ownerId = -1);
+
     // Read sensor inputs into a vector (size = inputCount)
     std::vector<double> getInputs() const;
 

@@ -21,6 +21,9 @@ set(SOURCES
   src/robot/robot.cpp
   src/render/renderer.cpp
   src/simulation.cpp
+  src/editor/robot_design.cpp
+  src/editor/ui_text.cpp
+  src/editor/editor.cpp
 )
 
 if(BUILD_GPU)

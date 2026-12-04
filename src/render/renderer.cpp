@@ -201,6 +201,48 @@ void Renderer::drawThruster(const Vec2& position, const Vec2& direction, double 
     glEnd();
 }
 
+void Renderer::pushUI() {
+    int fbW = _width, fbH = _height;
+    glfwGetFramebufferSize(_window, &fbW, &fbH);
+    glViewport(0,0,fbW,fbH);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(0, _width, 0, _height, -1, 1);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+}
+void Renderer::popUI() {
+    int fbW = _width, fbH = _height;
+    glfwGetFramebufferSize(_window, &fbW, &fbH);
+    glViewport(0,0,fbW,fbH);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(_projLeft, _projRight, _projBottom, _projTop, -1.0, 1.0);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+}
+void Renderer::setProjection(double left, double right, double bottom, double top) {
+    _projLeft = left; _projRight = right; _projBottom = bottom; _projTop = top;
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(left,right,bottom,top,-1,1);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+}
+void Renderer::beginFrameWithCamera(double left, double right, double bottom, double top) {
+    int fbW = _width, fbH = _height;
+    glfwGetFramebufferSize(_window, &fbW, &fbH);
+    glViewport(0,0,fbW,fbH);
+    glClearColor(0.07,0.09,0.12,1.0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    _projLeft = left; _projRight = right; _projBottom = bottom; _projTop = top;
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(left,right,bottom,top,-1,1);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+}
+
 void Renderer::drawGroundMarkers(double groundTopY, double fromX, double toX) {
     // Ensure fromX <= toX and snap to integer metre grid.
     if (fromX > toX) std::swap(fromX, toX);

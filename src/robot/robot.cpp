@@ -1,8 +1,10 @@
 #include "robot/robot.h"
+#include "editor/robot_design.h"
 #include "physics.h"
 #include "mech_math.h"
 #include <cmath>
 #include <algorithm>
+#include <unordered_map>
 
 namespace mech {
 
@@ -125,6 +127,77 @@ void Robot::buildDefault(PhysicsWorld& world_, double startX, double startY, int
     t2.force = 0;
     world->addThruster(t2);
     thrusterIndices.push_back((uint32_t)(world->thrusters.size() - 1));
+}
+
+void Robot::buildFromDesign(PhysicsWorld& world_, const RobotDesign& design, double startX, double startY, int ownerId) {
+    buildFromDesignOffset(world_, design, Vec2(startX, startY), ownerId);
+}
+void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& design, Vec2 offset, int ownerId) {
+    world = &world_;
+    bodyIds.clear();
+    hingeJointIndices.clear();
+    thrusterIndices.clear();
+    // allow the design to define mass etc; we need to map design ids -> bodies
+    std::unordered_map<int, Body*> idMap;
+    std::unordered_map<int, uint32_t> idToBodyId;
+    for (auto& dp : design.parts) {
+        auto body = std::make_unique<Body>(dp.mass);
+        body->shape = (dp.shape == DesignPart::Box) ? Body::Box : Body::Circle;
+        body->width = dp.width;
+        body->height = dp.height;
+        body->radius = dp.radius;
+        body->setMass(dp.mass);
+        body->position = dp.pos + offset;
+        body->angle = dp.angle;
+        body->friction = dp.friction;
+        body->restitution = dp.restitution;
+        body->ownerId = ownerId;
+        Body* raw = world->addBody(std::move(body));
+        idMap[dp.id] = raw;
+        idToBodyId[dp.id] = raw->id;
+        bodyIds.push_back(raw->id);
+    }
+    if (!design.parts.empty() && !bodyIds.empty()) {
+        // chest is first part's body
+        chestBodyId = bodyIds[0];
+    }
+    for (auto& dj : design.joints) {
+        auto itA = idMap.find(dj.bodyA);
+        auto itB = idMap.find(dj.bodyB);
+        if (itA==idMap.end() || itB==idMap.end()) continue;
+        Joint j;
+        j.type = Joint::Hinge;
+        j.a = itA->second;
+        j.b = itB->second;
+        // anchor needs to be offset as well (design stores world anchor at creation, which already includes original pos)
+        // So we offset by given offset
+        j.anchor = dj.anchor + offset;
+        j.localAnchorA = dj.localAnchorA;
+        j.localAnchorB = dj.localAnchorB;
+        j.hasLocalAnchors = dj.hasLocalAnchors;
+        j.maxForce = dj.maxForce;
+        j.maxMotorSpeed = dj.maxMotorSpeed;
+        j.motorEnabled = dj.motorEnabled;
+        j.motorSpeed = 0;
+        world->addJoint(j);
+        hingeJointIndices.push_back((uint32_t)(world->joints.size()-1));
+    }
+    for (auto& dt : design.thrusters) {
+        auto it = idMap.find(dt.body);
+        if (it==idMap.end()) continue;
+        Thruster t;
+        t.body = it->second;
+        t.localOffset = dt.localOffset;
+        t.localDirection = dt.localDirection;
+        t.force = 0;
+        world->addThruster(t);
+        thrusterIndices.push_back((uint32_t)(world->thrusters.size()-1));
+    }
+    // reset fitness tracking
+    _recordHeightSet = false;
+    _recordHeight = 0;
+    _curentFitness = 0;
+    setFitness(0);
 }
 
 Vec2 Robot::getPosition() const {

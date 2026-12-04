@@ -45,6 +45,7 @@ public:
 
     int width() const { return _width; }
     int height() const { return _height; }
+    void setSize(int w, int h) { _width = w; _height = h; }
 
     // Push a sub-viewport (e.g. for a zoomed follow-camera corner). Clips drawing
     // to the given pixel rect and sets up an orthographic projection for it.
@@ -52,6 +53,14 @@ public:
                          double left, double right, double bottom, double top);
     // Restore the full-framebuffer viewport and the main projection.
     void popSubViewport();
+
+    // UI overlay helpers (pixel coordinates, origin bottom-left)
+    void pushUI();
+    void popUI();
+
+    // Custom world projection (for editor camera)
+    void beginFrameWithCamera(double left, double right, double bottom, double top);
+    void setProjection(double left, double right, double bottom, double top);
 
 private:
     GLFWwindow* _window = nullptr;
