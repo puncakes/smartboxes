@@ -5,6 +5,7 @@
 #include <iostream>
 #include <cmath>
 #include <algorithm>
+#include <filesystem>
 
 namespace mech {
 
@@ -122,15 +123,8 @@ void RobotDesign::recomputeLocalAnchors(DesignJoint& j) {
     auto* a = findPart(j.bodyA);
     auto* b = findPart(j.bodyB);
     if (!a || !b) return;
-    // local = worldAnchor - bodyPos rotated by -angle (angle is 0 initially, but handle general)
-    // For now assume angle 0 at creation, so local = anchor - pos
-    // If angle non-zero, need to unrotate
-    double ca = std::cos(-a->angle), sa = std::sin(-a->angle);
-    Vec2 da = j.anchor - a->pos;
-    j.localAnchorA = Vec2(da.x*ca - da.y*sa, da.x*sa + da.y*ca);
-    double cb = std::cos(-b->angle), sb = std::sin(-b->angle);
-    Vec2 db = j.anchor - b->pos;
-    j.localAnchorB = Vec2(db.x*cb - db.y*sb, db.x*sb + db.y*cb);
+    j.localAnchorA = toLocalSpace(j.anchor - a->pos, a->angle);
+    j.localAnchorB = toLocalSpace(j.anchor - b->pos, b->angle);
     j.hasLocalAnchors = true;
 }
 
@@ -492,11 +486,50 @@ bool RobotDesign::saveToFile(const std::string& path) const {
     return f.good();
 }
 bool RobotDesign::loadFromFile(const std::string& path) {
-    std::ifstream f(path);
-    if (!f) return false;
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return fromJsonString(ss.str());
+    namespace fs = std::filesystem;
+    std::vector<std::string> candidates;
+    candidates.reserve(6);
+    candidates.push_back(path);
+    bool isAbs = !path.empty() && (path[0]=='/' || path[0]=='\\' || (path.size()>=2 && path[1]==':'));
+    if (!isAbs) {
+        candidates.push_back("../" + path);
+        candidates.push_back("../../" + path);
+        candidates.push_back("../../../" + path);
+        try {
+            fs::path cwd = fs::current_path();
+            candidates.push_back((cwd / path).string());
+            candidates.push_back((cwd.parent_path() / path).string());
+            candidates.push_back((cwd.parent_path().parent_path() / path).string());
+        } catch(...) {}
+    }
+    // Deduplicate while preserving order
+    {
+        std::vector<std::string> uniq;
+        for (auto &c : candidates) {
+            if (std::find(uniq.begin(), uniq.end(), c)==uniq.end()) uniq.push_back(c);
+        }
+        candidates.swap(uniq);
+    }
+    for (auto &p : candidates) {
+        std::ifstream f(p);
+        if (!f) continue;
+        std::stringstream ss;
+        ss << f.rdbuf();
+        std::string content = ss.str();
+        if (content.empty()) continue;
+        // Basic check: must contain at least "parts"
+        if (fromJsonString(content)) {
+            if (p != path) std::cout << "Loaded design from " << p << " (requested " << path << ")\n";
+            return true;
+        } else {
+            std::cerr << "Failed to parse " << p << "\n";
+            return false;
+        }
+    }
+    std::cerr << "Failed to load " << path << " (tried ";
+    for (size_t i=0;i<candidates.size();++i){ if(i) std::cerr<<", "; std::cerr<<candidates[i]; }
+    std::cerr << ")\n";
+    return false;
 }
 
 } // namespace mech

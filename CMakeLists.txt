@@ -3,6 +3,7 @@ project(NeuralMechCPP LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(glfw3 REQUIRED)
 find_package(box2d CONFIG REQUIRED)
@@ -48,7 +49,21 @@ else()
   )
 endif()
 
-set_target_properties(neuralmech PROPERTIES
-  CXX_EXTENSIONS OFF
-  POSITION_INDEPENDENT_CODE ON
-)
+set_target_properties(neuralmech PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+if(MSVC)
+  target_compile_options(neuralmech PRIVATE /W4)
+else()
+  target_compile_options(neuralmech PRIVATE -Wall -Wextra -Wpedantic
+    -Wno-unused-private-field) # nn_gpu _max* fields are intentionally unused on Apple
+endif()
+
+# Make example JSONs available next to the binary regardless of CWD (fixes “Failed to load example_robot.json” when running from build/)
+foreach(json robot.json example_robot.json)
+  if(EXISTS "${CMAKE_SOURCE_DIR}/${json}")
+    add_custom_command(TARGET neuralmech POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+              "${CMAKE_SOURCE_DIR}/${json}" "$<TARGET_FILE_DIR:neuralmech>/${json}"
+      COMMENT "Copying ${json} to binary dir")
+  endif()
+endforeach()

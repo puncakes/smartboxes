@@ -10,6 +10,17 @@
 
 namespace mech {
 
+namespace {
+// Recompute a joint's local anchors from its world anchor and the two body parts.
+inline void refreshJointLocals(DesignJoint& j, const DesignPart* a, const DesignPart* b) {
+    if (!a || !b) return;
+    j.localAnchorA = toLocalSpace(j.anchor - a->pos, a->angle);
+    j.localAnchorB = toLocalSpace(j.anchor - b->pos, b->angle);
+    j.hasLocalAnchors = true;
+}
+} // namespace
+
+
 // Base layout constants (before UI scaling) - kept for reference, actual values from Editor::topBarH() etc.
 // Base: topBarH()=28, toolBarH()=30, statusH()=22, rightPanelW()=270 at 1000x700
 
@@ -268,12 +279,17 @@ void Editor::loadDesign(){
 void Editor::startSimulation(){
     if (_simulating) return;
     _simulating = true;
+    _simPopulationMode = false;
     _simTime = 0;
+    _simGenTime = 0;
+    _simGeneration = 0;
+    _simRobots.clear();
     // rebuild sim world
     _simWorld.clearDynamic();
     ensureGround();
-    // ensure design gravity
+    // ensure design gravity and timestep from params (keeps edits in sync)
     _simWorld.gravity = _design.gravity;
+    _simWorld.timeStep = _simParams.timeStep;
 
     int inputCount = _design.inputCountNeeded();
     int outputCount = _design.outputCountNeeded();
@@ -392,47 +408,49 @@ void Editor::onMouseButton(int button, int action, int mods){
     // File dialog modal takes priority
     if (_showSaveDialog || _showLoadDialog){
         if (isPress && button==GLFW_MOUSE_BUTTON_LEFT){
-            // dialog geometry (centered) - percentage based
-            double dw=wPct(420), dh=hPct(180);
+            // dialog geometry must match renderFileDialog() exactly
+            double dw=wPct(440), dh=hPct(190);
             double dx = (_winW - dw)*0.5;
             double dy = (_winH - dh)*0.5;
-            // filename field
-            UIRect field{dx+wPct(20), dy+hPct(80), dw-wPct(40), hPct(24)};
+            UIRect field{dx+wPct(14), dy+dh-hPct(80), dw-wPct(28), hPct(24)};
+            UIRect dialogRect{dx, dy, dw, dh};
+            UIRect okBtn{dx+dw-wPct(220), dy+hPct(18), wPct(90), hPct(28)};
+            UIRect cancelBtn{dx+dw-wPct(110), dy+hPct(18), wPct(90), hPct(28)};
             if (pointInRect(mx, uiY, field)){
+                _editingField=false; _editBuffer.clear();
+                if (!_editingFilename){
+                    _filenameEditBuf = _filename;
+                }
                 _editingFilename = true;
-                // set edit buffer to filename
-                _filenameEditBuf = _filename;
-                return;
-            } else {
-                _editingFilename = false;
-            }
-            // buttons
-            UIRect saveBtn{dx+wPct(40), dy+hPct(30), wPct(100), hPct(26)};
-            UIRect loadBtn{dx+wPct(40), dy+hPct(30), wPct(100), hPct(26)};
-            UIRect cancelBtn{dx+dw-wPct(140), dy+hPct(30), wPct(100), hPct(26)};
-            if (_showSaveDialog && pointInRect(mx,uiY,saveBtn)){
-                // commit filename
-                if (_editingFilename) {_filename = _filenameEditBuf; _editingFilename=false;}
-                saveDesign();
                 return;
             }
-            if (_showLoadDialog && pointInRect(mx,uiY,loadBtn)){
-                if (_editingFilename) {_filename = _filenameEditBuf; _editingFilename=false;}
-                loadDesign();
+            if (pointInRect(mx, uiY, okBtn)){
+                if (_editingFilename){
+                    _filename = _filenameEditBuf;
+                }
+                if (_showSaveDialog) saveDesign();
+                else loadDesign();
                 return;
             }
-            if (pointInRect(mx,uiY,cancelBtn)){
+            if (pointInRect(mx, uiY, cancelBtn)){
                 _showSaveDialog=false; _showLoadDialog=false; _editingFilename=false;
                 return;
             }
+            // Click inside dialog background - blur text field
+            if (pointInRect(mx, uiY, dialogRect)){
+                _editingFilename = false;
+                return;
+            }
+            // Click on dimmed background outside dialog - keep modal (consume click)
+            return;
         }
+        // Consume all mouse button events while modal is open (including release)
         return;
     }
 
     // Determine UI regions
     double topBarY0 = _winH - topBarH();
     double toolBarY0 = _winH - topBarH() - toolBarH();
-    double statusY1 = statusH();
     double rightPanelX0 = _winW - rightPanelW();
     // double canvasX0=0, canvasY0=statusH(), canvasX1=rightPanelX0, canvasY1=toolBarY0;
 
@@ -486,8 +504,8 @@ void Editor::onMouseButton(int button, int action, int mods){
             if (_openMenu==OpenMenu::File){
                 if (idx==0){ // New
                     _design.buildDefault(); select(SelType::None,-1);
-                } else if (idx==1){ _showSaveDialog=true; _filenameEditBuf=_filename; }
-                else if (idx==2){ _showLoadDialog=true; _filenameEditBuf=_filename; }
+                } else if (idx==1){ _editingField=false; _editBuffer.clear(); _showSaveDialog=true; _filenameEditBuf=_filename; _editingFilename=false; }
+                else if (idx==2){ _editingField=false; _editBuffer.clear(); _showLoadDialog=true; _filenameEditBuf=_filename; _editingFilename=false; }
                 else if (idx==3){ saveDesign(); }
                 else if (idx==4){ loadDesign(); }
             } else if (_openMenu==OpenMenu::Edit){
@@ -539,10 +557,12 @@ void Editor::onMouseButton(int button, int action, int mods){
             if (pointInRect(mx,uiY,jointR)) { _tool=Tool::AddJoint; _jointFirstBody=-1; return; }
             if (pointInRect(mx,uiY,thrusterR)) { _tool=Tool::AddThruster; return; }
             if (pointInRect(mx,uiY,delR)) { deleteSelected(); return; }
-            if (pointInRect(mx,uiY,saveR)) { _showSaveDialog=true; _filenameEditBuf=_filename; return; }
-            if (pointInRect(mx,uiY,loadR)) { _showLoadDialog=true; _filenameEditBuf=_filename; return; }
+            if (pointInRect(mx,uiY,saveR)) { _editingField=false; _editBuffer.clear(); _showSaveDialog=true; _filenameEditBuf=_filename; _editingFilename=false; return; }
+            if (pointInRect(mx,uiY,loadR)) { _editingField=false; _editBuffer.clear(); _showLoadDialog=true; _filenameEditBuf=_filename; _editingFilename=false; return; }
             if (pointInRect(mx,uiY,runR)) {
-                if (!_simulating) startSimulation(); else stopSimulation();
+                if (!_simulating) {
+                    if (_simParams.useEvolution) startPopulationSimulation(); else startSimulation();
+                } else stopSimulation();
                 return;
             }
         }
@@ -557,21 +577,25 @@ void Editor::onMouseButton(int button, int action, int mods){
     // Right panel clicks (properties)
     if (mx >= rightPanelX0){
         if (isPress && button==GLFW_MOUSE_BUTTON_LEFT){
-            // handle property field clicks
-            // Properties panel layout: starting at y = toolBarY0-hPct(10), going downwards
-            // We will replicate logic from renderPropertiesPanel for hit testing
-            // For brevity, we test a few known regions based on selType
-            // We'll iterate through property rows and check rects
-            double py = toolBarY0 - hPct(30);
-            // title not clickable
-            // If selType == None -> show global properties + list
-            // else show fields for selected object
-            // We'll dispatch based on selType
+            // Hit testing must exactly mirror renderPropertiesPanel() geometry.
+            // During simulation there are no editable fields in the right panel.
+            if (_simulating){
+                return;
+            }
+            double px = rightPanelX0; // _winW - rightPanelW()
+            double pyTop = _winH - topBarH() - toolBarH(); // == toolBarY0
+            // curY tracks the Y of the current label row in renderPropertiesPanel
+            double curY = pyTop - hPct(26); // "Properties" header Y
+            curY -= hPct(6); // line gap
+            // line at curY
+            curY -= hPct(18); // after header
 
-            // helper lambda to check field at y
-            auto checkField = [&](double rowY, const std::string& fieldName, const std::string& curVal, int partId)->bool{
-                UIRect valR{rightPanelX0+wPct(90), rowY, rightPanelW()-wPct(100), hPct(16)};
-                if (pointInRect(mx, uiY, valR)){
+            auto fieldRect = [&](double labelY)->UIRect{
+                return UIRect{px+wPct(100), labelY-hPct(2), rightPanelW()-wPct(120), hPct(16)};
+            };
+            auto checkFieldAt = [&](double labelY, const std::string& fieldName, const std::string& curVal, int partId)->bool{
+                UIRect fr = fieldRect(labelY);
+                if (pointInRect(mx, uiY, fr)){
                     beginEditField(fieldName, curVal, partId);
                     return true;
                 }
@@ -579,122 +603,104 @@ void Editor::onMouseButton(int button, int action, int mods){
             };
 
             if (_selType==SelType::None){
-                // World gravity
-                // row 1: gravY
-                double gy = py - hPct(50);
-                // field is "gravityY"
+                // Robot name row (not editable, just vertical space)
+                curY -= hPct(18);
+                // Gravity Y
                 {
                     std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<_design.gravity.y;
-                    if (checkField(gy, "gravityY", oss.str(), -1)) return;
+                    if (checkFieldAt(curY, "gravityY", oss.str(), -1)) return;
                 }
-                gy -= hPct(20);
-                // parts list: each part row clickable to select
-                gy -= hPct(30); // header
+                curY -= hPct(22);
+                // File: label (not interactive)
+                curY -= hPct(20);
+                // Body Parts header
+                // drawUIRect at px+8, curY-4, w-16,16 and label at curY
+                curY -= hPct(20);
+                // Parts list: each row is UIRect{px+10, curY-2, w-20,16}
                 for (size_t i=0;i<_design.parts.size();++i){
                     auto& p=_design.parts[i];
-                    UIRect rowR{rightPanelX0+wPct(10), gy, rightPanelW()-wPct(20), hPct(16)};
-                    if (pointInRect(mx, uiY, rowR)){
+                    UIRect row{px+wPct(10), curY-hPct(2), rightPanelW()-wPct(20), hPct(16)};
+                    if (pointInRect(mx, uiY, row)){
                         select(SelType::Part, p.id);
                         return;
                     }
-                    gy -= hPct(18);
+                    curY -= hPct(18);
+                    if (curY < statusH()+hPct(30)) break;
                 }
-                gy -= hPct(10);
-                // joints list
-                for (size_t i=0;i<_design.joints.size();++i){
-                    auto& j=_design.joints[i];
-                    UIRect rowR{rightPanelX0+wPct(10), gy, rightPanelW()-wPct(20), hPct(16)};
-                    if (pointInRect(mx, uiY, rowR)){
-                        select(SelType::Joint, j.id);
-                        return;
+                curY -= hPct(8);
+                if (curY > statusH()+hPct(40)){
+                    // Hinges header
+                    curY -= hPct(20);
+                    for (size_t i=0;i<_design.joints.size();++i){
+                        auto& j=_design.joints[i];
+                        UIRect row{px+wPct(10), curY-hPct(2), rightPanelW()-wPct(20), hPct(16)};
+                        if (pointInRect(mx, uiY, row)){
+                            select(SelType::Joint, j.id);
+                            return;
+                        }
+                        curY -= hPct(18);
+                        if (curY < statusH()+hPct(30)) break;
                     }
-                    gy -= hPct(18);
+                    curY -= hPct(8);
                 }
-                gy -= hPct(10);
-                for (size_t i=0;i<_design.thrusters.size();++i){
-                    auto& t=_design.thrusters[i];
-                    UIRect rowR{rightPanelX0+wPct(10), gy, rightPanelW()-wPct(20), hPct(16)};
-                    if (pointInRect(mx, uiY, rowR)){
-                        select(SelType::Thruster, t.id);
-                        return;
+                if (curY > statusH()+hPct(40)){
+                    // Thrusters header
+                    curY -= hPct(20);
+                    for (size_t i=0;i<_design.thrusters.size();++i){
+                        auto& t=_design.thrusters[i];
+                        UIRect row{px+wPct(10), curY-hPct(2), rightPanelW()-wPct(20), hPct(16)};
+                        if (pointInRect(mx, uiY, row)){
+                            select(SelType::Thruster, t.id);
+                            return;
+                        }
+                        curY -= hPct(18);
+                        if (curY < statusH()+hPct(30)) break;
                     }
-                    gy -= hPct(18);
                 }
-                // Sim params fields
+                curY -= hPct(4);
+                // Simulation Params header at curY
+                curY -= hPct(18);
+                // Population
                 {
-                    double baseY = py - hPct(50) - hPct(30) - (double)_design.parts.size()*hPct(18) - hPct(10) - (double)_design.joints.size()*hPct(18) - hPct(10) - (double)_design.thrusters.size()*hPct(18) - hPct(4);
-                    UIRect f{rightPanelX0+wPct(90), baseY, rightPanelW()-wPct(100), hPct(16)};
-                    if (pointInRect(mx, uiY, f)) { beginEditField("simPop", std::to_string(_simParams.population), -1); return; }
-                    baseY -= hPct(16);
-                    UIRect f2{rightPanelX0+wPct(90), baseY, rightPanelW()-wPct(100), hPct(16)};
-                    if (pointInRect(mx, uiY, f2)) { std::ostringstream oss; oss<<std::fixed<<std::setprecision(1)<<_simParams.duration; beginEditField("simDuration", oss.str(), -1); return; }
-                    baseY -= hPct(16);
-                    UIRect f3{rightPanelX0+wPct(90), baseY, rightPanelW()-wPct(100), hPct(16)};
-                    if (pointInRect(mx, uiY, f3)) { std::ostringstream oss; oss<<std::fixed<<std::setprecision(3)<<_simParams.timeStep; beginEditField("simTimeStep", oss.str(), -1); return; }
-                    baseY -= hPct(16);
-                    UIRect f4{rightPanelX0+wPct(90), baseY, rightPanelW()-wPct(100), hPct(16)};
-                    if (pointInRect(mx, uiY, f4)) { std::ostringstream oss; oss<<_simParams.generations; beginEditField("simGenerations", oss.str(), -1); return; }
-                    baseY -= hPct(16);
-                    UIRect f5{rightPanelX0+wPct(90), baseY, rightPanelW()-wPct(100), hPct(16)};
-                    if (pointInRect(mx, uiY, f5)) { std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<_simParams.mutationChance; beginEditField("simMutation", oss.str(), -1); return; }
-                    baseY -= hPct(14);
-                    UIRect tog{rightPanelX0+wPct(12), baseY-hPct(2), rightPanelW()-wPct(24), hPct(16)};
+                    std::ostringstream oss; oss<<_simParams.population;
+                    if (checkFieldAt(curY, "simPop", oss.str(), -1)) return;
+                }
+                curY -= hPct(16);
+                {
+                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(1)<<_simParams.duration;
+                    if (checkFieldAt(curY, "simDuration", oss.str(), -1)) return;
+                }
+                curY -= hPct(16);
+                {
+                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(3)<<_simParams.timeStep;
+                    if (checkFieldAt(curY, "simTimeStep", oss.str(), -1)) return;
+                }
+                curY -= hPct(16);
+                {
+                    std::ostringstream oss; oss<<_simParams.generations;
+                    if (checkFieldAt(curY, "simGenerations", oss.str(), -1)) return;
+                }
+                curY -= hPct(16);
+                {
+                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<_simParams.mutationChance;
+                    if (checkFieldAt(curY, "simMutation", oss.str(), -1)) return;
+                }
+                curY -= hPct(14);
+                {
+                    UIRect tog{px+wPct(12), curY-hPct(2), rightPanelW()-wPct(24), hPct(16)};
                     if (pointInRect(mx, uiY, tog)) { _simParams.useEvolution = !_simParams.useEvolution; return; }
                 }
             } else if (_selType==SelType::Part){
                 auto* p=_design.findPart(_selId);
                 if (!p) return;
-                double y = py - hPct(30);
-                // name field not editable for now (could be)
-                y -= hPct(20); // shape
-                y -= hPct(20); // posX
+                // Breadcrumb Robot > Part at curY
+                curY -= hPct(14);
+                // Title id:name at curY
+                curY -= hPct(18);
+                // line at curY+8 (not interactive)
+                // Shape row at curY
                 {
-                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<p->pos.x;
-                    if (checkField(y, "partPosX", oss.str(), p->id)) return;
-                }
-                y -= hPct(18);
-                {
-                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<p->pos.y;
-                    if (checkField(y, "partPosY", oss.str(), p->id)) return;
-                }
-                y -= hPct(18);
-                {
-                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<p->angle;
-                    if (checkField(y, "partAngle", oss.str(), p->id)) return;
-                }
-                y -= hPct(22); // physics header
-                y -= hPct(20);
-                {
-                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<p->mass;
-                    if (checkField(y, "partMass", oss.str(), p->id)) return;
-                }
-                y -= hPct(18);
-                {
-                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<p->friction;
-                    if (checkField(y, "partFriction", oss.str(), p->id)) return;
-                }
-                y -= hPct(18);
-                {
-                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<p->restitution;
-                    if (checkField(y, "partRestitution", oss.str(), p->id)) return;
-                }
-                y -= hPct(22); // size
-                y -= hPct(20);
-                if (p->shape==DesignPart::Box){
-                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<p->width;
-                    if (checkField(y, "partWidth", oss.str(), p->id)) return;
-                    y -= hPct(18);
-                    std::ostringstream oss2; oss2<<std::fixed<<std::setprecision(2)<<p->height;
-                    if (checkField(y, "partHeight", oss2.str(), p->id)) return;
-                } else {
-                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<p->radius;
-                    if (checkField(y, "partRadius", oss.str(), p->id)) return;
-                }
-                // shape toggle button at y+? we need to compute its y from renderPropertiesPanel
-                // In render, toggle is at shape row y = py-hPct(30)-20 = py-hPct(50)
-                {
-                    double toggleY = py - hPct(30) - hPct(20); // same as shape row
-                    UIRect tog{rightPanelX0+wPct(160), toggleY-hPct(2), wPct(50), hPct(14)};
+                    UIRect tog{px+wPct(160), curY-hPct(2), wPct(50), hPct(14)};
                     if (pointInRect(mx, uiY, tog)){
                         if (p->shape==DesignPart::Box){
                             double r = std::max(p->width, p->height)*0.5;
@@ -708,62 +714,139 @@ void Editor::onMouseButton(int button, int action, int mods){
                         return;
                     }
                 }
-                // delete button
+                curY -= hPct(18);
+                // Transform header at curY
+                curY -= hPct(10);
+                // line at curY+6
+                curY -= hPct(10);
+                // Pos X at curY
                 {
-                    double delY = y - hPct(10) - hPct(6);
-                    UIRect delR{rightPanelX0+wPct(12), delY, rightPanelW()-wPct(24), hPct(18)};
+                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<p->pos.x;
+                    if (checkFieldAt(curY, "partPosX", oss.str(), p->id)) return;
+                }
+                curY -= hPct(18);
+                {
+                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<p->pos.y;
+                    if (checkFieldAt(curY, "partPosY", oss.str(), p->id)) return;
+                }
+                curY -= hPct(18);
+                {
+                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<p->angle;
+                    if (checkFieldAt(curY, "partAngle", oss.str(), p->id)) return;
+                }
+                curY -= hPct(22);
+                // Physics header at curY
+                curY -= hPct(10);
+                // line at curY+6
+                curY -= hPct(10);
+                {
+                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<p->mass;
+                    if (checkFieldAt(curY, "partMass", oss.str(), p->id)) return;
+                }
+                curY -= hPct(18);
+                {
+                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<p->friction;
+                    if (checkFieldAt(curY, "partFriction", oss.str(), p->id)) return;
+                }
+                curY -= hPct(18);
+                {
+                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<p->restitution;
+                    if (checkFieldAt(curY, "partRestitution", oss.str(), p->id)) return;
+                }
+                curY -= hPct(22);
+                // Size header at curY
+                curY -= hPct(10);
+                // line at curY+6
+                curY -= hPct(10);
+                if (p->shape==DesignPart::Box){
+                    {
+                        std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<p->width;
+                        if (checkFieldAt(curY, "partWidth", oss.str(), p->id)) return;
+                    }
+                    curY -= hPct(18);
+                    {
+                        std::ostringstream oss2; oss2<<std::fixed<<std::setprecision(2)<<p->height;
+                        if (checkFieldAt(curY, "partHeight", oss2.str(), p->id)) return;
+                    }
+                    curY -= hPct(18);
+                } else {
+                    {
+                        std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<p->radius;
+                        if (checkFieldAt(curY, "partRadius", oss.str(), p->id)) return;
+                    }
+                    curY -= hPct(18);
+                }
+                curY -= hPct(10);
+                {
+                    UIRect delR{px+wPct(12), curY-hPct(6), rightPanelW()-wPct(24), hPct(18)};
                     if (pointInRect(mx, uiY, delR)){
                         deleteSelected();
                         return;
                     }
                 }
             } else if (_selType==SelType::MultiPart){
-                double y2 = py - hPct(30) - hPct(14) - hPct(18) - hPct(16);
-                UIRect f{rightPanelX0+wPct(90), y2, rightPanelW()-wPct(100), hPct(16)};
-                if (pointInRect(mx, uiY, f)) { beginEditField("multiMass", "", -1); return; }
-                y2 -= hPct(16);
-                UIRect f2{rightPanelX0+wPct(90), y2, rightPanelW()-wPct(100), hPct(16)};
-                if (pointInRect(mx, uiY, f2)) { beginEditField("multiFriction", "", -1); return; }
-                y2 -= hPct(16);
-                UIRect delR2{rightPanelX0+wPct(12), y2-hPct(6), rightPanelW()-wPct(24), hPct(18)};
-                if (pointInRect(mx, uiY, delR2)) { deleteSelectedMulti(); return; }
+                // Breadcrumb + title
+                curY -= hPct(14); // "Robot > Multi-Select" at curY (was -50 -> -64)
+                curY -= hPct(18); // "X parts selected" at -64 -> -82
+                // line at curY+8, "Bulk edit:" at curY (-82)
+                curY -= hPct(16); // after "Bulk edit:" -> -98
+                {
+                    if (checkFieldAt(curY, "multiMass", "", -1)) return;
+                }
+                curY -= hPct(16);
+                {
+                    if (checkFieldAt(curY, "multiFriction", "", -1)) return;
+                }
+                curY -= hPct(16);
+                {
+                    UIRect delR{px+wPct(12), curY-hPct(6), rightPanelW()-wPct(24), hPct(18)};
+                    if (pointInRect(mx, uiY, delR)) { deleteSelectedMulti(); return; }
+                }
             } else if (_selType==SelType::Joint){
                 auto* j=_design.findJoint(_selId);
                 if (!j) return;
-                double y = py - hPct(30);
-                y -= hPct(20); // bodyA
-                y -= hPct(20); // bodyB
-                y -= hPct(20); // ax
+                curY -= hPct(14); // "Robot > Joint" at -50 -> -64
+                curY -= hPct(18); // "Joint #id" at -64 -> -82
+                // line at curY+8, "Connections" at curY (-82)
+                curY -= hPct(14); // after "Connections" -> -96
+                // Body A row (not editable)
+                curY -= hPct(18); // -> -114
+                // Body B row
+                curY -= hPct(22); // -> -136 (extra gap before Anchor)
+                // Anchor header at curY (-136)
+                curY -= hPct(14); // -> -150
                 {
                     std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<j->anchor.x;
-                    if (checkField(y, "jointAx", oss.str(), j->id)) return;
+                    if (checkFieldAt(curY, "jointAx", oss.str(), j->id)) return;
                 }
-                y -= hPct(18);
+                curY -= hPct(18);
                 {
                     std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<j->anchor.y;
-                    if (checkField(y, "jointAy", oss.str(), j->id)) return;
+                    if (checkFieldAt(curY, "jointAy", oss.str(), j->id)) return;
                 }
-                y -= hPct(22);
-                y -= hPct(20);
+                curY -= hPct(22);
+                // Motor header at curY
+                curY -= hPct(14);
                 {
-                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<j->maxForce;
-                    if (checkField(y, "jointMaxForce", oss.str(), j->id)) return;
+                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(1)<<j->maxForce;
+                    if (checkFieldAt(curY, "jointMaxForce", oss.str(), j->id)) return;
                 }
-                y -= hPct(18);
+                curY -= hPct(18);
                 {
-                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<j->maxMotorSpeed;
-                    if (checkField(y, "jointMaxSpeed", oss.str(), j->id)) return;
+                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(1)<<j->maxMotorSpeed;
+                    if (checkFieldAt(curY, "jointMaxSpeed", oss.str(), j->id)) return;
                 }
-                y -= hPct(22);
-                // motorEnabled toggle is a button
-                UIRect toggleR{rightPanelX0+wPct(90), y, wPct(50), hPct(16)};
-                if (pointInRect(mx, uiY, toggleR)){
-                    j->motorEnabled = !j->motorEnabled;
-                    return;
-                }
-                y -= hPct(24);
+                curY -= hPct(18);
                 {
-                    UIRect delR{rightPanelX0+wPct(12), y, rightPanelW()-wPct(24), hPct(18)};
+                    UIRect t{px+wPct(100), curY-hPct(2), wPct(50), hPct(14)};
+                    if (pointInRect(mx, uiY, t)){
+                        j->motorEnabled = !j->motorEnabled;
+                        return;
+                    }
+                }
+                curY -= hPct(24);
+                {
+                    UIRect delR{px+wPct(12), curY-hPct(6), rightPanelW()-wPct(24), hPct(18)};
                     if (pointInRect(mx, uiY, delR)){
                         deleteSelected();
                         return;
@@ -772,36 +855,44 @@ void Editor::onMouseButton(int button, int action, int mods){
             } else if (_selType==SelType::Thruster){
                 auto* t=_design.findThruster(_selId);
                 if (!t) return;
-                double y = py - hPct(30);
-                y -= hPct(20); // body
-                y -= hPct(20); // offX
+                curY -= hPct(14); // breadcrumb
+                curY -= hPct(18); // title
+                // line at curY+8
+                // Body row at curY (-82)
+                curY -= hPct(18); // -> -100
+                // Offset (local) header at -100
+                curY -= hPct(14); // -> -114
                 {
                     std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<t->localOffset.x;
-                    if (checkField(y, "thrusterOffX", oss.str(), t->id)) return;
+                    if (checkFieldAt(curY, "thrusterOffX", oss.str(), t->id)) return;
                 }
-                y -= hPct(18);
+                curY -= hPct(18);
                 {
                     std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<t->localOffset.y;
-                    if (checkField(y, "thrusterOffY", oss.str(), t->id)) return;
+                    if (checkFieldAt(curY, "thrusterOffY", oss.str(), t->id)) return;
                 }
-                y -= hPct(20);
+                curY -= hPct(22);
+                // Direction header at curY
+                curY -= hPct(14);
                 {
                     std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<t->localDirection.x;
-                    if (checkField(y, "thrusterDirX", oss.str(), t->id)) return;
+                    if (checkFieldAt(curY, "thrusterDirX", oss.str(), t->id)) return;
                 }
-                y -= hPct(18);
+                curY -= hPct(18);
                 {
                     std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<t->localDirection.y;
-                    if (checkField(y, "thrusterDirY", oss.str(), t->id)) return;
+                    if (checkFieldAt(curY, "thrusterDirY", oss.str(), t->id)) return;
                 }
-                y -= hPct(20);
+                curY -= hPct(22);
                 {
-                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(2)<<t->maxForce;
-                    if (checkField(y, "thrusterMaxForce", oss.str(), t->id)) return;
+                    std::ostringstream oss; oss<<std::fixed<<std::setprecision(1)<<t->maxForce;
+                    if (checkFieldAt(curY, "thrusterMaxForce", oss.str(), t->id)) return;
                 }
-                y -= hPct(22);
+                curY -= hPct(22);
+                // hint "Drag thruster..." at curY
+                curY -= hPct(18);
                 {
-                    UIRect delR{rightPanelX0+wPct(12), y, rightPanelW()-wPct(24), hPct(18)};
+                    UIRect delR{px+wPct(12), curY-hPct(6), rightPanelW()-wPct(24), hPct(18)};
                     if (pointInRect(mx, uiY, delR)){
                         deleteSelected();
                         return;
@@ -1007,9 +1098,7 @@ void Editor::handleCanvasClick(Vec2 worldPos, int mods){
         if (pid==-1) return;
         auto* part=_design.findPart(pid);
         if (!part) return;
-        Vec2 delta = worldPos - part->pos;
-        double c=std::cos(-part->angle), s=std::sin(-part->angle);
-        Vec2 local(delta.x*c - delta.y*s, delta.x*s + delta.y*c);
+        Vec2 local = toLocalSpace(worldPos - part->pos, part->angle);
         Vec2 dir(0,1);
         int tid = _design.addThruster(pid, local, dir);
         if (tid!=-1){
@@ -1024,7 +1113,6 @@ void Editor::onCursorPos(double x,double y){
     int w,h;
     glfwGetWindowSize(_renderer.window(), &w,&h);
     _winW=w; _winH=h;
-    double uiY = _winH - y;
 
     Vec2 worldPos = screenToWorld(x,y);
     _lastWorldPos = worldPos;
@@ -1070,17 +1158,7 @@ void Editor::updateDrag(Vec2 worldPos){
             for (auto& j: _design.joints){
                 if (j.bodyA==pp->id || j.bodyB==pp->id){
                     j.anchor += moveDelta;
-                    auto* a=_design.findPart(j.bodyA);
-                    auto* b=_design.findPart(j.bodyB);
-                    if (a && b){
-                        double ca=std::cos(-a->angle), sa=std::sin(-a->angle);
-                        Vec2 da=j.anchor - a->pos;
-                        j.localAnchorA = Vec2(da.x*ca - da.y*sa, da.x*sa + da.y*ca);
-                        double cb=std::cos(-b->angle), sb=std::sin(-b->angle);
-                        Vec2 db=j.anchor - b->pos;
-                        j.localAnchorB = Vec2(db.x*cb - db.y*sb, db.x*sb + db.y*cb);
-                        j.hasLocalAnchors=true;
-                    }
+                    refreshJointLocals(j, _design.findPart(j.bodyA), _design.findPart(j.bodyB));
                 }
             }
         }
@@ -1095,18 +1173,7 @@ void Editor::updateDrag(Vec2 worldPos){
         for (auto& j: _design.joints){
             if (j.bodyA==p->id || j.bodyB==p->id){
                 j.anchor += moveDelta;
-                // recompute local anchors
-                auto* a=_design.findPart(j.bodyA);
-                auto* b=_design.findPart(j.bodyB);
-                if (a && b){
-                    double ca=std::cos(-a->angle), sa=std::sin(-a->angle);
-                    Vec2 da=j.anchor - a->pos;
-                    j.localAnchorA = Vec2(da.x*ca - da.y*sa, da.x*sa + da.y*ca);
-                    double cb=std::cos(-b->angle), sb=std::sin(-b->angle);
-                    Vec2 db=j.anchor - b->pos;
-                    j.localAnchorB = Vec2(db.x*cb - db.y*sb, db.x*sb + db.y*cb);
-                    j.hasLocalAnchors=true;
-                }
+                refreshJointLocals(j, _design.findPart(j.bodyA), _design.findPart(j.bodyB));
             }
         }
     } else if (_selType==SelType::Joint){
@@ -1114,17 +1181,7 @@ void Editor::updateDrag(Vec2 worldPos){
         if (!j) return;
         Vec2 newAnchor = _dragStartPartPos + delta;
         j->anchor = newAnchor;
-        auto* a=_design.findPart(j->bodyA);
-        auto* b=_design.findPart(j->bodyB);
-        if (a && b){
-            double ca=std::cos(-a->angle), sa=std::sin(-a->angle);
-            Vec2 da=j->anchor - a->pos;
-            j->localAnchorA = Vec2(da.x*ca - da.y*sa, da.x*sa + da.y*ca);
-            double cb=std::cos(-b->angle), sb=std::sin(-b->angle);
-            Vec2 db=j->anchor - b->pos;
-            j->localAnchorB = Vec2(db.x*cb - db.y*sb, db.x*sb + db.y*cb);
-            j->hasLocalAnchors=true;
-        }
+        refreshJointLocals(*j, _design.findPart(j->bodyA), _design.findPart(j->bodyB));
     } else if (_selType==SelType::Thruster){
         auto* t=_design.findThruster(_selId);
         if (!t) return;
@@ -1132,9 +1189,7 @@ void Editor::updateDrag(Vec2 worldPos){
         if (!part) return;
         // dragging thruster world pos -> recompute local offset
         Vec2 newWorldPos = _dragStartPartPos + delta;
-        Vec2 deltaLocal = newWorldPos - part->pos;
-        double c=std::cos(-part->angle), s=std::sin(-part->angle);
-        t->localOffset = Vec2(deltaLocal.x*c - deltaLocal.y*s, deltaLocal.x*s + deltaLocal.y*c);
+        t->localOffset = toLocalSpace(newWorldPos - part->pos, part->angle);
     }
 }
 
@@ -1150,6 +1205,34 @@ void Editor::onScroll(double xoff, double yoff){
 void Editor::onKey(int key, int scancode, int action, int mods){
     (void)scancode;
     if (action!=GLFW_PRESS && action!=GLFW_REPEAT) return;
+    // Dialog modals have absolute priority: background panel field must not receive input
+    if (_showSaveDialog || _showLoadDialog){
+        if (key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER){
+            if (_editingFilename){
+                _filename = _filenameEditBuf;
+                _editingFilename=false;
+                if (_showSaveDialog) saveDesign();
+                else if (_showLoadDialog) loadDesign();
+            } else {
+                // Allow Enter to confirm even when field not focused (save/load with current name)
+                if (_showSaveDialog) saveDesign();
+                else if (_showLoadDialog) loadDesign();
+            }
+            return;
+        } else if (key==GLFW_KEY_ESCAPE){
+            _editingField=false;
+            _editingFilename=false;
+            _editBuffer.clear();
+            _showSaveDialog=false;
+            _showLoadDialog=false;
+            return;
+        } else if (key==GLFW_KEY_BACKSPACE){
+            if (_editingFilename && !_filenameEditBuf.empty()) _filenameEditBuf.pop_back();
+            return;
+        }
+        // While dialog is open, all other keys go to char callback if editing, otherwise are consumed (modal)
+        return;
+    }
     // If editing text field, handle specially
     if (_editingField || _editingFilename){
         if (key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER){
@@ -1181,11 +1264,11 @@ void Editor::onKey(int key, int scancode, int action, int mods){
 
     // Global shortcuts
     if ((mods & GLFW_MOD_CONTROL) && key==GLFW_KEY_S){
-        _showSaveDialog=true; _filenameEditBuf=_filename; _editingFilename=false;
+        _editingField=false; _editBuffer.clear(); _showSaveDialog=true; _filenameEditBuf=_filename; _editingFilename=false;
         return;
     }
     if ((mods & GLFW_MOD_CONTROL) && key==GLFW_KEY_O){
-        _showLoadDialog=true; _filenameEditBuf=_filename; _editingFilename=false;
+        _editingField=false; _editBuffer.clear(); _showLoadDialog=true; _filenameEditBuf=_filename; _editingFilename=false;
         return;
     }
     if (key==GLFW_KEY_DELETE || key==GLFW_KEY_BACKSPACE){
@@ -1193,7 +1276,9 @@ void Editor::onKey(int key, int scancode, int action, int mods){
         return;
     }
     if (key==GLFW_KEY_SPACE){
-        if (_simulating) stopSimulation(); else startSimulation();
+        if (_simulating) stopSimulation(); else {
+            if (_simParams.useEvolution) startPopulationSimulation(); else startSimulation();
+        }
         return;
     }
     if (key==GLFW_KEY_R){
@@ -1264,6 +1349,12 @@ void Editor::onKey(int key, int scancode, int action, int mods){
 }
 
 void Editor::onChar(unsigned int cp){
+    if (_showSaveDialog || _showLoadDialog){
+        if (_editingFilename && cp>=32 && cp<127){
+            _filenameEditBuf.push_back((char)cp);
+        }
+        return;
+    }
     if (_editingField){
         if (cp>=32 && cp<127){
             _editBuffer.push_back((char)cp);
@@ -1313,16 +1404,7 @@ void Editor::applyEditBuffer(){
                 if (j.bodyA==p->id || j.bodyB==p->id){
                     // keep anchor relative? For property edit, we keep anchor fixed? But if body moves, anchor should stay? Let's keep anchor world same (joint stretches) – do nothing
                     // recompute local only if we want to keep anchor world same: update localAnchors
-                    auto* a=_design.findPart(j.bodyA);
-                    auto* b=_design.findPart(j.bodyB);
-                    if (a&&b){
-                        double ca=std::cos(-a->angle), sa=std::sin(-a->angle);
-                        Vec2 da=j.anchor - a->pos;
-                        j.localAnchorA = Vec2(da.x*ca - da.y*sa, da.x*sa + da.y*ca);
-                        double cb=std::cos(-b->angle), sb=std::sin(-b->angle);
-                        Vec2 db=j.anchor - b->pos;
-                        j.localAnchorB = Vec2(db.x*cb - db.y*sb, db.x*sb + db.y*cb);
-                    }
+                    refreshJointLocals(j, _design.findPart(j.bodyA), _design.findPart(j.bodyB));
                 }
             }
         }
@@ -1330,16 +1412,7 @@ void Editor::applyEditBuffer(){
             // update joint anchors to rotate? Keep world anchors, recompute locals
             for (auto& j: _design.joints){
                 if (j.bodyA==p->id || j.bodyB==p->id){
-                    auto* a=_design.findPart(j.bodyA);
-                    auto* b=_design.findPart(j.bodyB);
-                    if (a&&b){
-                        double ca=std::cos(-a->angle), sa=std::sin(-a->angle);
-                        Vec2 da=j.anchor - a->pos;
-                        j.localAnchorA = Vec2(da.x*ca - da.y*sa, da.x*sa + da.y*ca);
-                        double cb=std::cos(-b->angle), sb=std::sin(-b->angle);
-                        Vec2 db=j.anchor - b->pos;
-                        j.localAnchorB = Vec2(db.x*cb - db.y*sb, db.x*sb + db.y*cb);
-                    }
+                    refreshJointLocals(j, _design.findPart(j.bodyA), _design.findPart(j.bodyB));
                 }
             }
         }
@@ -1352,17 +1425,7 @@ void Editor::applyEditBuffer(){
         else if (f=="jointMaxSpeed") j->maxMotorSpeed=std::max(0.0,d);
         // recompute locals after anchor change
         if (f=="jointAx"||f=="jointAy"){
-            auto* a=_design.findPart(j->bodyA);
-            auto* b=_design.findPart(j->bodyB);
-            if (a&&b){
-                double ca=std::cos(-a->angle), sa=std::sin(-a->angle);
-                Vec2 da=j->anchor - a->pos;
-                j->localAnchorA = Vec2(da.x*ca - da.y*sa, da.x*sa + da.y*ca);
-                double cb=std::cos(-b->angle), sb=std::sin(-b->angle);
-                Vec2 db=j->anchor - b->pos;
-                j->localAnchorB = Vec2(db.x*cb - db.y*sb, db.x*sb + db.y*cb);
-                j->hasLocalAnchors=true;
-            }
+            refreshJointLocals(*j, _design.findPart(j->bodyA), _design.findPart(j->bodyB));
         }
     } else if (_selType==SelType::Thruster){
         auto* t=_design.findThruster(_editPartId);
@@ -1425,6 +1488,7 @@ void Editor::uiLabel(double x,double y,double scale,const std::string& text,doub
     drawText(_renderer, x,y,scale,text,cr,cg,cb,1.0);
 }
 bool Editor::uiTextField(const UIRect& r, const std::string& label, const std::string& value, bool isActive, double labelScale){
+    (void)labelScale;
     // label on left, field on right (r is the value field rect)
     // draw label outside? caller draws label
     (void)label;
@@ -1753,7 +1817,7 @@ void Editor::renderUI(){
     // Dropdown menus overlay (drawn after panels so they appear on top)
     if (_openMenu!=OpenMenu::None){
         // reuse logic from onMouseButton to draw same
-        double dropX=0; int nItems=0;
+        double dropX=0;
         std::vector<std::string> items;
         if (_openMenu==OpenMenu::File){ dropX=8; items={"New","Save...","Load...","Save (quick)","Load (quick)"}; }
         else if (_openMenu==OpenMenu::Edit){ dropX=54; items={"Select [V]","Add Box [B]","Add Circle [C]","Add Joint [J]","Add Thruster [T]","Delete"}; }

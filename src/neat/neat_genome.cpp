@@ -152,7 +152,7 @@ void NEATGenome::buildCompiledNetwork() {
     for (size_t i = 0; i < nodeList.size(); i++) {
         CompiledNode cn;
         cn.nodeIdx = (int)i;
-        cn.activationNodeIdx = (int)i;
+
         _innovToCompiledIdx[nodeList[i].innovationIndex] = (int)i;
 
         // collect input connections as indices into connectionList
@@ -177,46 +177,38 @@ void NEATGenome::buildCompiledNetwork() {
     _compiledDirty = false;
 }
 
-// ---------- feed-forward ----------
 std::vector<double> NEATGenome::compute(const std::vector<double>& input) const {
-    if (_compiledDirty) {
+    if (_compiledDirty)
         const_cast<NEATGenome*>(this)->buildCompiledNetwork();
-    }
 
-    // reset activations
-    std::vector<double> activation(nodeList.size(), 0.0);
+    auto& activation = _activationBuf;
+    activation.assign(nodeList.size(), 0.0);
 
-    for (size_t layer = 0; layer < networkLayers.size(); layer++) {
+    for (size_t layer = 0; layer < networkLayers.size(); ++layer) {
         const NetworkLayer& nl = networkLayers[layer];
+        const bool isInputLayer = (layer == 0);
 
         for (int nodeIdx : nl.nodeIndices) {
-            if ((int)layer == 0) {
-                // input layer
+            if (isInputLayer) {
                 if (nodeList[nodeIdx].type == NodeType::Input) {
                     int inputIdx = -1;
-                    for (int i = 0; i < inputCount; i++) {
+                    for (int i = 0; i < inputCount; ++i) {
                         if (nodeList[i].innovationIndex == nodeList[nodeIdx].innovationIndex) { inputIdx = i; break; }
                     }
                     activation[nodeIdx] = (inputIdx >= 0 && inputIdx < (int)input.size()) ? input[inputIdx] : 0.0;
                 } else {
-                    // bias node
-                    activation[nodeIdx] = 1.0;
+                    activation[nodeIdx] = 1.0; // bias
                 }
             } else {
-                // _compiledNodes is built in nodeList order, so direct indexing works.
                 if ((size_t)nodeIdx >= _compiledNodes.size()) continue;
                 const CompiledNode& cn = _compiledNodes[nodeIdx];
-
                 double sum = 0.0;
                 for (int cIdx : cn.inputConnIdx) {
                     const ConnectionGene& cg = connectionList[cIdx];
                     if (!cg.enabled) continue;
-                    // O(1) lookup of source node index by innovation id
                     auto it = _innovToCompiledIdx.find(cg.srcInnovationIndex);
                     if (it == _innovToCompiledIdx.end()) continue;
-                    int srcIdx = it->second;
-                    if (srcIdx < 0 || srcIdx >= (int)activation.size()) continue;
-                    sum += activation[srcIdx] * cg.weight;
+                    sum += activation[it->second] * cg.weight;
                 }
                 activation[nodeIdx] = tanh_fast(sum);
             }
@@ -224,8 +216,8 @@ std::vector<double> NEATGenome::compute(const std::vector<double>& input) const 
     }
 
     std::vector<double> output(outputCount);
-    for (int i = 0; i < outputCount; i++) {
-        int ni = _outputNodeIdx[i];
+    for (int i = 0; i < outputCount; ++i) {
+        const int ni = _outputNodeIdx[i];
         output[i] = (ni >= 0 && ni < (int)activation.size()) ? activation[ni] : 0.0;
     }
     return output;
@@ -309,7 +301,6 @@ bool NEATGenome::mutateAddNode() {
     int destIdx = findNodeByInnovation(connectionToReplace.destInnovationIndex);
     int newIdx = findNodeByInnovation(nodeInnovationId);
     int c1Idx = findConnectionByInnovation(srcInnovationId);
-    int c2Idx = findConnectionByInnovation(destInnovationId);
 
     if (srcIdx >= 0) {
         nodeList[srcIdx].outputConnections.erase(
@@ -460,7 +451,7 @@ bool NEATGenome::mutateRemoveConnection() {
     return true;
 }
 
-bool NEATGenome::isNeuronRedundant(const NodeGene& nodeGene) {
+bool NEATGenome::isNeuronRedundant(const NodeGene& nodeGene) const {
     if (nodeGene.type != NodeType::Hidden) return false;
     return nodeGene.inputConnections.empty() && nodeGene.outputConnections.empty();
 }
@@ -493,10 +484,6 @@ void NEATGenome::mutate(double /*mutationChance*/, double stagnationFactor) {
     double addNodeBias = 0.02 * stagnationFactor;
     double addConnBias = 0.05 * stagnationFactor;
 
-    // choose a mutation type, weighted toward structure when stagnating
-    double r = rng.nextDouble();
-    double cumulative = 0.0;
-
     struct Choice { double prob; MutationType type; };
     // Base probabilities
     Choice choices[5] = {
@@ -525,25 +512,24 @@ void NEATGenome::mutate(double /*mutationChance*/, double stagnationFactor) {
         if (pick <= running) { chosen = c.type; break; }
     }
 
-    bool success = false;
     bool structureChange = true;
 
     switch (chosen) {
         case MutationType::ModifyWeights:
-            success = mutateWeights();
+            mutateWeights();
             structureChange = false;
             break;
         case MutationType::AddNode:
-            success = mutateAddNode();
+            mutateAddNode();
             break;
         case MutationType::AddConnection:
-            success = mutateAddConnection();
+            mutateAddConnection();
             break;
         case MutationType::RemoveConnection:
-            success = mutateRemoveConnection();
+            mutateRemoveConnection();
             break;
         case MutationType::RemoveNode:
-            success = mutateRemoveNode();
+            mutateRemoveNode();
             break;
     }
 

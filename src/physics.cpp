@@ -77,21 +77,10 @@ void Body::applyImpulse(const Vec2& j, const Vec2& worldPoint) {
 // PhysicsWorld
 // ---------------------------------------------------------------------------
 
-static b2Filter makeFilterFor(const Body& b) {
-    b2Filter f = b2DefaultFilter();
-    // ownerId scheme from the old engine: robots with same-or-different ownerIds
-    // (both != -1) should NOT collide.  Map ownerId -> collision group via
-    // CustomFilterCallback (simpler than 16-bit category tricks when ownerIds
-    // range over many robots).
-    //
-    // For now: use category bits.  Static/ground owns category 0x0001 and
-    // collides with everything.  Each robot gets one unique category among a
-    // small pool.  The truly robust path is CustomFilterCallback below.
-    //
-    // We use the CustomFilterCallback path so ownerId routing works regardless
-    // of how many robots there are.  Category/mask are still required.
-    (void)b;
-    return f;
+static b2Filter makeFilterFor() {
+    // Collision filtering is handled by the CustomFilterCallback (ownerId-based).
+    // Category/mask bits are kept at defaults; the callback decides per-pair.
+    return b2DefaultFilter();
 }
 
 PhysicsWorld::PhysicsWorld() {
@@ -131,13 +120,12 @@ b2ShapeId PhysicsWorld::_attachShape(Body& b) {
     b2ShapeDef sdef = b2DefaultShapeDef();
     sdef.material.friction = (float)b.friction;
     sdef.material.restitution = (float)b.restitution;
-    // Box2D 3.x derives mass from density*area. Map the mech mass field to a
-    // density that yields the desired mass for the body's area.
+    // Box2D 3.x derives mass from density*area; map mech mass to a matching density.
     double area = 0.0;
     if (b.shape == Body::Circle) area = M_PI * b.radius * b.radius;
     else area = b.width * b.height;
     sdef.density = (area > 1e-9) ? (float)(b.mass / area) : 1.0f;
-    sdef.filter = makeFilterFor(b);
+    sdef.filter = makeFilterFor();
     sdef.enableCustomFiltering = true;
     // Box2D 3.x: shapes are created on a body
     b2ShapeId sid{};
@@ -343,10 +331,7 @@ void PhysicsWorld::step() {
         }
     }
 
-    // Box2D's own substep handling replaces the old 6*substep manual loop.
-    // velocityIterations / positionIterations are now unused (Box2D 3.x ignores
-    // them in b2World_Step), but keep the fields for API compat.
-    const int subSteps = 4;
+    constexpr int subSteps = 4;
     b2World_Step(_worldId, (float)timeStep, subSteps);
 
     _pullAll();

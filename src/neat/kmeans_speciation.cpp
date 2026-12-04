@@ -26,19 +26,17 @@ void KMeansClusteringStrategy::speciateGenomes(std::vector<NEATGenome>& genomeLi
         closest->genomeList.push_back(genomeList[i]);
     }
 
-    // recalculate centroids
-    for (auto& specie : specieList) {
-        // centroid stored temporarily; we compute via positions
-    }
-
     speciateUntilConvergence(genomeList, specieList);
 }
 
 void KMeansClusteringStrategy::speciateOffspring(std::vector<NEATGenome>& offspringList,
                                                   std::vector<Specie>& specieList) {
-    // allocate each offspring to closest specie
+    std::vector<std::vector<NEATGenome::PositionEntry>> centroids;
+    centroids.reserve(specieList.size());
+    for (auto& s : specieList) centroids.push_back(calculateSpecieCentroid(s));
+
     for (auto& genome : offspringList) {
-        Specie* closest = findClosestSpecie(genome, specieList);
+        Specie* closest = findClosestSpecie(genome, specieList, centroids);
         closest->genomeList.push_back(genome);
         genome.specieIdx = closest->idx;
     }
@@ -58,17 +56,21 @@ void KMeansClusteringStrategy::speciateUntilConvergence(std::vector<NEATGenome>&
     int specieCount = (int)specieList.size();
     std::vector<bool> specieModArr(specieCount, false);
 
-    for (int loops = 0; loops < MAX_KMEANS_LOOPS; loops++) {
-        int reallocations = 0;
+    for (int loops = 0; loops < MAX_KMEANS_LOOPS; ++loops) {
+        // Cache centroids once per iteration instead of recomputing per genome.
+        std::vector<std::vector<NEATGenome::PositionEntry>> centroids;
+        centroids.reserve(specieList.size());
+        for (auto& s : specieList) centroids.push_back(calculateSpecieCentroid(s));
 
+        int reallocations = 0;
         for (auto& genome : genomeList) {
-            Specie* closest = findClosestSpecie(genome, specieList);
+            Specie* closest = findClosestSpecie(genome, specieList, centroids);
             if (genome.specieIdx != closest->idx) {
                 specieModArr[genome.specieIdx] = true;
                 specieModArr[closest->idx] = true;
                 closest->genomeList.push_back(genome);
                 genome.specieIdx = closest->idx;
-                reallocations++;
+                ++reallocations;
             }
         }
 
@@ -96,20 +98,25 @@ std::vector<NEATGenome::PositionEntry> KMeansClusteringStrategy::calculateSpecie
     return calculateCentroid(positions);
 }
 
-Specie* KMeansClusteringStrategy::findClosestSpecie(NEATGenome& genome, std::vector<Specie>& specieList) {
+Specie* KMeansClusteringStrategy::findClosestSpecie(
+    NEATGenome& genome, std::vector<Specie>& specieList,
+    const std::vector<std::vector<NEATGenome::PositionEntry>>& centroids) {
+    auto pos = genome.getPosition();
     Specie* closest = &specieList[0];
-    // centroid for first specie
-    double closestDistance = measureDistance(genome.getPosition(),
-        calculateSpecieCentroid(specieList[0]));
-
-    for (size_t i = 1; i < specieList.size(); i++) {
-        double distance = measureDistance(genome.getPosition(), calculateSpecieCentroid(specieList[i]));
-        if (distance < closestDistance) {
-            closestDistance = distance;
-            closest = &specieList[i];
-        }
+    double best = measureDistance(pos, centroids[0]);
+    for (size_t i = 1; i < specieList.size(); ++i) {
+        const double d = measureDistance(pos, centroids[i]);
+        if (d < best) { best = d; closest = &specieList[i]; }
     }
     return closest;
+}
+
+// Legacy overload — computes centroids on the fly (used only from speciateGenomes initial pass).
+Specie* KMeansClusteringStrategy::findClosestSpecie(NEATGenome& genome, std::vector<Specie>& specieList) {
+    std::vector<std::vector<NEATGenome::PositionEntry>> centroids;
+    centroids.reserve(specieList.size());
+    for (auto& s : specieList) centroids.push_back(calculateSpecieCentroid(s));
+    return findClosestSpecie(genome, specieList, centroids);
 }
 
 } // namespace mech

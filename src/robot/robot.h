@@ -3,7 +3,6 @@
 #include "physics.h"
 #include "neat/neat_genome.h"
 #include <vector>
-#include <string>
 #include <cstdint>
 
 namespace mech {
@@ -18,19 +17,13 @@ public:
     // ownerId is used for collision filtering: robots with different ownerIds do not collide
     void buildDefault(PhysicsWorld& world, double startX = 0.0, double startY = 3.0, int ownerId = -1);
 
-    // Build from an editable design (used by the editor). Mirrors buildDefault but uses
-    // the provided RobotDesign blueprint. startX/Y is an additional offset applied to every part.
-    struct DesignTag {};
+    // Build from an editable design (used by the editor).
     void buildFromDesign(PhysicsWorld& world, const class RobotDesign& design, double startX = 0.0, double startY = 0.0, int ownerId = -1);
     void buildFromDesignOffset(PhysicsWorld& world, const class RobotDesign& design, Vec2 offset, int ownerId = -1);
 
-    // Read sensor inputs into a vector (size = inputCount)
     std::vector<double> getInputs() const;
-
-    // Apply network outputs to actuators
     void applyOutputs(const std::vector<double>& outputs);
 
-    // Update fitness based on current state
     void updateScore();
     void finalizeScore();
 
@@ -41,8 +34,6 @@ public:
     const NEATGenome& network() const { return _network; }
 
     Vec2 getPosition() const;
-
-    void setVisible(bool /*visible*/) {}
 
     int inputCount = 0;
     int outputCount = 0;
@@ -55,7 +46,7 @@ public:
 
 private:
     NEATGenome _network;
-    double _curentFitness = 0.0;
+    double _currentFitness = 0.0;
     double _recordHeight = 0.0;
     bool _recordHeightSet = false;
 

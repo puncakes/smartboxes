@@ -62,14 +62,12 @@ void GeneticAlgorithm::nextGeneration() {
     auto offspringList = createOffspring(specieStatsArr, offspringCount);
 
     // Trim each specie down to its elite count
-    bool anyEmpty = false;
     for (size_t i = 0; i < specieList.size(); i++) {
         Specie& s = specieList[i];
         const SpecieStats& st = specieStatsArr[i];
         int keep = std::min(st.eliteSizeInt, (int)s.genomeList.size());
         if (keep < 0) keep = 0;
         s.genomeList.erase(s.genomeList.begin() + keep, s.genomeList.end());
-        if (st.eliteSizeInt == 0) anyEmpty = true;
     }
 
     // Rebuild genome list from elites, append offspring, then re-speciate everything.
@@ -186,63 +184,42 @@ std::vector<SpecieStats> GeneticAlgorithm::calcSpecieStats(int& offspringCount) 
 std::vector<NEATGenome> GeneticAlgorithm::createOffspring(const std::vector<SpecieStats>& stats,
                                                            int offspringCount) {
     std::vector<RouletteWheelLayout> rwlArr(stats.size());
-    std::vector<double> specieFitnessArr(stats.size());
-
-    for (size_t i = 0; i < stats.size(); i++) {
-        specieFitnessArr[i] = stats[i].selectionSizeInt;
-        const auto& genomeList = specieList[i].genomeList;
+    for (size_t i = 0; i < stats.size(); ++i) {
+        const auto& gl = specieList[i].genomeList;
         std::vector<double> probs(stats[i].selectionSizeInt);
-        for (int j = 0; j < stats[i].selectionSizeInt; j++)
-            probs[j] = genomeList[j].fitness;
+        for (int j = 0; j < stats[i].selectionSizeInt; ++j) probs[j] = gl[j].fitness;
         rwlArr[i] = RouletteWheelLayout(probs);
     }
-
-    RouletteWheelLayout rwlSpecies(specieFitnessArr);
 
     std::vector<NEATGenome> offspringList;
     offspringList.reserve(offspringCount);
 
-    for (size_t specieIdx = 0; specieIdx < stats.size(); specieIdx++) {
-        const SpecieStats& inst = stats[specieIdx];
-        const auto& genomeList = specieList[specieIdx].genomeList;
-        const RouletteWheelLayout& rwl = rwlArr[specieIdx];
+    for (size_t si = 0; si < stats.size(); ++si) {
+        const SpecieStats& inst = stats[si];
+        const auto& gl = specieList[si].genomeList;
+        const auto& rwl = rwlArr[si];
 
-        // asexual
-        for (int i = 0; i < inst.offspringAsexualCount; i++) {
-            int gIdx = RouletteWheel::singleThrow(rwl);
-            offspringList.push_back(genomeList[gIdx].createOffspring());
-        }
+        for (int i = 0; i < inst.offspringAsexualCount; ++i)
+            offspringList.push_back(gl[RouletteWheel::singleThrow(rwl)].createOffspring());
 
-        int matingsCount = 0;
         if (inst.selectionSizeInt == 1) {
-            for (; matingsCount < inst.offspringSexualCount; matingsCount++) {
-                int gIdx = RouletteWheel::singleThrow(rwl);
-                offspringList.push_back(genomeList[gIdx].createOffspring());
-            }
+            for (int i = 0; i < inst.offspringSexualCount; ++i)
+                offspringList.push_back(gl[RouletteWheel::singleThrow(rwl)].createOffspring());
         } else {
-            for (; matingsCount < inst.offspringSexualCount; matingsCount++) {
-                int parent1Idx = RouletteWheel::singleThrow(rwl);
-                const NEATGenome& parent1 = genomeList[parent1Idx];
-
-                auto probs = rwl.probabilities;
-                probs[parent1Idx] = 0.0;
-                double total = 0.0;
-                for (double p : probs) total += p;
-                RouletteWheelLayout rwlTmp(probs);
-
-                if (total != 0.0) {
-                    int parent2Idx = RouletteWheel::singleThrow(rwlTmp);
-                    const NEATGenome& parent2 = genomeList[parent2Idx];
-                    NEATGenome child = parent1.createOffspring(parent2);
+            for (int i = 0; i < inst.offspringSexualCount; ++i) {
+                const int p1 = RouletteWheel::singleThrow(rwl);
+                // Second parent: roulette without p1 (avoids cloning prob vector)
+                const int p2 = RouletteWheel::singleThrowExcluding(rwl, p1);
+                if (p2 >= 0) {
+                    NEATGenome child = gl[p1].createOffspring(gl[p2]);
                     child.mutate(_mutationChance, stagnationFactor());
                     offspringList.push_back(std::move(child));
                 } else {
-                    offspringList.push_back(parent1.createOffspring());
+                    offspringList.push_back(gl[p1].createOffspring());
                 }
             }
         }
     }
-
     return offspringList;
 }
 

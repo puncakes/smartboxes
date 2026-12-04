@@ -6,8 +6,12 @@
 
 namespace mech {
 
-struct PhysicsWorld;
+class PhysicsWorld;
 class Robot;
+
+inline Vec2 toLocalSpace(Vec2 worldDelta, double bodyAngle) {
+    return worldDelta.unrotated(bodyAngle);
+}
 
 // Editable robot blueprint
 struct DesignPart {

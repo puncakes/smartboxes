@@ -1,3 +1,5 @@
 .idea/
 build/
 cmake-build-debug/
+.neuralmech_tmp/
+*.tmp_patch.py

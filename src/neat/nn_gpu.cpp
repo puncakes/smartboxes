@@ -8,9 +8,9 @@ GpuNeuralEvaluator::~GpuNeuralEvaluator() {
     shutdown();
 }
 
-bool GpuNeuralEvaluator::init(int /*maxGenomes*/, int /*maxInputs*/, int /*maxOutputs*/, int /*maxWeights*/) {
+bool GpuNeuralEvaluator::init(int maxGenomes, int maxInputs, int maxOutputs, int maxWeights) {
 #if defined(__APPLE__)
-    // macOS OpenGL (4.1) lacks compute shader support; GPU evaluator disabled.
+    (void)maxGenomes; (void)maxInputs; (void)maxOutputs; (void)maxWeights;
     _ready = false;
     return false;
 #else

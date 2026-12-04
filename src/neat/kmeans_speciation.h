@@ -15,6 +15,8 @@ public:
 private:
     void speciateUntilConvergence(std::vector<NEATGenome>& genomeList, std::vector<Specie>& specieList);
     std::vector<NEATGenome::PositionEntry> calculateSpecieCentroid(const Specie& specie);
+    Specie* findClosestSpecie(NEATGenome& genome, std::vector<Specie>& specieList,
+                                const std::vector<std::vector<NEATGenome::PositionEntry>>& centroids);
     Specie* findClosestSpecie(NEATGenome& genome, std::vector<Specie>& specieList);
 };
 
