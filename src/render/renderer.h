@@ -41,9 +41,21 @@ public:
     int width() const { return _width; }
     int height() const { return _height; }
 
+    // Push a sub-viewport (e.g. for a zoomed follow-camera corner). Clips drawing
+    // to the given pixel rect and sets up an orthographic projection for it.
+    void pushSubViewport(int x, int y, int w, int h,
+                         double left, double right, double bottom, double top);
+    // Restore the full-framebuffer viewport and the main projection.
+    void popSubViewport();
+
 private:
     GLFWwindow* _window = nullptr;
     int _width = 0, _height = 0;
+
+    // Current main-window orthographic projection (stored so sub-viewports can
+    // restore it).
+    double _projLeft = 0.0, _projRight = 0.0;
+    double _projBottom = 0.0, _projTop = 0.0;
 };
 
 } // namespace mech

@@ -9,7 +9,7 @@
 namespace mech {
 
 enum class NodeType { Input, Output, Hidden, Bias };
-enum class MutationType { ModifyWeights, AddNode, AddConnection, RemoveConnection };
+enum class MutationType { ModifyWeights, AddNode, AddConnection, RemoveConnection, RemoveNode };
 
 struct NodeGene {
     int innovationIndex = -1;

@@ -29,6 +29,8 @@ bool Simulation::init(int width, int height, bool headless) {
     ground->height = 1.0;
     ground->position = Vec2(0.0, -0.6);
     ground->isStatic = true;
+    ground->friction = 0.95;
+    ground->restitution = 0.0;
     _world.addBody(std::move(ground));
 
     // seed network topology
@@ -36,10 +38,10 @@ bool Simulation::init(int width, int height, bool headless) {
 
     GeneticAlgorithmParams params;
     params.populationSize = _popSize;
-    params.mutationChance = 0.05;
-    params.percentBreeding = 0.2;
-    params.breedingPoolPercentage = 0.4;
-    params.elitism = false;
+    params.mutationChance = 0.15;
+    params.percentBreeding = 0.3;
+    params.breedingPoolPercentage = 0.5;
+    params.elitism = true;
 
     _ga.initialize(seed, params);
     createPopulation();
@@ -146,6 +148,54 @@ void Simulation::renderRealTime() {
                 double bb = isChest ? 0.4 : 0.6;
                 _renderer.drawBox(body->position, body->angle, body->width, body->height, r, g, bb, 1.0);
             }
+        }
+    }
+
+    // ---- follow-camera viewport on the best robot ----
+    // find best robot by fitness
+    const Robot* bestRobot = nullptr;
+    double bestFit = -1.0;
+    for (auto& r : _robots) {
+        if (r.fitness() > bestFit) {
+            bestFit = r.fitness();
+            bestRobot = &r;
+        }
+    }
+
+    if (bestRobot) {
+        auto* chest = bestRobot->bodyById(bestRobot->chestId());
+        if (chest) {
+            // corner viewport: top-right of screen, ~30% of width/height
+            int vpW = _renderer.width() * 3 / 10;
+            int vpH = _renderer.height() * 3 / 10;
+            int vpX = _renderer.width() - vpW - 10;
+            int vpY = _renderer.height() - vpH - 10;
+
+            // zoomed window around the chest: +/- 4 units, centered on robot
+            double cx = chest->position.x;
+            double cy = chest->position.y;
+            double halfSize = 4.0;
+
+            _renderer.pushSubViewport(vpX, vpY, vpW, vpH,
+                                      cx - halfSize, cx + halfSize,
+                                      cy - halfSize, cy + halfSize);
+
+            // re-draw ground inside viewport for context
+            _renderer.drawBox(Vec2(0, -0.6), 0.0, 40.0, 1.0, 0.2, 0.25, 0.35, 1.0);
+
+            // draw only the best robot (highlighted)
+            double intensity = 0.4 + std::min(bestFit * 0.01, 0.6);
+            for (uint32_t id : bestRobot->bodyIdList()) {
+                if (auto* body = bestRobot->bodyById(id)) {
+                    bool isChest = (id == bestRobot->chestId());
+                    double r = isChest ? 1.0 : 0.6;
+                    double g = isChest ? intensity : 0.6;
+                    double bb = isChest ? 1.0 : 0.6;
+                    _renderer.drawBox(body->position, body->angle, body->width, body->height, r, g, bb, 1.0);
+                }
+            }
+
+            _renderer.popSubViewport();
         }
     }
 

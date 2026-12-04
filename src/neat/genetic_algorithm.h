@@ -4,15 +4,16 @@
 #include "neat/kmeans_speciation.h"
 #include "neat/roulette_wheel.h"
 #include <vector>
+#include <algorithm>
 
 namespace mech {
 
 struct GeneticAlgorithmParams {
-    int populationSize = 20;
-    double mutationChance = 0.05;
-    double percentBreeding = 0.2;
-    double breedingPoolPercentage = 0.4;
-    bool elitism = false;
+    int populationSize = 150;
+    double mutationChance = 0.15;
+    double percentBreeding = 0.3;
+    double breedingPoolPercentage = 0.5;
+    bool elitism = true;
 };
 
 class GeneticAlgorithm {
@@ -48,6 +49,15 @@ private:
     NEATGenome* _currentBestGenome = nullptr;
     int _bestSpecieIdx = -1;
 
+    // Stagnation tracking: counts generations without a new best fitness.
+    int _generationsSinceImprovement = 0;
+    double _bestFitnessEver = -1.0;
+
+    double stagnationFactor() const {
+        // returns 0.0 normally, grows slowly as stagnation persists (capped at 1.0)
+        return std::min(1.0, (double)_generationsSinceImprovement / 25.0);
+    }
+
     // helpers
     double eaElitismProportion() const { return 0.1; }
     double eaOffspringAsexualProportion() const { return 0.3; }
@@ -55,7 +65,6 @@ private:
 
     std::vector<SpecieStats> calcSpecieStats(int& offspringCount);
     std::vector<NEATGenome> createOffspring(const std::vector<SpecieStats>& stats, int offspringCount);
-    bool trimSpeciesBackToElite(const std::vector<SpecieStats>& stats);
     void rebuildGenomeList();
     void clearAllSpecies();
     void updateBestGenome();

@@ -1,6 +1,7 @@
 #include "render/renderer.h"
 #include <iostream>
 #include <cmath>
+#include <algorithm>
 
 namespace mech {
 
@@ -71,6 +72,10 @@ void Renderer::beginFrame() {
     double halfH = 7.0;              // half-height in world units
     double halfW = halfH * aspect;   // match framebuffer aspect to avoid distortion
     glOrtho(centerX - halfW, centerX + halfW, centerY - halfH, centerY + halfH, -1.0, 1.0);
+    _projLeft = centerX - halfW;
+    _projRight = centerX + halfW;
+    _projBottom = centerY - halfH;
+    _projTop = centerY + halfH;
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
 }
@@ -78,6 +83,53 @@ void Renderer::beginFrame() {
 void Renderer::endFrame() {
     glfwSwapBuffers(_window);
     glfwPollEvents();
+}
+
+void Renderer::pushSubViewport(int x, int y, int w, int h,
+                               double left, double right, double bottom, double top) {
+    int fbW = _width, fbH = _height;
+    glfwGetFramebufferSize(_window, &fbW, &fbH);
+
+    // Convert window coordinates to framebuffer coordinates (HiDPI/Retina safe).
+    // _width/_height are the window size; glfwGetFramebufferSize gives the actual
+    // pixel size which can be larger (e.g. 2x on Retina displays).
+    double sx = (_width > 0) ? (double)fbW / (double)_width : 1.0;
+    double sy = (_height > 0) ? (double)fbH / (double)_height : 1.0;
+
+    int px = (int)(x * sx);
+    // y is given from the top of the window; flip to framebuffer bottom-left origin
+    int py = (int)((fbH - y * sy) - h * sy);
+    int pw = (int)(w * sx);
+    int ph = (int)(h * sy);
+
+    // Clamp rect to framebuffer (OpenGL viewport origin is bottom-left)
+    px = std::max(0, std::min(px, fbW));
+    py = std::max(0, std::min(py, fbH));
+    pw = std::max(1, std::min(pw, fbW - px));
+    ph = std::max(1, std::min(ph, fbH - py));
+
+    glViewport(px, py, pw, ph);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(left, right, bottom, top, -1.0, 1.0);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+    // scissor so drawing doesn't bleed outside the rect
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(px, py, pw, ph);
+}
+
+void Renderer::popSubViewport() {
+    glDisable(GL_SCISSOR_TEST);
+    int fbW = _width, fbH = _height;
+    glfwGetFramebufferSize(_window, &fbW, &fbH);
+    glViewport(0, 0, fbW, fbH);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(_projLeft, _projRight, _projBottom, _projTop, -1.0, 1.0);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
 }
 
 void Renderer::drawBox(const Vec2& position, double angle, double w, double h,

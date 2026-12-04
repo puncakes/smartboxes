@@ -239,20 +239,15 @@ void Robot::updateScore() {
     if (!_recordHeightSet) {
         _recordHeight = pos.y;
         _recordHeightSet = true;
+        setFitness(_recordHeight * 10.0);
     } else if (pos.y > _recordHeight) {
         _recordHeight = pos.y;
+        setFitness(_recordHeight * 10.0);
     }
-
-    double fitness = _curentFitness;
-    fitness += _recordHeight * 10.0;
-    setFitness(fitness);
 }
 
 void Robot::finalizeScore() {
-    double fitness = _curentFitness;
-    Vec2 pos = getPosition();
-    fitness += _recordHeight * 10.0;
-    setFitness(fitness);
+    setFitness(_recordHeight * 10.0);
 }
 
 } // namespace mech

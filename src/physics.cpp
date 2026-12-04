@@ -309,6 +309,31 @@ static void clampToGround(std::vector<std::unique_ptr<Body>>& bodies) {
     }
 }
 
+static void applyGroundFriction(std::vector<std::unique_ptr<Body>>& bodies, double dt) {
+    double gTop = groundTopY(bodies);
+    double groundFriction = 0.95;
+    for (auto& b : bodies) if (b->isStatic) { groundFriction = b->friction; break; }
+    const double contactEps = 0.03; // consider within 3cm as in contact
+    for (auto& b : bodies) {
+        if (b->isStatic) continue;
+        double c = std::cos(b->angle), s = std::sin(b->angle);
+        double hw = b->width * 0.5, hh = b->height * 0.5;
+        double lx[4] = {-hw, hw, hw, -hw};
+        double ly[4] = {-hh, -hh, hh, hh};
+        double minY = 1e9;
+        for (int k = 0; k < 4; ++k) minY = std::min(minY, b->position.y + lx[k] * s + ly[k] * c);
+        if (minY > gTop + contactEps) continue; // not in contact
+        double mu = std::sqrt(b->friction * groundFriction);
+        // Coulomb-inspired tangential damping; dt is sub-step dt
+        double decay = 1.0 - std::clamp(mu * 4.0 * dt, 0.0, 0.9);
+        b->velocity.x *= decay;
+        b->angularVelocity *= (1.0 - std::clamp(mu * 2.0 * dt, 0.0, 0.5));
+        // static-friction stick: if barely moving, snap to zero
+        if (std::fabs(b->velocity.x) < 0.05) b->velocity.x = 0;
+        if (std::fabs(b->angularVelocity) < 0.08) b->angularVelocity = 0;
+    }
+}
+
 void PhysicsWorld::step() {
     const int subSteps = 6;
     const double sd = timeStep / subSteps;
@@ -358,6 +383,7 @@ void PhysicsWorld::step() {
             b->intersecting = false;
         }
         clampToGround(bodies);
+        applyGroundFriction(bodies, sd);
     }
 }
 

@@ -1,3 +1,0 @@
-/Users/aradl/Downloads/NeuralMech-CPP/build/CMakeFiles/neuralmech.dir
-/Users/aradl/Downloads/NeuralMech-CPP/build/CMakeFiles/edit_cache.dir
-/Users/aradl/Downloads/NeuralMech-CPP/build/CMakeFiles/rebuild_cache.dir

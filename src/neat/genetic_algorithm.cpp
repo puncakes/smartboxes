@@ -2,6 +2,7 @@
 #include "math.h"
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace mech {
 
@@ -28,41 +29,68 @@ void GeneticAlgorithm::initialize(const NEATGenome& seedNetwork,
     _speciationStrategy.speciateGenomes(genomeList, specieList);
     sortSpecieGenomes();
     updateBestGenome();
+
+    _generationsSinceImprovement = 0;
+    _bestFitnessEver = _currentBestGenome ? _currentBestGenome->fitness : -1.0;
 }
 
 void GeneticAlgorithm::nextGeneration() {
     // Sync fitness from genomeList into species before evolving
     syncFitnessToSpecies();
+    sortSpecieGenomes();
+
+    // --- Rank-based fitness scaling within each specie to keep selection pressure
+    // as the population converges, and to neutralize near-zero/negative fitness.
+    for (auto& s : specieList) {
+        auto& gList = s.genomeList;
+        std::sort(gList.begin(), gList.end(),
+                  [](const NEATGenome& a, const NEATGenome& b) { return a.fitness > b.fitness; });
+        int n = (int)gList.size();
+        if (n == 0) continue;
+        double totalRank = 0.0;
+        for (int r = 0; r < n; r++) totalRank += (double)(n - r);
+        for (int r = 0; r < n; r++) {
+            double rankWeight = (double)(n - r) / totalRank;
+            double blended = gList[r].fitness * 0.5 + rankWeight * 0.5;
+            gList[r].setFitness(blended);
+        }
+    }
 
     int offspringCount = 0;
     auto specieStatsArr = calcSpecieStats(offspringCount);
 
     auto offspringList = createOffspring(specieStatsArr, offspringCount);
 
-    bool emptySpeciesFlag = trimSpeciesBackToElite(specieStatsArr);
-    rebuildGenomeList();
+    // Trim each specie down to its elite count
+    bool anyEmpty = false;
+    for (size_t i = 0; i < specieList.size(); i++) {
+        Specie& s = specieList[i];
+        const SpecieStats& st = specieStatsArr[i];
+        int keep = std::min(st.eliteSizeInt, (int)s.genomeList.size());
+        if (keep < 0) keep = 0;
+        s.genomeList.erase(s.genomeList.begin() + keep, s.genomeList.end());
+        if (st.eliteSizeInt == 0) anyEmpty = true;
+    }
 
+    // Rebuild genome list from elites, append offspring, then re-speciate everything.
+    rebuildGenomeList();
     genomeList.insert(genomeList.end(),
                       std::make_move_iterator(offspringList.begin()),
                       std::make_move_iterator(offspringList.end()));
 
-    if (emptySpeciesFlag) {
-        clearAllSpecies();
-        _speciationStrategy.speciateGenomes(genomeList, specieList);
-    } else {
-        clearAllSpecies();
-        // re-speciate current elites into species
-        for (auto& g : genomeList) {
-            // placeholder - speciate offspring handles full list
-        }
-        _speciationStrategy.speciateOffspring(offspringList, specieList);
-        // need to include elites in species too; re-speciate whole genomeList
-        clearAllSpecies();
-        _speciationStrategy.speciateGenomes(genomeList, specieList);
-    }
-
+    clearAllSpecies();
+    _speciationStrategy.speciateGenomes(genomeList, specieList);
     sortSpecieGenomes();
+
+    // Stagnation tracking: count generations without a new best fitness.
     updateBestGenome();
+    double curBest = _currentBestGenome ? _currentBestGenome->fitness : -1.0;
+    if (curBest > _bestFitnessEver + 1e-6) {
+        _bestFitnessEver = curBest;
+        _generationsSinceImprovement = 0;
+    } else {
+        _generationsSinceImprovement++;
+    }
 }
 
 std::vector<SpecieStats> GeneticAlgorithm::calcSpecieStats(int& offspringCount) {
@@ -205,7 +233,9 @@ std::vector<NEATGenome> GeneticAlgorithm::createOffspring(const std::vector<Spec
                 if (total != 0.0) {
                     int parent2Idx = RouletteWheel::singleThrow(rwlTmp);
                     const NEATGenome& parent2 = genomeList[parent2Idx];
-                    offspringList.push_back(parent1.createOffspring(parent2));
+                    NEATGenome child = parent1.createOffspring(parent2);
+                    child.mutate(_mutationChance, stagnationFactor());
+                    offspringList.push_back(std::move(child));
                 } else {
                     offspringList.push_back(parent1.createOffspring());
                 }
@@ -214,21 +244,6 @@ std::vector<NEATGenome> GeneticAlgorithm::createOffspring(const std::vector<Spec
     }
 
     return offspringList;
-}
-
-bool GeneticAlgorithm::trimSpeciesBackToElite(const std::vector<SpecieStats>& stats) {
-    bool emptySpeciesFlag = false;
-    for (size_t i = 0; i < specieList.size(); i++) {
-        Specie& specie = specieList[i];
-        const SpecieStats& st = stats[i];
-        int removeCount = (int)specie.genomeList.size() - st.eliteSizeInt;
-        if (removeCount > 0)
-            specie.genomeList.erase(specie.genomeList.begin() + st.eliteSizeInt,
-                                    specie.genomeList.end());
-        if (st.eliteSizeInt == 0)
-            emptySpeciesFlag = true;
-    }
-    return emptySpeciesFlag;
 }
 
 void GeneticAlgorithm::rebuildGenomeList() {

@@ -50,9 +50,9 @@ private:
     GeneticAlgorithm _ga;
 
     std::vector<Robot> _robots;
-    int _popSize = 12;
+    int _popSize = 150;
     double _generationTime = 0.0;
-    double _maxGenerationTime = 20.0; // seconds per generation in real-time
+    double _maxGenerationTime = 7.0; // seconds per generation in real-time
     int _inputCount = 20;
     int _outputCount = 4;
 

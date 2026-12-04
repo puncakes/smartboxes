@@ -128,6 +128,14 @@ inline double clamp(double v, double mn, double mx) {
     return v < mn ? mn : (v > mx ? mx : v);
 }
 
+// Numerically stable tanh: avoids exp() overflow for large |x|
+inline double tanh_fast(double x) {
+    if (x > 15.0) return 1.0;
+    if (x < -15.0) return -1.0;
+    double e = std::exp(-2.0 * x);
+    return 2.0 / (1.0 + e) - 1.0;
+}
+
 // 4x4 column-major matrix (for OpenGL MVP)
 struct Mat4 {
     double m[4][4];

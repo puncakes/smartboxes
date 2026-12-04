@@ -31,6 +31,17 @@ public:
     };
     std::vector<NetworkLayer> networkLayers;
 
+    // Precompiled per-node adjacency for O(1) weight lookup during compute.
+    struct CompiledNode {
+        int nodeIdx = -1;                 // index into nodeList
+        int activationNodeIdx = -1;       // index into activation vector (== nodeIdx)
+        std::vector<int> inputConnIdx;    // indices into connectionList feeding this node
+    };
+    std::vector<CompiledNode> _compiledNodes;
+    std::vector<int> _outputNodeIdx;      // indices into nodeList, length == outputCount
+    std::unordered_map<int, int> _innovToCompiledIdx;  // innovationIndex -> index into _compiledNodes
+    bool _compiledDirty = true;
+
     NEATGenome(int numInputs, int numOutputs);
     NEATGenome(const NEATGenome& other); // copy
     NEATGenome(std::vector<NodeGene> nodes, std::vector<ConnectionGene> conns,
@@ -39,10 +50,14 @@ public:
     // Feed-forward computation (CPU)
     std::vector<double> compute(const std::vector<double>& input) const;
 
+    // Build/rebuild the compiled adjacency structures (call after topology changes)
+    void buildCompiledNetwork();
+
     // Mutate & breed
     NEATGenome createOffspring() const;
     NEATGenome createOffspring(const NEATGenome& parent) const;
     void mutate(double mutationChance);
+    void mutate(double mutationChance, double stagnationFactor);
     void randomize();
 
     // For speciation: "position" is the vector of (innovationId -> weight)
@@ -55,7 +70,7 @@ public:
 private:
     void initialize();
     void createNetworkLayers();
-    void findDepth(std::vector<int>& depths, int nodeIdx, int depth);
+    void findDepth(std::vector<int>& depths, std::vector<int>& state, int nodeIdx, int depth);
     int findNodeByInnovation(int innovationIndex) const;
     int findConnectionByInnovation(int innovationIndex) const;
 
@@ -63,6 +78,7 @@ private:
     bool mutateAddNode();
     bool mutateAddConnection();
     bool mutateRemoveConnection();
+    bool mutateRemoveNode();
     bool isConnectionCyclic(int srcNodeId, int destNodeId) const;
     bool isNeuronRedundant(const NodeGene& nodeGene);
     bool mutateCreateConnection(NodeGene& srcNode, NodeGene& destNode);

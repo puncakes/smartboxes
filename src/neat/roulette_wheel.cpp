@@ -5,7 +5,8 @@ namespace mech {
 namespace RouletteWheel {
 
 int singleThrow(const RouletteWheelLayout& rwl) {
-    if (rwl.total <= 0.0 || rwl.probabilities.empty()) return 0;
+    if (rwl.probabilities.empty()) return 0;
+    if (rwl.total <= 0.0) return singleThrowEven((int)rwl.probabilities.size());
     double r = rng.nextDouble() * rwl.total;
     double acc = 0.0;
     for (size_t i = 0; i < rwl.probabilities.size(); i++) {
