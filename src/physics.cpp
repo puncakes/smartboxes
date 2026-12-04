@@ -4,387 +4,352 @@
 
 namespace mech {
 
+// ---------------------------------------------------------------------------
+// Body helpers
+// ---------------------------------------------------------------------------
+
+void Body::_pullFromB2() {
+    if (!b2Body_IsValid(b2bodyId)) return;
+    b2Pos pos = b2Body_GetPosition(b2bodyId);
+    b2Rot rot = b2Body_GetRotation(b2bodyId);
+    position = Vec2(pos.x, pos.y);
+    // b2Rot is (c,s)
+    angle = std::atan2((double)rot.s, (double)rot.c);
+    b2Vec2 vel = b2Body_GetLinearVelocity(b2bodyId);
+    velocity = Vec2(vel.x, vel.y);
+    angularVelocity = (double)b2Body_GetAngularVelocity(b2bodyId);
+}
+
+void Body::_pushToB2() {
+    if (!b2Body_IsValid(b2bodyId)) return;
+    if (b2Shape_IsValid(b2shapeId)) {
+        b2Shape_SetFriction(b2shapeId, (float)friction);
+        b2Shape_SetRestitution(b2shapeId, (float)restitution);
+    }
+}
+
+Vec2 Body::getWorldPoint(const Vec2& localPoint) const {
+    if (b2Body_IsValid(b2bodyId)) {
+        b2Pos wp = b2Body_GetWorldPoint(b2bodyId, b2Vec2{(float)localPoint.x, (float)localPoint.y});
+        return Vec2((double)wp.x, (double)wp.y);
+    }
+    // fallback: direct math (identical to old implementation)
+    Mat3 rot = Mat3::rotation(angle);
+    Mat3 trans = Mat3::translation(position.x, position.y);
+    Mat3 world = trans * rot;
+    return world.transformPoint(localPoint);
+}
+
+Vec2 Body::getWorldVector(const Vec2& localVector) const {
+    if (b2Body_IsValid(b2bodyId)) {
+        b2Vec2 wv = b2Body_GetWorldVector(b2bodyId, b2Vec2{(float)localVector.x, (float)localVector.y});
+        return Vec2((double)wv.x, (double)wv.y);
+    }
+    Mat3 rot = Mat3::rotation(angle);
+    return rot.transformVector(localVector);
+}
+
+void Body::applyForce(const Vec2& f, const Vec2& worldPoint) {
+    if (b2Body_IsValid(b2bodyId)) {
+        b2Body_ApplyForce(b2bodyId, b2Vec2{(float)f.x, (float)f.y},
+                          b2Pos{(float)worldPoint.x, (float)worldPoint.y}, true);
+    } else {
+        // before body is added to world: accumulate
+        forceAccum += f;
+        Vec2 r = worldPoint - position;
+        torqueAccum += Vec2::cross(r, f);
+    }
+}
+
+void Body::applyImpulse(const Vec2& j, const Vec2& worldPoint) {
+    if (b2Body_IsValid(b2bodyId)) {
+        b2Body_ApplyLinearImpulse(b2bodyId, b2Vec2{(float)j.x, (float)j.y},
+                                  b2Pos{(float)worldPoint.x, (float)worldPoint.y}, true);
+        // angular part is implicit in b2Body_ApplyLinearImpulse
+    } else {
+        velocity += j * invMass;
+        Vec2 r = worldPoint - position;
+        angularVelocity += invInertia * Vec2::cross(r, j);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// PhysicsWorld
+// ---------------------------------------------------------------------------
+
+static b2Filter makeFilterFor(const Body& b) {
+    b2Filter f = b2DefaultFilter();
+    // ownerId scheme from the old engine: robots with same-or-different ownerIds
+    // (both != -1) should NOT collide.  Map ownerId -> collision group via
+    // CustomFilterCallback (simpler than 16-bit category tricks when ownerIds
+    // range over many robots).
+    //
+    // For now: use category bits.  Static/ground owns category 0x0001 and
+    // collides with everything.  Each robot gets one unique category among a
+    // small pool.  The truly robust path is CustomFilterCallback below.
+    //
+    // We use the CustomFilterCallback path so ownerId routing works regardless
+    // of how many robots there are.  Category/mask are still required.
+    (void)b;
+    return f;
+}
+
+PhysicsWorld::PhysicsWorld() {
+    b2WorldDef def = b2DefaultWorldDef();
+    def.gravity = b2Vec2{(float)gravity.x, (float)gravity.y};
+    // 6 substeps matches the old engine's 6*substep stepping.
+    def.enableSleep = true;
+    _worldId = b2CreateWorld(&def);
+    _worldValid = true;
+
+    // Install the ownerId-based collision filter
+    b2World_SetCustomFilterCallback(_worldId, &PhysicsWorld::_shouldCollideCallback, this);
+}
+
+PhysicsWorld::~PhysicsWorld() {
+    if (_worldValid && b2World_IsValid(_worldId)) {
+        b2DestroyWorld(_worldId);
+    }
+    _worldId = {};
+    _worldValid = false;
+}
+
+bool PhysicsWorld::_shouldCollideCallback(b2ShapeId shapeA, b2ShapeId shapeB, void* ctx) {
+    auto* self = static_cast<PhysicsWorld*>(ctx);
+    (void)self;
+    // Look up ownerIds via shape userData (which stores Body*)
+    auto* a = static_cast<Body*>(b2Shape_GetUserData(shapeA));
+    auto* b = static_cast<Body*>(b2Shape_GetUserData(shapeB));
+    if (!a || !b) return true;
+    // old rule: if both owners are valid robots, don't collide (ownerId != -1)
+    if (a->ownerId != -1 && b->ownerId != -1) return false;
+    // otherwise (at least one is static/ground), collide
+    return true;
+}
+
+b2ShapeId PhysicsWorld::_attachShape(Body& b) {
+    b2ShapeDef sdef = b2DefaultShapeDef();
+    sdef.material.friction = (float)b.friction;
+    sdef.material.restitution = (float)b.restitution;
+    // Box2D 3.x derives mass from density*area. Map the mech mass field to a
+    // density that yields the desired mass for the body's area.
+    double area = 0.0;
+    if (b.shape == Body::Circle) area = M_PI * b.radius * b.radius;
+    else area = b.width * b.height;
+    sdef.density = (area > 1e-9) ? (float)(b.mass / area) : 1.0f;
+    sdef.filter = makeFilterFor(b);
+    sdef.enableCustomFiltering = true;
+    // Box2D 3.x: shapes are created on a body
+    b2ShapeId sid{};
+    if (b.shape == Body::Circle) {
+        b2Circle circle{};
+        circle.center = b2Vec2{0.0f, 0.0f};
+        circle.radius = (float)b.radius;
+        // Box2D 3.x: b2CreateCircleShape
+        sid = b2CreateCircleShape(b.b2bodyId, &sdef, &circle);
+    } else {
+        b2Polygon poly = b2MakeBox((float)(b.width * 0.5), (float)(b.height * 0.5));
+        sid = b2CreatePolygonShape(b.b2bodyId, &sdef, &poly);
+    }
+    if (b2Shape_IsValid(sid)) {
+        b2Shape_SetUserData(sid, &b);
+    }
+    return sid;
+}
+
 Body* PhysicsWorld::addBody(std::unique_ptr<Body> body) {
+    if (!body) return nullptr;
     Body* raw = body.get();
-    raw->id = (uint32_t)bodies.size();
+    raw->id = _nextBodyId++;
+
+    // keep gravity in sync (in case it was changed before first body)
+    if (_worldValid) {
+        b2World_SetGravity(_worldId, b2Vec2{(float)gravity.x, (float)gravity.y});
+    }
+
+    // create the underlying Box2D body
+    b2BodyDef bdef = b2DefaultBodyDef();
+    bdef.type = raw->isStatic ? b2_staticBody : b2_dynamicBody;
+    bdef.position = b2Pos{(float)raw->position.x, (float)raw->position.y};
+    bdef.rotation = b2MakeRot((float)raw->angle);
+    bdef.linearVelocity = b2Vec2{(float)raw->velocity.x, (float)raw->velocity.y};
+    bdef.angularVelocity = (float)raw->angularVelocity;
+    // light linear/angular damping to match old engine's 0.99 per-step decay
+    bdef.linearDamping = 0.2f;
+    bdef.angularDamping = 0.2f;
+    bdef.isAwake = true;
+
+    raw->b2bodyId = b2CreateBody(_worldId, &bdef);
+    raw->b2shapeId = _attachShape(*raw);
+
+    b2Body_SetUserData(raw->b2bodyId, raw);
+
+    // flush any pre-world forces already queued on the Body
+    if (raw->forceAccum.x != 0.0 || raw->forceAccum.y != 0.0 || raw->torqueAccum != 0.0) {
+        b2Vec2 f{(float)raw->forceAccum.x, (float)raw->forceAccum.y};
+        b2Body_ApplyForceToCenter(raw->b2bodyId, f, true);
+        if (raw->torqueAccum != 0.0) b2Body_ApplyTorque(raw->b2bodyId, (float)raw->torqueAccum, true);
+        raw->forceAccum = Vec2(0, 0);
+        raw->torqueAccum = 0.0;
+    }
+
     bodies.push_back(std::move(body));
     return raw;
 }
 
 void PhysicsWorld::removeBody(Body* body) {
+    if (!body) return;
+    if (b2Body_IsValid(body->b2bodyId)) {
+        b2DestroyBody(body->b2bodyId);
+        body->b2bodyId = {};
+        body->b2shapeId = {};
+    }
     auto it = std::find_if(bodies.begin(), bodies.end(),
         [body](const std::unique_ptr<Body>& b) { return b.get() == body; });
     if (it != bodies.end()) bodies.erase(it);
 }
 
-void PhysicsWorld::addJoint(const Joint& joint) { joints.push_back(joint); }
-void PhysicsWorld::addThruster(const Thruster& thruster) { thrusters.push_back(thruster); }
+void PhysicsWorld::_createB2Joint(Joint& j) {
+    if (!j.a || !j.b) return;
+    if (!b2Body_IsValid(j.a->b2bodyId) || !b2Body_IsValid(j.b->b2bodyId)) return;
+
+    b2RevoluteJointDef def = b2DefaultRevoluteJointDef();
+    def.base.bodyIdA = j.a->b2bodyId;
+    def.base.bodyIdB = j.b->b2bodyId;
+    // local anchors: Box2D expects them in each body's local space
+    if (j.hasLocalAnchors) {
+        def.base.localFrameA.p = b2Vec2{(float)j.localAnchorA.x, (float)j.localAnchorA.y};
+        def.base.localFrameB.p = b2Vec2{(float)j.localAnchorB.x, (float)j.localAnchorB.y};
+        def.base.localFrameA.q = b2Rot_identity;
+        def.base.localFrameB.q = b2Rot_identity;
+    } else {
+        // anchor as world point -> convert to each body's local
+        b2Vec2 wa{(float)j.anchor.x, (float)j.anchor.y};
+        def.base.localFrameA.p = b2Body_GetLocalPoint(j.a->b2bodyId, b2Pos{wa.x, wa.y});
+        def.base.localFrameB.p = b2Body_GetLocalPoint(j.b->b2bodyId, b2Pos{wa.x, wa.y});
+        def.base.localFrameA.q = b2Rot_identity;
+        def.base.localFrameB.q = b2Rot_identity;
+    }
+    def.enableMotor = j.motorEnabled;
+    def.motorSpeed = (float)j.motorSpeed;
+    def.maxMotorTorque = (float)j.maxForce;
+    def.enableLimit = false;
+    def.enableSpring = false;
+
+    j.b2jointId = b2CreateRevoluteJoint(_worldId, &def);
+}
+
+void PhysicsWorld::addJoint(const Joint& joint) {
+    joints.push_back(joint);
+    _createB2Joint(joints.back());
+}
+
+void PhysicsWorld::addThruster(const Thruster& thruster) {
+    thrusters.push_back(thruster);
+}
 
 void PhysicsWorld::clearDynamic() {
-    // keep static bodies (ground) — remove everything else
+    // Collect non-static bodies before erasing (Box2D destroys shapes/collisions
+    // alongside bodies, but joints must be destroyed explicitly first).
+    // Destroy all joints first so they don't reference bodies we're about to drop.
+    for (auto& j : joints) {
+        if (b2Joint_IsValid(j.b2jointId)) {
+            b2DestroyJoint(j.b2jointId);
+            j.b2jointId = {};
+        }
+    }
+    joints.clear();
+
+    // Build kept vs removed sets
     std::vector<std::unique_ptr<Body>> kept;
     kept.reserve(bodies.size());
     for (auto& b : bodies) {
-        if (b->isStatic) kept.push_back(std::move(b));
+        if (b->isStatic) {
+            kept.push_back(std::move(b));
+        } else {
+            if (b2Body_IsValid(b->b2bodyId)) {
+                b2DestroyBody(b->b2bodyId);
+                b->b2bodyId = {};
+                b->b2shapeId = {};
+            }
+        }
     }
     bodies = std::move(kept);
-    // reassign ids for remaining bodies so future lookups stay consistent
+    // reassign stable ids for remaining bodies
     for (size_t i = 0; i < bodies.size(); ++i) bodies[i]->id = (uint32_t)i;
-    joints.clear();
+
     thrusters.clear();
 }
 
-void PhysicsWorld::integrate(double dt) {
-    for (auto& b : bodies) {
-        if (b->isStatic) continue;
-        b->velocity += gravity * dt;
-        b->velocity += b->forceAccum * b->invMass * dt;
-        b->angularVelocity += b->torqueAccum * b->invInertia * dt;
+// ---------------------------------------------------------------------------
+// Per-step helpers
+// ---------------------------------------------------------------------------
 
-        // damping
-        b->velocity *= 0.99;
-        b->angularVelocity *= 0.99;
-
-        b->position += b->velocity * dt;
-        b->angle += b->angularVelocity * dt;
-
-        b->forceAccum = Vec2(0, 0);
-        b->torqueAccum = 0.0;
-
-        b->intersecting = false;
-    }
-}
-
-std::vector<Contact> PhysicsWorld::detectCollisions() {
-    std::vector<Contact> contacts;
-    int n = (int)bodies.size();
-    for (int i = 0; i < n; ++i) {
-        for (int j = i + 1; j < n; ++j) {
-            Body* a = bodies[i].get();
-            Body* b = bodies[j].get();
-            if (a->isStatic && b->isStatic) continue;
-            // robots should not collide with other robots — only with static ground
-            // (also disable self-collision between parts of the same robot for stability)
-            if (a->ownerId != -1 && b->ownerId != -1) continue;
-
-            // circle-circle
-            if (a->shape == Body::Circle && b->shape == Body::Circle) {
-                Vec2 diff = b->position - a->position;
-                double distSq = diff.lengthSq();
-                double radii = a->radius + b->radius;
-                if (distSq < radii * radii && distSq > 0.0001) {
-                    double dist = std::sqrt(distSq);
-                    Contact c;
-                    c.a = a; c.b = b;
-                    c.normal = diff / dist;
-                    c.point = a->position + c.normal * a->radius;
-                    c.depth = radii - dist;
-                    c.friction = std::sqrt(a->friction * b->friction);
-                    c.restitution = std::sqrt(a->restitution * b->restitution);
-                    contacts.push_back(c);
-                }
-            } else if (a->shape == Body::Circle || b->shape == Body::Circle) {
-                // circle vs box: approximate as circle vs point of box center
-                Body* circ = (a->shape == Body::Circle) ? a : b;
-                Body* box = (a->shape == Body::Circle) ? b : a;
-                Vec2 diff = box->position - circ->position;
-                double distSq = diff.lengthSq();
-                double radii = circ->radius + std::max(box->width, box->height) * 0.5;
-                if (distSq < radii * radii && distSq > 0.0001) {
-                    double dist = std::sqrt(distSq);
-                    Contact c;
-                    c.a = circ; c.b = box;
-                    c.normal = diff / dist;
-                    c.point = circ->position + c.normal * circ->radius;
-                    c.depth = radii - dist;
-                    c.friction = std::sqrt(a->friction * b->friction);
-                    c.restitution = std::sqrt(a->restitution * b->restitution);
-                    contacts.push_back(c);
-                }
-            } else {
-                // box-box: AABB overlap using world-space corners
-                auto corners = [](const Body* bo, Vec2 out[4]) {
-                    double c = std::cos(bo->angle), s = std::sin(bo->angle);
-                    double hw = bo->width * 0.5, hh = bo->height * 0.5;
-                    Vec2 local[4] = {
-                        Vec2(-hw, -hh), Vec2(hw, -hh), Vec2(hw, hh), Vec2(-hw, hh)
-                    };
-                    for (int k = 0; k < 4; k++) {
-                        out[k].x = bo->position.x + local[k].x * c - local[k].y * s;
-                        out[k].y = bo->position.y + local[k].x * s + local[k].y * c;
-                    }
-                };
-                Vec2 ac[4], bc[4];
-                corners(a, ac);
-                corners(b, bc);
-
-                double aminX = ac[0].x, amaxX = ac[0].x, aminY = ac[0].y, amaxY = ac[0].y;
-                double bminX = bc[0].x, bmaxX = bc[0].x, bminY = bc[0].y, bmaxY = bc[0].y;
-                for (int k = 1; k < 4; k++) {
-                    aminX = std::min(aminX, ac[k].x); amaxX = std::max(amaxX, ac[k].x);
-                    aminY = std::min(aminY, ac[k].y); amaxY = std::max(amaxY, ac[k].y);
-                    bminX = std::min(bminX, bc[k].x); bmaxX = std::max(bmaxX, bc[k].x);
-                    bminY = std::min(bminY, bc[k].y); bmaxY = std::max(bmaxY, bc[k].y);
-                }
-                if (amaxX < bminX || bmaxX < aminX || amaxY < bminY || bmaxY < aminY) {
-                    continue; // no AABB overlap
-                }
-
-                // penetration along the axis of least overlap
-                double overlapX = std::min(amaxX, bmaxX) - std::max(aminX, bminX);
-                double overlapY = std::min(amaxY, bmaxY) - std::max(aminY, bminY);
-                Contact c;
-                c.a = a; c.b = b;
-                if (overlapX < overlapY) {
-                    c.normal = (a->position.x < b->position.x) ? Vec2(1.0, 0.0) : Vec2(-1.0, 0.0);
-                    c.depth = overlapX;
-                    c.point = Vec2((std::max(aminX, bminX) + std::min(amaxX, bmaxX)) * 0.5,
-                                   (a->position.y + b->position.y) * 0.5);
-                } else {
-                    c.normal = (a->position.y < b->position.y) ? Vec2(0.0, 1.0) : Vec2(0.0, -1.0);
-                    c.depth = overlapY;
-                    c.point = Vec2((a->position.x + b->position.x) * 0.5,
-                                   (std::max(aminY, bminY) + std::min(amaxY, bmaxY)) * 0.5);
-                }
-                c.friction = std::sqrt(a->friction * b->friction);
-                c.restitution = std::sqrt(a->restitution * b->restitution);
-                contacts.push_back(c);
-            }
-        }
-    }
-    return contacts;
-}
-
-void PhysicsWorld::resolveContacts(std::vector<Contact>& contacts) {
-    const double slop = 0.01;
-    const double percent = 0.8;
-
-    for (auto& c : contacts) {
-        if (c.a->isTrigger || c.b->isTrigger) {
-            // trigger: just mark intersecting
-            c.a->intersecting = true;
-            c.b->intersecting = true;
-            continue;
-        }
-
-        double im = c.a->invMass + c.b->invMass;
-        if (im == 0.0) continue;
-
-        // relative velocity
-        Vec2 ra = c.point - c.a->position;
-        Vec2 rb = c.point - c.b->position;
-        Vec2 va = c.a->velocity + Vec2(-c.a->angularVelocity * ra.y, c.a->angularVelocity * ra.x);
-        Vec2 vb = c.b->velocity + Vec2(-c.b->angularVelocity * rb.y, c.b->angularVelocity * rb.x);
-        Vec2 rv = vb - va;
-
-        double velAlongNormal = Vec2::dot(rv, c.normal);
-
-        if (velAlongNormal > 0.0) continue;
-
-        double e = std::min(c.a->restitution, c.b->restitution);
-        double j = -(1.0 + e) * velAlongNormal / im;
-        Vec2 impulse = c.normal * j;
-        c.a->applyImpulse(-impulse, c.point);
-        c.b->applyImpulse(impulse, c.point);
-
-        // friction
-        Vec2 tangent = rv - c.normal * Vec2::dot(rv, c.normal);
-        double tangentLen = tangent.length();
-        if (tangentLen > 0.0001) {
-            tangent = tangent / tangentLen;
-            double jt = -Vec2::dot(rv, tangent) / im;
-            double mu = std::sqrt(c.a->friction * c.b->friction);
-            if (std::fabs(jt) < j * mu) {
-                c.a->applyImpulse(-tangent * jt, c.point);
-                c.b->applyImpulse(tangent * jt, c.point);
-            } else {
-                Vec2 frictionImpulse = tangent * -j * mu;
-                c.a->applyImpulse(-frictionImpulse, c.point);
-                c.b->applyImpulse(frictionImpulse, c.point);
-            }
-        }
-
-        // position correction
-        Vec2 correction = c.normal * std::max(c.depth - slop, 0.0) / im * percent;
-        if (!c.a->isStatic) c.a->position -= correction * c.a->invMass;
-        if (!c.b->isStatic) c.b->position += correction * c.b->invMass;
-    }
-}
-
-void PhysicsWorld::applyJoints() {
+void PhysicsWorld::_updateMotors() {
     for (auto& j : joints) {
-        Body* a = j.a;
-        Body* b = j.b;
-        if (!a || !b) continue;
-
-        Vec2 worldAnchorA, worldAnchorB;
-        if (j.hasLocalAnchors) {
-            worldAnchorA = a->getWorldPoint(j.localAnchorA);
-            worldAnchorB = b->getWorldPoint(j.localAnchorB);
-        } else {
-            // legacy fallback: anchor stored as world point (old code incorrectly used
-            // getWorldPoint(worldAnchor) which doubled translation). Just use it directly.
-            worldAnchorA = j.anchor;
-            worldAnchorB = j.anchor;
-        }
-        Vec2 diff = worldAnchorB - worldAnchorA;
-
-        // soft position correction (spring-like) — move bodies toward each other
-        // to reduce anchor separation diff = B - A
-        double kp = 20.0;
-        Vec2 correction = diff * kp * timeStep;
-        // distribute by inverse mass so lighter body moves more
-        double totalInvMass = a->invMass + b->invMass;
-        if (totalInvMass > 1e-9) {
-            if (!a->isStatic) a->position += correction * (a->invMass / totalInvMass);
-            if (!b->isStatic) b->position -= correction * (b->invMass / totalInvMass);
-        } else {
-            if (!a->isStatic) a->position += correction * 0.5;
-            if (!b->isStatic) b->position -= correction * 0.5;
-        }
-
-        // motor: apply torque to reach target angular velocity
-        // original formula used invInertia*maxForce*dt (≈90× gain) which explodes to NaN.
-        // use a stable proportional controller with clamped gain.
-        if (j.motorEnabled) {
-            double lim = j.maxMotorSpeed;
-            double target = std::clamp(j.motorSpeed, -lim, lim);
-            // simple P-controller with gentle gain — lerp toward target by 10% per step
-            double gain = 5.0; // 5*dt ≈0.08 per frame
-            double da = (target - a->angularVelocity) * gain * timeStep;
-            double db = (-target - b->angularVelocity) * gain * timeStep;
-            // clamp to prevent huge jumps when target changes abruptly
-            double maxDelta = j.maxForce * timeStep * 0.05; // ~0.05 rad/s per frame at 60 force
-            if (da > maxDelta) da = maxDelta; if (da < -maxDelta) da = -maxDelta;
-            if (db > maxDelta) db = maxDelta; if (db < -maxDelta) db = -maxDelta;
-            a->angularVelocity += da;
-            b->angularVelocity += db;
-            // hard ceiling: no motor-driven body may exceed maxMotorSpeed regardless of impulses
-            a->angularVelocity = std::clamp(a->angularVelocity, -lim, lim);
-            b->angularVelocity = std::clamp(b->angularVelocity, -lim, lim);
-        }
+        if (!b2Joint_IsValid(j.b2jointId)) continue;
+        // Forward motorSpeed writes (done each frame by Robot::applyOutputs)
+        b2RevoluteJoint_EnableMotor(j.b2jointId, j.motorEnabled);
+        b2RevoluteJoint_SetTargetMotorSpeed(j.b2jointId, (float)j.motorSpeed);
+        b2RevoluteJoint_SetMaxMotorTorque(j.b2jointId, (float)j.maxForce);
+        // clamp semantics are also done by Box2D internally based on maxMotorTorque;
+        // we additionally limit speed at the caller (Robot) via maxMotorSpeed.
     }
 }
 
-void PhysicsWorld::applyThrusters() {
+void PhysicsWorld::_applyThrusters() {
     for (auto& t : thrusters) {
-        if (!t.body || t.body->isStatic) continue;
-        if (std::fabs(t.force) < 0.0001) continue;
-        Vec2 dir = t.body->getWorldVector(t.localDirection);
-        Vec2 point = t.body->getWorldPoint(t.localOffset);
-        t.body->applyForce(dir * t.force, point);
+        if (!t.body) continue;
+        if (std::fabs(t.force) < 1e-4) continue;
+        // localDirection and localOffset are in body local frame
+        b2Vec2 dir{(float)t.localDirection.x, (float)t.localDirection.y};
+        // Normalize like old engine handled implicitly via Body helpers
+        float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+        if (len > 1e-6f) { dir.x /= len; dir.y /= len; }
+        b2BodyId bid = t.body->b2bodyId;
+        if (!b2Body_IsValid(bid)) continue;
+        b2Vec2 worldDir = b2Body_GetWorldVector(bid, dir);
+        b2Pos worldPoint = b2Body_GetWorldPoint(bid, b2Vec2{(float)t.localOffset.x, (float)t.localOffset.y});
+        b2Vec2 force{worldDir.x * (float)t.force, worldDir.y * (float)t.force};
+        b2Body_ApplyForce(bid, force, worldPoint, true);
+        // Clear caller's local accumulator if it also uses Body::applyForce
+        // (the robot directly drives thruster force, not forceAccum).
     }
 }
 
-static double groundTopY(const std::vector<std::unique_ptr<Body>>& bodies) {
-    for (auto& b : bodies) if (b->isStatic && b->shape == Body::Box) {
-        // ground is the 40×1 box at y=-0.6
-        return b->position.y + b->height * 0.5;
-    }
-    return -0.1;
-}
-
-static void clampToGround(std::vector<std::unique_ptr<Body>>& bodies) {
-    double gTop = groundTopY(bodies);
-    for (auto& b : bodies) {
-        if (b->isStatic) continue;
-        // true world-space bottom = min Y of all 4 rotated corners
-        double c = std::cos(b->angle), s = std::sin(b->angle);
-        double hw = b->width * 0.5, hh = b->height * 0.5;
-        double ys[4];
-        double lx[4] = {-hw, hw, hw, -hw};
-        double ly[4] = {-hh, -hh, hh, hh};
-        double minY = 1e9;
-        for (int k = 0; k < 4; ++k) {
-            double wy = b->position.y + lx[k] * s + ly[k] * c;
-            ys[k] = wy;
-            minY = std::min(minY, wy);
-        }
-        (void)ys;
-        if (minY < gTop) {
-            double push = gTop - minY;
-            b->position.y += push;
-            if (b->velocity.y < 0) b->velocity.y = 0;
-        }
-    }
-}
-
-static void applyGroundFriction(std::vector<std::unique_ptr<Body>>& bodies, double dt) {
-    double gTop = groundTopY(bodies);
-    double groundFriction = 0.95;
-    for (auto& b : bodies) if (b->isStatic) { groundFriction = b->friction; break; }
-    const double contactEps = 0.03; // consider within 3cm as in contact
-    for (auto& b : bodies) {
-        if (b->isStatic) continue;
-        double c = std::cos(b->angle), s = std::sin(b->angle);
-        double hw = b->width * 0.5, hh = b->height * 0.5;
-        double lx[4] = {-hw, hw, hw, -hw};
-        double ly[4] = {-hh, -hh, hh, hh};
-        double minY = 1e9;
-        for (int k = 0; k < 4; ++k) minY = std::min(minY, b->position.y + lx[k] * s + ly[k] * c);
-        if (minY > gTop + contactEps) continue; // not in contact
-        double mu = std::sqrt(b->friction * groundFriction);
-        // Coulomb-inspired tangential damping; dt is sub-step dt
-        double decay = 1.0 - std::clamp(mu * 4.0 * dt, 0.0, 0.9);
-        b->velocity.x *= decay;
-        b->angularVelocity *= (1.0 - std::clamp(mu * 2.0 * dt, 0.0, 0.5));
-        // static-friction stick: if barely moving, snap to zero
-        if (std::fabs(b->velocity.x) < 0.05) b->velocity.x = 0;
-        if (std::fabs(b->angularVelocity) < 0.08) b->angularVelocity = 0;
-    }
+void PhysicsWorld::_pullAll() {
+    for (auto& b : bodies) b->_pullFromB2();
+    for (auto& b : bodies) b->intersecting = false; // Box2D exposes contacts via events
 }
 
 void PhysicsWorld::step() {
-    const int subSteps = 6;
-    const double sd = timeStep / subSteps;
-    for (int s = 0; s < subSteps; ++s) {
-        applyThrusters();
+    // Sync gravity each step in case caller mutated it
+    b2World_SetGravity(_worldId, b2Vec2{(float)gravity.x, (float)gravity.y});
 
-        // integrate velocities with sub-dt
-        for (auto& b : bodies) {
-            if (b->isStatic) continue;
-            b->velocity += gravity * sd;
-            b->velocity += b->forceAccum * b->invMass * sd;
-            b->angularVelocity += b->torqueAccum * b->invInertia * sd;
+    // Push pending thruster forces + joint motor updates into Box2D
+    _applyThrusters();
+    _updateMotors();
+
+    // Flush any residual per-body accumulators (rare, only when callers use
+    // Body::applyForce before the body was added to the world).
+    for (auto& b : bodies) {
+        if (b->forceAccum.x != 0.0 || b->forceAccum.y != 0.0) {
+            b2Body_ApplyForceToCenter(b->b2bodyId, b2Vec2{(float)b->forceAccum.x, (float)b->forceAccum.y}, true);
             b->forceAccum = Vec2(0, 0);
+        }
+        if (b->torqueAccum != 0.0) {
+            b2Body_ApplyTorque(b->b2bodyId, (float)b->torqueAccum, true);
             b->torqueAccum = 0.0;
         }
-
-        // joints before collision so their correction doesn't undo contact response;
-        // use sub-dt for kp scaling
-        {
-            // temporarily override timeStep for joint kp scaling inside applyJoints
-            // applyJoints uses timeStep internally — save/restore
-            double saved = timeStep;
-            timeStep = sd;
-            applyJoints();
-            timeStep = saved;
-        }
-
-        auto contacts = detectCollisions();
-        resolveContacts(contacts);
-        // second pass: joints can have re-introduced penetration, catch it
-        {
-            double saved = timeStep;
-            timeStep = sd;
-            applyJoints();
-            timeStep = saved;
-        }
-        contacts = detectCollisions();
-        resolveContacts(contacts);
-
-        // integrate positions with sub-dt
-        for (auto& b : bodies) {
-            if (b->isStatic) continue;
-            b->position += b->velocity * sd;
-            b->angle += b->angularVelocity * sd;
-            b->velocity *= 0.998; // slightly lighter per-substep damping (0.998^6 ≈ 0.988)
-            b->angularVelocity *= 0.998;
-            b->intersecting = false;
-        }
-        clampToGround(bodies);
-        applyGroundFriction(bodies, sd);
     }
+
+    // Box2D's own substep handling replaces the old 6*substep manual loop.
+    // velocityIterations / positionIterations are now unused (Box2D 3.x ignores
+    // them in b2World_Step), but keep the fields for API compat.
+    const int subSteps = 4;
+    b2World_Step(_worldId, (float)timeStep, subSteps);
+
+    _pullAll();
 }
 
 } // namespace mech

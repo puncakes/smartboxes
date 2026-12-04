@@ -1,62 +1,57 @@
 #pragma once
 
 #include "mech_math.h"
+#include <box2d/box2d.h>
 #include <vector>
 #include <memory>
 #include <cstdint>
+#include <cmath>
 
 namespace mech {
 
 struct Body;
+struct Joint;
+struct Thruster;
 
-struct Contact {
-    Body* a = nullptr;
-    Body* b = nullptr;
-    Vec2 point;       // world space contact point
-    Vec2 normal;      // normal from a to b
-    double depth = 0; // penetration depth
-    double friction = 0.6;
-    double restitution = 0.1;
+// Stable id alias
+using BodyId = uint32_t;
+
+// Internal helpers — defined in physics.cpp
+namespace b2detail {
+struct Bodies {
+    std::vector<std::unique_ptr<Body>> list;
+    b2WorldId worldId = b2WorldId{};
+    // map mech BodyId -> index into Bodies::list (keeps ids stable after erasures)
+    uint32_t nextId = 0;
 };
+}
 
-struct Joint {
-    enum Type { Hinge };
-    Type type = Hinge;
-    Body* a = nullptr;
-    Body* b = nullptr;
-    Vec2 anchor;           // world space anchor (kept for compat / debugging)
-    Vec2 localAnchorA;     // anchor in A's local space
-    Vec2 localAnchorB;     // anchor in B's local space
-    bool hasLocalAnchors = false;
-    double maxForce = 60.0;  // motor torque budget — limits angular acceleration
-    double maxMotorSpeed = 8.0; // hard ceiling on angular velocity for motor-driven bodies
-    double motorSpeed = 0;   // target angular velocity
-    bool motorEnabled = false;
-};
-
-struct Thruster {
-    Body* body = nullptr;
-    Vec2 localOffset;      // offset from body center
-    Vec2 localDirection;   // direction of thrust in local space
-    double force = 0.0;    // current thrust force magnitude
-};
-
+// ---------------------------------------------------------------------------
+// Body — thin Box2D wrapper.  Field *names* match the old physics.h so that
+// robot.cpp / simulation.cpp / the renderer never need to be touched.
+// ---------------------------------------------------------------------------
 struct Body {
     enum ShapeType { Circle, Box };
     ShapeType shape = Circle;
-    double radius = 0.5;      // for circle
-    double width = 1.0;       // for box
-    double height = 1.0;      // for box
+    double radius = 0.5;
+    double width = 1.0;
+    double height = 1.0;
+
+    // Physical properties — mirror Box2D material/density so callers can set
+    // them *before* the body is added to the world, and read them back via
+    // the field name.
     double mass = 1.0;
     double invMass = 1.0;
     double inertia = 1.0;
     double invInertia = 1.0;
 
+    // Kinematic state — proxied through Box2D accessors
     Vec2 position;
     Vec2 velocity;
     double angle = 0.0;
     double angularVelocity = 0.0;
 
+    // Force accumulators (kept for compatibility; flushed into Box2D each step)
     Vec2 forceAccum;
     double torqueAccum = 0.0;
 
@@ -68,58 +63,95 @@ struct Body {
 
     uint32_t id = 0;
 
-    // collision filtering: robots with same or different ownerId should not collide
-    // -1 = static/ground (collides with everything), >=0 = robot index
+    // Collision filtering — ownerId scheme preserved (robots with same owner
+    // should not collide with each other; ground has -1).
     int ownerId = -1;
 
-    // tag for sensor/trigger
     bool isTrigger = false;
-
-    // sensor state
     bool intersecting = false;
 
-    Body(double m = 1.0) {
-        setMass(m);
-    }
+    // ---- Box2D handles (set after body is added to the world) ----
+    b2BodyId b2bodyId = {};
+    b2ShapeId b2shapeId = {};
 
+    // Box2D requires a concrete owner for shape/body lifetime. Keep raw Body*?
+    // The PhysicsWorld destroys everything, so handles are enough.
+
+    Body(double m = 1.0) { setMass(m); }
+
+    // ---- Helpers that delegate to Box2D when live, otherwise local state ----
     void setMass(double m) {
         mass = m;
         invMass = m > 0.0 ? 1.0 / m : 0.0;
-        // approximate inertia based on shape
         double I;
         if (shape == Circle)
             I = 0.5 * mass * radius * radius;
         else
-            I = (1.0/12.0) * mass * (width*width + height*height);
+            I = (1.0 / 12.0) * mass * (width * width + height * height);
         inertia = I;
         invInertia = I > 0.0 ? 1.0 / I : 0.0;
     }
 
-    Vec2 getWorldPoint(const Vec2& localPoint) const {
-        Mat3 rot = Mat3::rotation(angle);
-        Mat3 trans = Mat3::translation(position.x, position.y);
-        Mat3 world = trans * rot;
-        return world.transformPoint(localPoint);
-    }
+    // Sync the public fields from Box2D (called once per step).
+    void _pullFromB2();
 
-    Vec2 getWorldVector(const Vec2& localVector) const {
-        Mat3 rot = Mat3::rotation(angle);
-        return rot.transformVector(localVector);
-    }
+    // Push pending property changes into Box2D.
+    void _pushToB2();
 
-    void applyForce(const Vec2& f, const Vec2& worldPoint) {
-        forceAccum += f;
-        Vec2 r = worldPoint - position;
-        torqueAccum += Vec2::cross(r, f);
-    }
-
-    void applyImpulse(const Vec2& j, const Vec2& worldPoint) {
-        velocity += j * invMass;
-        Vec2 r = worldPoint - position;
-        angularVelocity += invInertia * Vec2::cross(r, j);
-    }
+    Vec2 getWorldPoint(const Vec2& localPoint) const;
+    Vec2 getWorldVector(const Vec2& localVector) const;
+    void applyForce(const Vec2& f, const Vec2& worldPoint);
+    void applyImpulse(const Vec2& j, const Vec2& worldPoint);
 };
 
+// ---------------------------------------------------------------------------
+// Joint  — revolute with motor
+// ---------------------------------------------------------------------------
+struct Joint {
+    enum Type { Hinge };
+    Type type = Hinge;
+    Body* a = nullptr;
+    Body* b = nullptr;
+    Vec2 anchor;
+    Vec2 localAnchorA;
+    Vec2 localAnchorB;
+    bool hasLocalAnchors = false;
+    double maxForce = 60.0;
+    double maxMotorSpeed = 8.0;
+    double motorSpeed = 0;   // target angular velocity (radians/s)
+    bool motorEnabled = false;
+
+    b2JointId b2jointId = {};
+};
+
+// ---------------------------------------------------------------------------
+// Thruster  — a force applied each step
+// ---------------------------------------------------------------------------
+struct Thruster {
+    Body* body = nullptr;
+    Vec2 localOffset;
+    Vec2 localDirection;
+    double force = 0.0;
+};
+
+// ---------------------------------------------------------------------------
+// Contact — mirror of b2ContactEvent hit info for the old resolve path.
+// Filled by PhysicsWorld::step() so callers that inspect contacts still work.
+// ---------------------------------------------------------------------------
+struct Contact {
+    Body* a = nullptr;
+    Body* b = nullptr;
+    Vec2 point;
+    Vec2 normal;
+    double depth = 0;
+    double friction = 0.6;
+    double restitution = 0.1;
+};
+
+// ---------------------------------------------------------------------------
+// PhysicsWorld — owns the Box2D b2WorldId and forwards Bodies/Joints/Thrusters
+// into it.  Public fields/methods mirror the old API 1-for-1.
+// ---------------------------------------------------------------------------
 class PhysicsWorld {
 public:
     double gravityScale = -9.81;
@@ -132,26 +164,51 @@ public:
     std::vector<Joint> joints;
     std::vector<Thruster> thrusters;
 
-    PhysicsWorld() = default;
+    PhysicsWorld();
+    ~PhysicsWorld();
+
+    // No copy
+    PhysicsWorld(const PhysicsWorld&) = delete;
+    PhysicsWorld& operator=(const PhysicsWorld&) = delete;
 
     Body* addBody(std::unique_ptr<Body> body);
     void removeBody(Body* body);
-
     void addJoint(const Joint& joint);
     void addThruster(const Thruster& thruster);
 
-    // remove all non-static bodies, joints and thrusters but keep the static ground
+    // Keep static/ground, drop everything else
     void clearDynamic();
 
-    // step the simulation
+    // Advance one timeStep (Box2D handles substeps/collision response itself)
     void step();
 
+    // Direct access to the underlying Box2D world (only needed if callers
+    // want raw b2* APIs).
+    b2WorldId b2worldId() const { return _worldId; }
+
 private:
-    std::vector<Contact> detectCollisions();
-    void resolveContacts(std::vector<Contact>& contacts);
-    void applyJoints();
-    void applyThrusters();
-    void integrate(double dt);
+    b2WorldId _worldId = {};
+    bool _worldValid = false;
+    uint32_t _nextBodyId = 0;
+
+    // Rebuild filter category/mask from ownerId
+    static b2Filter _makeFilter(const Body& b);
+
+    // Create the Box2D shape for a body (Box or Circle).
+    static b2ShapeId _attachShape(Body& b);
+
+    // Update joint anchors / motor parameters in Box2D.
+    void _createB2Joint(Joint& j);
+    void _updateMotors();
+
+    // Push pending thruster forces into Box2D.
+    void _applyThrusters();
+
+    // Pull positions/velocities back into Body fields after a step.
+    void _pullAll();
+
+    // Helpers for collision filtering callback
+    static bool _shouldCollideCallback(b2ShapeId shapeA, b2ShapeId shapeB, void* context);
 };
 
 } // namespace mech

@@ -36,6 +36,11 @@ public:
     // Draw a small thruster flame
     void drawThruster(const Vec2& position, const Vec2& direction, double force);
 
+    // Draw measurement ticks on top of the ground so motion is readable.
+    // groundTopY is the world Y of the top face of the ground, fromX/toX is
+    // the world X range to cover.
+    void drawGroundMarkers(double groundTopY, double fromX, double toX);
+
     GLFWwindow* window() const { return _window; }
 
     int width() const { return _width; }

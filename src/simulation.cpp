@@ -134,6 +134,11 @@ void Simulation::renderRealTime() {
 
     // draw ground — height 1.0 matches physics ground body (40×1 at y -0.6)
     _renderer.drawBox(Vec2(0, -0.6), 0.0, 40.0, 1.0, 0.3, 0.4, 0.5, 1.0);
+    // measurement ticks so motion is readable (minor every 1 m, major every 5 m, origin gold)
+    {
+        const double groundTopY = -0.6 + 0.5; // centre.y + half-height
+        _renderer.drawGroundMarkers(groundTopY, -20.0, 20.0);
+    }
 
     // draw robots (all bodies: chest + legs)
     for (auto& robot : _robots) {
@@ -169,7 +174,7 @@ void Simulation::renderRealTime() {
             int vpW = _renderer.width() * 3 / 10;
             int vpH = _renderer.height() * 3 / 10;
             int vpX = _renderer.width() - vpW - 10;
-            int vpY = _renderer.height() - vpH - 10;
+            int vpY = 10;
 
             // zoomed window around the chest: +/- 4 units, centered on robot
             double cx = chest->position.x;
@@ -182,6 +187,11 @@ void Simulation::renderRealTime() {
 
             // re-draw ground inside viewport for context
             _renderer.drawBox(Vec2(0, -0.6), 0.0, 40.0, 1.0, 0.2, 0.25, 0.35, 1.0);
+            // ticks clipped to the viewport's visible ground range
+            {
+                const double groundTopY = -0.6 + 0.5;
+                _renderer.drawGroundMarkers(groundTopY, cx - halfSize, cx + halfSize);
+            }
 
             // draw only the best robot (highlighted)
             double intensity = 0.4 + std::min(bestFit * 0.01, 0.6);

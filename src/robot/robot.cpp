@@ -212,7 +212,7 @@ std::vector<double> Robot::getInputs() const {
 // Chosen: ±3 rad/s hinges, ±8 N thrusters, plus low-pass to kill frame-to-frame jitter.
 static constexpr double kMotorGain = 3.0;
 static constexpr double kThrusterGain = 8.0;
-static constexpr double kOutputSmoothing = 0.14; // 1 = raw, 0 = frozen
+static constexpr double kOutputSmoothing = 1.0; // 1 = raw, 0 = frozen
 
 void Robot::applyOutputs(const std::vector<double>& outputs) {
     int idx = 0;

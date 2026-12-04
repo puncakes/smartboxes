@@ -5,6 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(glfw3 REQUIRED)
+find_package(box2d CONFIG REQUIRED)
 
 option(BUILD_GPU "Enable GPU compute shader path for neural network evaluation" ON)
 
@@ -31,7 +32,7 @@ add_executable(neuralmech ${SOURCES})
 target_include_directories(neuralmech PRIVATE src)
 
 if(APPLE)
-  target_link_libraries(neuralmech PRIVATE glfw)
+  target_link_libraries(neuralmech PRIVATE glfw box2d::box2d)
   target_link_options(neuralmech PRIVATE
     "-framework" "OpenGL"
   )
@@ -40,6 +41,7 @@ else()
   target_link_libraries(neuralmech PRIVATE
     OpenGL::GL
     glfw
+    box2d::box2d
   )
 endif()
 

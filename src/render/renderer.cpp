@@ -97,8 +97,7 @@ void Renderer::pushSubViewport(int x, int y, int w, int h,
     double sy = (_height > 0) ? (double)fbH / (double)_height : 1.0;
 
     int px = (int)(x * sx);
-    // y is given from the top of the window; flip to framebuffer bottom-left origin
-    int py = (int)((fbH - y * sy) - h * sy);
+    int py = (int)(y * sy);
     int pw = (int)(w * sx);
     int ph = (int)(h * sy);
 
@@ -200,6 +199,34 @@ void Renderer::drawThruster(const Vec2& position, const Vec2& direction, double 
     glVertex2d(p2.x, p2.y);
     glVertex2d(p3.x, p3.y);
     glEnd();
+}
+
+void Renderer::drawGroundMarkers(double groundTopY, double fromX, double toX) {
+    // Ensure fromX <= toX and snap to integer metre grid.
+    if (fromX > toX) std::swap(fromX, toX);
+    // Pad by one so ticks just outside the frustum still peek in.
+    int start = (int)std::floor(fromX) - 1;
+    int end = (int)std::ceil(toX) + 1;
+
+    for (int xi = start; xi <= end; ++xi) {
+        double x = (double)xi;
+        bool isMajor = (xi % 5 == 0);
+        bool isOrigin = (xi == 0);
+        double tickH = isMajor ? 0.30 : 0.14;
+        double tickW = isMajor ? 0.07 : 0.05;
+        // Origin gets a taller, high-contrast marker.
+        if (isOrigin) { tickH = 0.45; tickW = 0.10; }
+
+        // Tick as a thin box sitting on top of the ground.
+        Vec2 centre(x, groundTopY + tickH * 0.5);
+        if (isOrigin) {
+            drawBox(centre, 0.0, tickW, tickH, 1.0, 0.85, 0.2, 1.0);
+        } else if (isMajor) {
+            drawBox(centre, 0.0, tickW, tickH, 0.92, 0.92, 0.96, 1.0);
+        } else {
+            drawBox(centre, 0.0, tickW, tickH, 0.55, 0.60, 0.65, 1.0);
+        }
+    }
 }
 
 } // namespace mech
