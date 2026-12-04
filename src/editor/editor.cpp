@@ -95,19 +95,7 @@ void Editor::shutdown(){
 }
 
 void Editor::ensureGround(){
-    // clear any existing dynamic but keep ground check
-    bool hasGround=false;
-    for (auto& b: _simWorld.bodies) if (b->isStatic) { hasGround=true; break; }
-    if (!hasGround){
-        auto ground = std::make_unique<Body>(0.0);
-        ground->shape = Body::Box;
-        ground->width = 40.0; ground->height = 1.0;
-        ground->position = Vec2(0.0,-0.6);
-        ground->isStatic = true;
-        ground->friction = 0.95;
-        ground->restitution = 0.0;
-        _simWorld.addBody(std::move(ground));
-    }
+    SimulationRunner::ensureGround(_simWorld);
 }
 
 void Editor::updateUIScale(){
@@ -178,7 +166,7 @@ void Editor::select(SelType t, int id){
     _editingField = false;
 }
 void Editor::deleteSelected(){
-    if (_simulating) return;
+    if (_simRunner.isRunning()) return;
     if (_selType==SelType::Part){
         _design.removePart(_selId);
         select(SelType::None,-1);
@@ -193,7 +181,7 @@ void Editor::deleteSelected(){
     }
 }
 void Editor::deleteSelectedMulti(){
-    if (_simulating || _multiSelectedIds.empty()) return;
+    if (_simRunner.isRunning() || _multiSelectedIds.empty()) return;
     for (int id : _multiSelectedIds) {
         _design.removePart(id);
     }
@@ -277,118 +265,29 @@ void Editor::loadDesign(){
 }
 
 void Editor::startSimulation(){
-    if (_simulating) return;
-    _simulating = true;
-    _simPopulationMode = false;
-    _simTime = 0;
-    _simGenTime = 0;
-    _simGeneration = 0;
-    _simRobots.clear();
-    // rebuild sim world
-    _simWorld.clearDynamic();
-    ensureGround();
-    // ensure design gravity and timestep from params (keeps edits in sync)
-    _simWorld.gravity = _design.gravity;
-    _simWorld.timeStep = _simParams.timeStep;
-
-    int inputCount = _design.inputCountNeeded();
-    int outputCount = _design.outputCountNeeded();
-    if (inputCount<4) inputCount=4;
-    if (outputCount<1) outputCount=1;
-    // Use a simple single robot with a random-initialized network (but we will drive it with sine for demo)
-    // Alternatively we can create a neat genome and use its outputs with a sine-modulated bias
-    _simRobot = std::make_unique<Robot>(inputCount, outputCount);
-    // optional: randomize network to show varied behavior; but for deterministic demo keep small random
-    // Leave network as initialized (small random weights) – it will produce some motion
-    // Instead, we will override with procedural sine in the update loop if network outputs are near zero
-    _simRobot->buildFromDesignOffset(_simWorld, _design, Vec2(0,0), 0);
-    std::cout<<"Simulation started with "<<_design.parts.size()<<" parts, "<<_design.joints.size()<<" joints, "<<_design.thrusters.size()<<" thrusters.\n";
+    if (_simRunner.isRunning()) return;
+    EvolutionConfig cfg = _simParams.toEvolutionConfig();
+    // Single mode uses design gravity directly (keeps edits in sync)
+    cfg.gravity = _design.gravity;
+    cfg.useSineBlend = true;
+    _simRunner.startSingle(_simWorld, _design, cfg);
 }
 void Editor::startPopulationSimulation(){
-    if (_simulating) return;
-    _simulating = true;
-    _simPopulationMode = true;
-    _simTime = 0; _simGenTime = 0; _simGeneration = 0;
-    _simWorld.clearDynamic();
-    ensureGround();
-    _simWorld.gravity = Vec2(0, _simParams.gravityY);
-    _simWorld.timeStep = _simParams.timeStep;
-    int inputCount = _design.inputCountNeeded();
-    int outputCount = _design.outputCountNeeded();
-    if (inputCount<4) inputCount=4;
-    if (outputCount<1) outputCount=1;
-    NEATGenome seed(inputCount, outputCount);
-    GeneticAlgorithmParams params;
-    params.populationSize = _simParams.population;
-    params.mutationChance = _simParams.mutationChance;
-    params.percentBreeding = _simParams.percentBreeding;
-    params.breedingPoolPercentage = _simParams.breedingPoolPct;
-    params.elitism = _simParams.elitism;
-    _simGA.initialize(seed, params);
-    _simRobots.clear();
-    for (int i=0;i<_simParams.population;i++){
-        Robot r(inputCount, outputCount);
-        r.network() = _simGA.genomes()[i];
-        r.buildFromDesignOffset(_simWorld, _design, Vec2(0,1), i);
-        _simRobots.push_back(std::move(r));
-    }
-    std::cout<<"Population simulation started: pop="<<_simParams.population<<" inputs="<<inputCount<<" outputs="<<outputCount<<"\n";
+    if (_simRunner.isRunning()) return;
+    EvolutionConfig cfg = _simParams.toEvolutionConfig();
+    cfg.gravity = Vec2(0, _simParams.gravityY);
+    cfg.useSineBlend = false;
+    _simRunner.startPopulation(_simWorld, _design, cfg);
 }
 void Editor::stepPopulationSim(double dt){
-    _simTime += dt;
-    _simGenTime += dt;
-    if (_simGenTime < _simParams.duration) {
-        for (auto& robot : _simRobots){
-            auto inputs = robot.getInputs();
-            auto outputs = robot.network().compute(inputs);
-            robot.applyOutputs(outputs);
-            robot.updateScore();
-        }
-        _simWorld.step();
-    } else {
-        for (auto& r : _simRobots) r.finalizeScore();
-        auto& gList = _simGA.genomes();
-        for (int i=0;i<(int)_simRobots.size() && i<(int)gList.size(); i++) gList[i].setFitness(_simRobots[i].fitness());
-        _simGA.nextGeneration();
-        _simWorld.clearDynamic();
-        ensureGround();
-        _simRobots.clear();
-        int inputCount = _design.inputCountNeeded();
-        int outputCount = _design.outputCountNeeded();
-        if (inputCount<4) inputCount=4;
-        if (outputCount<1) outputCount=1;
-        for (int i=0;i<_simParams.population;i++){
-            Robot r(inputCount, outputCount);
-            if (i < (int)_simGA.genomes().size()) r.network() = _simGA.genomes()[i];
-            r.buildFromDesignOffset(_simWorld, _design, Vec2(0,1), i);
-            _simRobots.push_back(std::move(r));
-        }
-        _simGenTime = 0;
-        _simGeneration++;
-        std::cout<<"Generation "<<_simGeneration<<" best fitness "<<(_simGA.bestGenome()? _simGA.bestGenome()->fitness : 0)<<"\n";
-        if (_simParams.generations>0 && _simGeneration >= _simParams.generations){
-            std::cout<<"Reached max generations ("<<_simParams.generations<<"), stopping.\n";
-            stopSimulation();
-        }
-    }
+    // Unified: delegate to runner (handles evolution timing and auto-stop)
+    _simRunner.step(_simWorld, dt);
 }
 void Editor::stopSimulation(){
-    if (!_simulating) return;
-    _simulating = false;
-    _simPopulationMode = false;
-    _simWorld.clearDynamic();
-    ensureGround();
-    _simRobot.reset();
-    _simRobots.clear();
-    _simGenTime = 0;
-    std::cout<<"Simulation stopped, back to editing.\n";
+    _simRunner.stop(_simWorld);
 }
 void Editor::resetSimulation(){
-    if (_simulating){
-        bool wasPop = _simPopulationMode;
-        stopSimulation();
-        if (wasPop) startPopulationSimulation(); else startSimulation();
-    }
+    _simRunner.reset(_simWorld);
 }
 
 // Input handling
@@ -516,7 +415,7 @@ void Editor::onMouseButton(int button, int action, int mods){
                 else if (idx==4){ _tool=Tool::AddThruster; }
                 else if (idx==5){ deleteSelected();}
             } else if (_openMenu==OpenMenu::Simulate){
-                if (idx==0){ if (!_simulating) { if (_simParams.useEvolution) startPopulationSimulation(); else startSimulation(); } else stopSimulation();}
+                if (idx==0){ if (!_simRunner.isRunning()) { if (_simParams.useEvolution) startPopulationSimulation(); else startSimulation(); } else stopSimulation();}
                 else if (idx==1){ resetSimulation();}
                 else if (idx==2){ _design.gravity = Vec2(0,-9.81); _simWorld.gravity=_design.gravity; _simParams.gravityY=-9.81; }
                 else if (idx==3){ _design.gravity = Vec2(0,-3.0); _simWorld.gravity=_design.gravity; _simParams.gravityY=-3.0; }
@@ -560,7 +459,7 @@ void Editor::onMouseButton(int button, int action, int mods){
             if (pointInRect(mx,uiY,saveR)) { _editingField=false; _editBuffer.clear(); _showSaveDialog=true; _filenameEditBuf=_filename; _editingFilename=false; return; }
             if (pointInRect(mx,uiY,loadR)) { _editingField=false; _editBuffer.clear(); _showLoadDialog=true; _filenameEditBuf=_filename; _editingFilename=false; return; }
             if (pointInRect(mx,uiY,runR)) {
-                if (!_simulating) {
+                if (!_simRunner.isRunning()) {
                     if (_simParams.useEvolution) startPopulationSimulation(); else startSimulation();
                 } else stopSimulation();
                 return;
@@ -579,7 +478,7 @@ void Editor::onMouseButton(int button, int action, int mods){
         if (isPress && button==GLFW_MOUSE_BUTTON_LEFT){
             // Hit testing must exactly mirror renderPropertiesPanel() geometry.
             // During simulation there are no editable fields in the right panel.
-            if (_simulating){
+            if (_simRunner.isRunning()){
                 return;
             }
             double px = rightPanelX0; // _winW - rightPanelW()
@@ -925,7 +824,7 @@ void Editor::onMouseButton(int button, int action, int mods){
         if (isPress){
             _leftDown = true;
             _draggingPart = false;
-            if (_simulating){
+            if (_simRunner.isRunning()){
                 // in simulation, left click maybe push robot? ignore
                 // but allow stop via SPACE, so ignore
                 return;
@@ -1139,7 +1038,7 @@ void Editor::onCursorPos(double x,double y){
         _selectEndScreen = Vec2(x, y);
         return;
     }
-    if (_leftDown && _draggingPart && !_simulating){
+    if (_leftDown && _draggingPart && !_simRunner.isRunning()){
         updateDrag(worldPos);
     }
 }
@@ -1276,13 +1175,13 @@ void Editor::onKey(int key, int scancode, int action, int mods){
         return;
     }
     if (key==GLFW_KEY_SPACE){
-        if (_simulating) stopSimulation(); else {
+        if (_simRunner.isRunning()) stopSimulation(); else {
             if (_simParams.useEvolution) startPopulationSimulation(); else startSimulation();
         }
         return;
     }
     if (key==GLFW_KEY_R){
-        if (_simulating) resetSimulation();
+        if (_simRunner.isRunning()) resetSimulation();
         return;
     }
     if (key==GLFW_KEY_ESCAPE){
@@ -1339,7 +1238,7 @@ void Editor::onKey(int key, int scancode, int action, int mods){
         }
     }
     if (key==GLFW_KEY_A && (mods & GLFW_MOD_CONTROL)){
-        if (_tool==Tool::Select && !_simulating){
+        if (_tool==Tool::Select && !_simRunner.isRunning()){
             _multiSelectedIds.clear();
             for (auto& pp : _design.parts) _multiSelectedIds.push_back(pp.id);
             if (!_multiSelectedIds.empty()){ _selType=SelType::MultiPart; _selId=-1; }
@@ -1517,36 +1416,10 @@ bool Editor::uiTextField(const UIRect& r, const std::string& label, const std::s
 }
 
 void Editor::render(){
-    if (_simulating && _simPopulationMode){
-        stepPopulationSim(_simWorld.timeStep);
-    } else if (_simulating && _simRobot){
-        // simple controller: if we have a network, evaluate; else sine
-        // We'll try to use the robot's network: generate inputs, compute outputs
-        // If network is untrained, outputs may be small; we blend with sine to show motion
-        auto inputs = _simRobot->getInputs();
-        auto outputs = _simRobot->network().compute(inputs);
-        // blend with sine wave to ensure visible motion even with random weights
-        double t = _simTime;
-        for (size_t i=0;i<outputs.size();++i){
-            double sine = std::sin(t*1.8 + i*1.1) * 0.8;
-            // if network outputs are all near zero (random init may be small), sine dominates
-            // weight network 0.5, sine 0.5
-            outputs[i] = outputs[i]*0.6 + sine*0.7;
-        }
-        // also allow keyboard manual thruster boost
-        if (glfwGetKey(_renderer.window(), GLFW_KEY_UP)==GLFW_PRESS ||
-            glfwGetKey(_renderer.window(), GLFW_KEY_W)==GLFW_PRESS){
-            for (size_t i=_design.joints.size(); i<outputs.size() && i<_design.joints.size()+_design.thrusters.size(); ++i){
-                outputs[i] += 1.0;
-            }
-        }
-        if (glfwGetKey(_renderer.window(), GLFW_KEY_SPACE)==GLFW_PRESS){
-            // space adds upward thrust impulse
-        }
-        _simRobot->applyOutputs(outputs);
-        _simRobot->updateScore();
-        _simWorld.step();
-        _simTime += _simWorld.timeStep;
+    if (_simRunner.isRunning()) {
+        bool wPressed = (glfwGetKey(_renderer.window(), GLFW_KEY_UP)==GLFW_PRESS ||
+                         glfwGetKey(_renderer.window(), GLFW_KEY_W)==GLFW_PRESS);
+        _simRunner.stepWithInput(_simWorld, _simWorld.timeStep, wPressed);
     }
 
     // Update window size cache and keep renderer in sync (fixes maximize/hidpi clipping)
@@ -1596,10 +1469,10 @@ void Editor::renderWorld(){
     double halfW = _camHalfH*canvasAspect;
     _renderer.drawGroundMarkers(groundTopY, _camX-halfW, _camX+halfW);
 
-    if (_simulating && _simPopulationMode && !_simRobots.empty()){
+    if (_simRunner.isRunning() && _simRunner.isPopulationMode() && !_simRunner.population().empty()){
         const Robot* best=nullptr; double bestFit=-1e9;
-        for (auto& rr : _simRobots) if (rr.fitness() > bestFit){ bestFit=rr.fitness(); best=&rr; }
-        for (auto& robot : _simRobots){
+        for (auto& rr : _simRunner.population()) if (rr.fitness() > bestFit){ bestFit=rr.fitness(); best=&rr; }
+        for (auto& robot : _simRunner.population()){
             bool isBest = (&robot==best);
             double alpha = isBest ? 1.0 : 0.18;
             for (uint32_t bid : robot.bodyIdList()){
@@ -1620,7 +1493,7 @@ void Editor::renderWorld(){
                 _renderer.drawCircle(wa, 0.07, 1.0,0.85,0.2,0.9);
             }
         }
-    } else if (_simulating && _simRobot){
+    } else if (_simRunner.isRunning() && _simRunner.singleRobot()){
         // render simulated robot bodies from physics world
         for (auto& bptr : _simWorld.bodies){
             Body* b = bptr.get();
@@ -1629,7 +1502,7 @@ void Editor::renderWorld(){
             double r=0.55,g=0.72,bb=0.95;
             // chest vs limb tint: first body is chest
             bool isChest=false;
-            if (!_simRobot->bodyIdList().empty() && b->id==_simRobot->chestId()) isChest=true;
+            if (!_simRunner.singleRobot()->bodyIdList().empty() && b->id==_simRunner.singleRobot()->chestId()) isChest=true;
             if (isChest){ r=0.95; g=0.65; bb=0.25; }
             if (b->shape==Body::Box){
                 _renderer.drawBox(b->position, b->angle, b->width, b->height, r,g,bb,1.0);
@@ -1821,7 +1694,7 @@ void Editor::renderUI(){
         std::vector<std::string> items;
         if (_openMenu==OpenMenu::File){ dropX=8; items={"New","Save...","Load...","Save (quick)","Load (quick)"}; }
         else if (_openMenu==OpenMenu::Edit){ dropX=54; items={"Select [V]","Add Box [B]","Add Circle [C]","Add Joint [J]","Add Thruster [T]","Delete"}; }
-        else if (_openMenu==OpenMenu::Simulate){ dropX=100; items={_simulating?"Stop [Space]":"Run [Space]","Reset [R]","Gravity Earth","Gravity Low"}; }
+        else if (_openMenu==OpenMenu::Simulate){ dropX=100; items={_simRunner.isRunning()?"Stop [Space]":"Run [Space]","Reset [R]","Gravity Earth","Gravity Low"}; }
         else if (_openMenu==OpenMenu::View){ dropX=171; items={"Home [H]","Zoom In","Zoom Out","Top View"}; }
         double dropW = wPct(165);
         double dropH=items.size()*hPct(22);
@@ -1868,7 +1741,7 @@ void Editor::renderMenuBar(){
     drawMenuItem("View", OpenMenu::View, wPct(38));
 
     // Title on right side of top bar
-    std::string title = _simulating ? "SIMULATING  -  [Space] to stop  |  [R] reset" : "EDITOR  -  Click & drag to design";
+    std::string title = _simRunner.isRunning() ? "SIMULATING  -  [Space] to stop  |  [R] reset" : "EDITOR  -  Click & drag to design";
     double tw=measureText(title,scaledText(1.5));
     drawText(_renderer, _winW - tw - wPct(12), y+hPct(1), scaledText(1.5), title, 0.55,0.56,0.62,1);
 }
@@ -1881,7 +1754,7 @@ void Editor::renderToolbar(){
         uiButton(r,label,active);
         x+=w+wPct(6);
     };
-    tbBtn("Select", wPct(54), _tool==Tool::Select && !_simulating);
+    tbBtn("Select", wPct(54), _tool==Tool::Select && !_simRunner.isRunning());
     tbBtn("Box", wPct(42), _tool==Tool::AddBox);
     tbBtn("Circle", wPct(52), _tool==Tool::AddCircle);
     tbBtn("Joint", wPct(46), _tool==Tool::AddJoint);
@@ -1896,13 +1769,13 @@ void Editor::renderToolbar(){
     x+=wPct(4);
     drawUILine(_renderer, x, _winH - topBarH() - toolBarH() +hPct(4), x, _winH - topBarH() -hPct(4), 0.28,0.29,0.33,1,1);
     x+=wPct(8);
-    tbBtn(_simulating?"Stop":"Run", wPct(56), _simulating);
-    if (_simulating){
+    tbBtn(_simRunner.isRunning()?"Stop":"Run", wPct(56), _simRunner.isRunning());
+    if (_simRunner.isRunning()){
         tbBtn("Reset", wPct(50), false);
     }
     // tool hint
     std::string hint;
-    if (_simulating) hint="Simulation running... Press SPACE to stop";
+    if (_simRunner.isRunning()) hint="Simulation running... Press SPACE to stop";
     else if (_tool==Tool::Select) hint="Select: click part/joint/thruster | drag to move";
     else if (_tool==Tool::AddBox) hint="Add Box: click canvas to place";
     else if (_tool==Tool::AddCircle) hint="Add Circle: click canvas to place";
@@ -1922,20 +1795,20 @@ void Editor::renderPropertiesPanel(){
     drawUILine(_renderer, px+wPct(10), curY, px+rightPanelW()-wPct(10), curY, 0.25,0.26,0.32,1,1);
     curY -= hPct(18);
 
-    if (_simulating){
-        if (_simPopulationMode){
-            drawText(_renderer, px+wPct(10), curY, scaledText(1.5), std::string("Evolution Gen ")+std::to_string(_simGeneration), 0.65,0.85,0.55,1);
+    if (_simRunner.isRunning()){
+        if (_simRunner.isPopulationMode()){
+            drawText(_renderer, px+wPct(10), curY, scaledText(1.5), std::string("Evolution Gen ")+std::to_string(_simRunner.generation()), 0.65,0.85,0.55,1);
             curY -= hPct(18);
-            double bestFit = _simGA.bestGenome()? _simGA.bestGenome()->fitness : 0;
+            double bestFit = _simRunner.ga().bestGenome()? _simRunner.ga().bestGenome()->fitness : 0;
             drawText(_renderer, px+wPct(10), curY, scaledText(1.4), "Best: "+std::to_string(bestFit).substr(0,6), 0.85,0.85,0.9,1);
             curY -= hPct(16);
-            drawText(_renderer, px+wPct(10), curY, scaledText(1.4), "Pop: "+std::to_string(_simParams.population)+" Time:"+std::to_string(_simGenTime).substr(0,4), 0.7,0.7,0.75,1);
+            drawText(_renderer, px+wPct(10), curY, scaledText(1.4), "Pop: "+std::to_string(_simParams.population)+" Time:"+std::to_string(_simRunner.genTime()).substr(0,4), 0.7,0.7,0.75,1);
         } else {
             drawText(_renderer, px+wPct(10), curY, scaledText(1.5), "Simulation running", 0.65,0.85,0.55,1);
             curY -= hPct(18);
-            drawText(_renderer, px+wPct(10), curY, scaledText(1.4), "Fitness: " + std::to_string(_simRobot?_simRobot->fitness():0).substr(0,6), 0.85,0.85,0.9,1);
+            drawText(_renderer, px+wPct(10), curY, scaledText(1.4), "Fitness: " + std::to_string(_simRunner.singleRobot()?_simRunner.singleRobot()->fitness():0).substr(0,6), 0.85,0.85,0.9,1);
             curY -= hPct(16);
-            drawText(_renderer, px+wPct(10), curY, scaledText(1.4), "Time: " + std::to_string(_simTime).substr(0,5) + " s", 0.7,0.7,0.75,1);
+            drawText(_renderer, px+wPct(10), curY, scaledText(1.4), "Time: " + std::to_string(_simRunner.totalTime()).substr(0,5) + " s", 0.7,0.7,0.75,1);
         }
         curY -= hPct(24);
         drawText(_renderer, px+wPct(10), curY, scaledText(1.35), "Controls: W/Space thrust", 0.6,0.62,0.68,1);
@@ -2366,7 +2239,7 @@ void Editor::renderStatusBar(){
     double px=wPct(10);
     double y=hPct(6);
     // Mode
-    std::string mode = _simulating ? "SIMULATING" : (_tool==Tool::Select?"SELECT":_tool==Tool::AddBox?"ADD BOX":_tool==Tool::AddCircle?"ADD CIRCLE":_tool==Tool::AddJoint?"ADD JOINT [step "+std::to_string(_jointFirstBody==-1?1:2)+"/2]":"ADD THRUSTER");
+    std::string mode = _simRunner.isRunning() ? "SIMULATING" : (_tool==Tool::Select?"SELECT":_tool==Tool::AddBox?"ADD BOX":_tool==Tool::AddCircle?"ADD CIRCLE":_tool==Tool::AddJoint?"ADD JOINT [step "+std::to_string(_jointFirstBody==-1?1:2)+"/2]":"ADD THRUSTER");
     uiLabel(px, y, scaledText(1.4), "Mode: " + mode, 0.75,0.76,0.82);
     px += wPct(160);
     // World mouse pos

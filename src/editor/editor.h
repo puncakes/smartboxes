@@ -3,8 +3,7 @@
 #include "physics.h"
 #include "robot/robot.h"
 #include "editor/robot_design.h"
-#include "neat/genetic_algorithm.h"
-#include "neat/neat_genome.h"
+#include "simulation_runner.h"
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -25,9 +24,7 @@ private:
     Renderer _renderer;
     PhysicsWorld _simWorld; // used when simulating
     RobotDesign _design;
-
-    // Single simulated robot (when in simulate mode)
-    std::unique_ptr<Robot> _simRobot;
+    SimulationRunner _simRunner; // unified simulation starter (replaces duplicated GA/robot/world logic)
 
     // Camera (world projection)
     double _camX = 0.0, _camY = 1.0;
@@ -98,7 +95,7 @@ private:
     std::string _editBuffer;
     int _editPartId = -1;
 
-    // Simulation params
+    // Simulation params - kept for UI; converted to EvolutionConfig when starting
     struct SimParams {
         int population = 50;
         double duration = 7.0;
@@ -112,16 +109,37 @@ private:
         int generations = 30;
         double maxMotorSpeed = 8.0;
         double maxForce = 60.0;
+        EvolutionConfig toEvolutionConfig() const {
+            EvolutionConfig c;
+            c.population = population;
+            c.duration = duration;
+            c.timeStep = timeStep;
+            c.gravity = Vec2(0, gravityY);
+            c.mutationChance = mutationChance;
+            c.percentBreeding = percentBreeding;
+            c.breedingPoolPercentage = breedingPoolPct;
+            c.elitism = elitism;
+            c.generations = generations;
+            c.useSineBlend = !useEvolution; // single mode uses sine blend for demo
+            return c;
+        }
     } _simParams;
 
-    // Simulation state
-    bool _simulating = false;
-    double _simTime = 0.0;
-    double _simGenTime = 0.0;
-    int _simGeneration = 0;
-    bool _simPopulationMode = false;
-    std::vector<Robot> _simRobots;
-    GeneticAlgorithm _simGA;
+    // Simulation state now delegated to _simRunner
+    // Convenience accessors to keep old code readable (these forward to runner)
+    bool _simulating() const { return _simRunner.isRunning(); }
+    bool _simPopulationMode() const { return _simRunner.isPopulationMode(); }
+    double _simTime() const { return _simRunner.totalTime(); }
+    double _simGenTime() const { return _simRunner.genTime(); }
+    int _simGeneration() const { return _simRunner.generation(); }
+    GeneticAlgorithm& _simGA() { return _simRunner.ga(); }
+    const GeneticAlgorithm& _simGA() const { return _simRunner.ga(); }
+    std::vector<Robot>& _simRobots() { return _simRunner.population(); }
+    const std::vector<Robot>& _simRobots() const { return _simRunner.population(); }
+    Robot* _simRobot() { return _simRunner.singleRobot(); }
+    const Robot* _simRobot() const { return _simRunner.singleRobot(); }
+
+    // For single-robot trail visualization (optional)
     std::vector<Vec2> _simTrail;
 
     // Menu dropdown
@@ -192,7 +210,7 @@ private:
     void applyEditBuffer();
     void beginEditField(const std::string& fieldName, const std::string& currentValue, int partId);
 
-    // Ground helpers
+    // Ground helpers - now delegates to runner
     void ensureGround();
 };
 

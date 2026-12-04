@@ -8,8 +8,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(glfw3 REQUIRED)
 find_package(box2d CONFIG REQUIRED)
 
-option(BUILD_GPU "Enable GPU compute shader path for neural network evaluation" ON)
-
 set(SOURCES
   src/main.cpp
   src/mech_math.cpp
@@ -22,14 +20,11 @@ set(SOURCES
   src/robot/robot.cpp
   src/render/renderer.cpp
   src/simulation.cpp
+  src/simulation_runner.cpp
   src/editor/robot_design.cpp
   src/editor/ui_text.cpp
   src/editor/editor.cpp
 )
-
-if(BUILD_GPU)
-  set(SOURCES ${SOURCES} src/neat/nn_gpu.cpp)
-endif()
 
 add_executable(neuralmech ${SOURCES})
 
@@ -54,8 +49,7 @@ set_target_properties(neuralmech PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
   target_compile_options(neuralmech PRIVATE /W4)
 else()
-  target_compile_options(neuralmech PRIVATE -Wall -Wextra -Wpedantic
-    -Wno-unused-private-field) # nn_gpu _max* fields are intentionally unused on Apple
+  target_compile_options(neuralmech PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 # Make example JSONs available next to the binary regardless of CWD (fixes “Failed to load example_robot.json” when running from build/)

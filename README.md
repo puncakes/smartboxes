@@ -13,7 +13,6 @@ evolving neural networks that control 2D physics-based robots.
 | Physics | Custom 2D rigid-body engine (contacts, joints, thrusters) | none |
 | Neural networks | Custom NEAT genome + feed-forward net | none |
 | Genetic algorithm | Custom NEAT speciation (k-means), crossover, mutation | none |
-| GPU training | OpenGL compute shaders (SSBO) with CPU fallback | none (system OpenGL) |
 
 Only **GLFW** is an external dependency (for window creation and input). Everything else —
 physics, rendering, neural networks, evolution — is self-written.
@@ -35,24 +34,21 @@ cmake ..
 make -j
 ```
 
-Options:
-- `-DBUILD_GPU=OFF` — disable the OpenGL compute-shader GPU evaluator (useful on systems without compute shader support, e.g. macOS OpenGL 4.1, where a CPU fallback is used automatically).
-
 ## Run
 
 ### Real-time (visual, interactive)
 ```bash
 ./neuralmech
 ```
-- Steps physics + evaluates networks + renders each frame.
-- Press `G` to toggle GPU training mode, `ESC` to quit.
+- Steps physics + evaluates networks + renders each frame at 60fps (vsync).
+- Press `G` to toggle fast-forward CPU mode (same 60fps sim rate, but runs as fast as possible without vsync throttling), `ESC` to quit.
 
-### Headless GPU training (fast)
+### Headless training (fast, CPU)
 ```bash
-./neuralmech --headless --gpu --generations 100
+./neuralmech --headless --generations 100
 ```
-Runs 100 generations of NEAT evolution without a window, using the GPU compute-shader
-evaluator (CPU fallback on macOS). Reports the best fitness at the end.
+Runs 100 generations of NEAT evolution without a window, on the CPU as fast as possible
+(stepping at 60fps dt without rendering or throttling). Reports the best fitness at the end.
 
 Other flags: `--width N`, `--height N`, `--help`.
 
@@ -107,7 +103,6 @@ src/
     specie.{h,cpp}        — Specie + distance/centroid helpers
     kmeans_speciation.{h,cpp}  — k-means speciation strategy
     genetic_algorithm.{h,cpp}  — NEAT evolutionary loop
-    nn_gpu.{h,cpp}        — OpenGL compute-shader batch evaluator (CPU fallback)
   robot/
     robot.{h,cpp}         — Robot body + sensor inputs / actuator outputs
   render/
@@ -120,18 +115,16 @@ src/
   main.cpp                — entry point (supports --editor / E toggle)
 shaders/
   simple.vert / simple.frag — basic fixed-pipeline shaders (not used in immediate mode)
-  nn_eval.comp            — OpenGL compute shader for batched GPU network eval
 ```
 
 ## Two execution modes
 
 1. **Real-time**: `Simulation::runRealTimeFrame()` — each frame reads robot sensor
    inputs, computes network outputs on the CPU, applies them to hinge motors and
-   thrusters, steps the physics world, updates fitness, and renders. Slow but visual.
+   thrusters, steps the physics world at 1/60s, updates fitness, and renders. Capped to 60fps via vsync.
 
-2. **GPU training**: `Simulation::trainGenerationGpu()` / `runGpuTraining(N)` — runs
-   many generations quickly. All genomes' forward passes are evaluated in parallel on
-   the GPU via an OpenGL compute shader (SSBO-packed weights/inputs/outputs). On
-   platforms without compute-shader support (macOS OpenGL 4.1), it automatically falls
-   back to per-genome CPU evaluation. After each generation, NEAT speciation + crossover
-   + mutation produces the next population.
+2. **Fast-forward (CPU)**: `Simulation::trainGenerationCpu()` / `runTraining(N)` — runs
+   many generations as fast as possible on the CPU. Physics still steps at 1/60s (as if
+   running at 60fps) but without any vsync/sleep throttling — the loop is unthrottled and
+   vsync is disabled. Press `G` in real-time mode to toggle into this mode. After each
+   generation, NEAT speciation + crossover + mutation produces the next population.

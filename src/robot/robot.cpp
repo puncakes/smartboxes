@@ -206,14 +206,14 @@ std::vector<double> Robot::getInputs() const {
     return inputs;
 }
 
-static constexpr double kMotorGain = 3.0;
-static constexpr double kThrusterGain = 8.0;
+static constexpr double kMotorGain = 1.0;
+static constexpr double kThrusterGain = 10.0;
 
 void Robot::applyOutputs(const std::vector<double>& outputs) {
     int idx = 0;
     for (auto hi : hingeJointIndices) {
         if (auto* h = jointByIndex(hi); h && idx < (int)outputs.size())
-            h->motorSpeed = outputs[idx] * kMotorGain;
+            h->motorSpeed = outputs[idx] * h->maxMotorSpeed * kMotorGain;
         ++idx;
     }
     for (auto ti : thrusterIndices) {
