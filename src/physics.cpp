@@ -110,6 +110,10 @@ bool PhysicsWorld::_shouldCollideCallback(b2ShapeId shapeA, b2ShapeId shapeB, vo
     auto* a = static_cast<Body*>(b2Shape_GetUserData(shapeA));
     auto* b = static_cast<Body*>(b2Shape_GetUserData(shapeB));
     if (!a || !b) return true;
+    // Sensors report contact but exert no physical response, so they collide
+    // with anything (ground and other robots alike). Otherwise keep the old
+    // rule: two robot-owned bodies (ownerId != -1) don't collide.
+    if (a->isSensor || b->isSensor) return true;
     // old rule: if both owners are valid robots, don't collide (ownerId != -1)
     if (a->ownerId != -1 && b->ownerId != -1) return false;
     // otherwise (at least one is static/ground), collide
@@ -127,6 +131,8 @@ b2ShapeId PhysicsWorld::_attachShape(Body& b) {
     sdef.density = (area > 1e-9) ? (float)(b.mass / area) : 1.0f;
     sdef.filter = makeFilterFor();
     sdef.enableCustomFiltering = true;
+    sdef.isSensor = b.isSensor;
+    sdef.enableSensorEvents = b.isSensor;
     // Box2D 3.x: shapes are created on a body
     b2ShapeId sid{};
     if (b.shape == Body::Circle) {
@@ -307,7 +313,22 @@ void PhysicsWorld::_applyThrusters() {
 
 void PhysicsWorld::_pullAll() {
     for (auto& b : bodies) b->_pullFromB2();
-    for (auto& b : bodies) b->intersecting = false; // Box2D exposes contacts via events
+}
+
+void PhysicsWorld::_processContactEvents() {
+    b2ContactEvents events = b2World_GetContactEvents(_worldId);
+    for (int i = 0; i < events.beginCount; ++i) {
+        auto* a = static_cast<Body*>(b2Shape_GetUserData(events.beginEvents[i].shapeIdA));
+        auto* b = static_cast<Body*>(b2Shape_GetUserData(events.beginEvents[i].shapeIdB));
+        if (a && a->isSensor) a->touching = true;
+        if (b && b->isSensor) b->touching = true;
+    }
+    for (int i = 0; i < events.endCount; ++i) {
+        auto* a = static_cast<Body*>(b2Shape_GetUserData(events.endEvents[i].shapeIdA));
+        auto* b = static_cast<Body*>(b2Shape_GetUserData(events.endEvents[i].shapeIdB));
+        if (a && a->isSensor) a->touching = false;
+        if (b && b->isSensor) b->touching = false;
+    }
 }
 
 void PhysicsWorld::step() {
@@ -335,6 +356,7 @@ void PhysicsWorld::step() {
     b2World_Step(_worldId, (float)timeStep, subSteps);
 
     _pullAll();
+    _processContactEvents();
 }
 
 } // namespace mech

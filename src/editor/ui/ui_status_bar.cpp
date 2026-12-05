@@ -21,7 +21,8 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
         else if (t==Tool::AddJoint) {
             int jfb=editor.getJointFirstBody();
             mode="ADD JOINT [step "+std::to_string(jfb==-1?1:2)+"/2]";
-        } else mode="ADD THRUSTER";
+        } else if (t==Tool::AddSensor) mode="ADD SENSOR";
+        else mode="ADD THRUSTER";
     }
     ui::drawLabel(renderer, px, y, layout.fontSmall(), "Mode: " + mode, 0.75,0.76,0.82);
     px += layout.wPct(160);

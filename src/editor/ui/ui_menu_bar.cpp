@@ -38,7 +38,7 @@ UIRect MenuBar::dropdownRect(OpenMenu menu, const LayoutMetrics& l, int nItems) 
 
 std::vector<std::string> MenuBar::itemsForMenu(OpenMenu menu, bool simRunning) const {
     if (menu==OpenMenu::File) return {"New","Save...","Load...","Save (quick)","Load (quick)"};
-    if (menu==OpenMenu::Edit) return {"Select [V]","Add Box [B]","Add Circle [C]","Add Joint [J]","Add Thruster [T]","Delete"};
+    if (menu==OpenMenu::Edit) return {"Select [V]","Add Box [B]","Add Circle [C]","Add Joint [J]","Add Thruster [T]","Add Sensor [X]","Delete"};
     if (menu==OpenMenu::Simulate) return {simRunning?"Stop [Space]":"Run [Space]","Reset [R]","Gravity Earth","Gravity Low"};
     if (menu==OpenMenu::View) return {"Home [H]","Zoom In","Zoom Out","Top View"};
     return {};
@@ -57,7 +57,8 @@ void MenuBar::dispatch(Editor& editor, OpenMenu menu, int idx) {
         else if (idx==2){ editor.setTool(Tool::AddCircle); }
         else if (idx==3){ editor.setTool(Tool::AddJoint); }
         else if (idx==4){ editor.setTool(Tool::AddThruster); }
-        else if (idx==5){ editor.deleteSelected(); }
+        else if (idx==5){ editor.setTool(Tool::AddSensor); }
+        else if (idx==6){ editor.deleteSelected(); }
     } else if (menu==OpenMenu::Simulate){
         if (idx==0){ editor.toggleSimulation(); }
         else if (idx==1){ editor.resetSimulation(); }

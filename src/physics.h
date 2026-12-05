@@ -37,7 +37,8 @@ struct Body {
     bool isStatic = false, sleeping = false;
     uint32_t id = 0;
     int ownerId = -1; // -1 = ground/static; robots with ownerId != -1 don't collide
-    bool isTrigger = false, intersecting = false;
+    bool isSensor = false; // contact sensor: reports overlap, exerts no physical response
+    bool touching = false; // current contact state (only meaningful for sensors)
 
     b2BodyId b2bodyId = {};
     b2ShapeId b2shapeId = {};
@@ -87,15 +88,6 @@ struct Thruster {
 };
 
 // ---------------------------------------------------------------------------
-// Contact — filled by PhysicsWorld::step() for callers that inspect contacts.
-// ---------------------------------------------------------------------------
-struct Contact {
-    Body *a = nullptr, *b = nullptr;
-    Vec2 point, normal;
-    double depth = 0.0, friction = 0.6, restitution = 0.1;
-};
-
-// ---------------------------------------------------------------------------
 // PhysicsWorld — owns the Box2D world and forwards Bodies/Joints/Thrusters.
 // ---------------------------------------------------------------------------
 class PhysicsWorld {
@@ -134,6 +126,7 @@ private:
     void _updateMotors();
     void _applyThrusters();
     void _pullAll();
+    void _processContactEvents();
     static bool _shouldCollideCallback(b2ShapeId shapeA, b2ShapeId shapeB, void* context);
 };
 

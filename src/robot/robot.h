@@ -55,10 +55,12 @@ private:
     std::vector<uint32_t> bodyIds;
     std::vector<uint32_t> hingeJointIndices;
     std::vector<uint32_t> thrusterIndices;
+    std::vector<uint32_t> sensorIndices; // Box2D body ids of contact sensors
 
     // helpers to look up current objects
     Joint* jointByIndex(uint32_t idx) const;
     Thruster* thrusterByIndex(uint32_t idx) const;
+    Body* sensorBodyByIndex(uint32_t idx) const;
 };
 
 } // namespace mech

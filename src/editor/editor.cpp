@@ -521,6 +521,14 @@ void Editor::handleCanvasClick(Vec2 worldPos, int mods){
         int tid = _design.addThruster(pid, local, dir);
         if (tid!=-1){ select(SelType::Thruster, tid); std::cout<<"Added thruster "<<tid<<" to body "<<pid<<"\n"; }
         _tool=Tool::Select;
+    } else if (_tool==Tool::AddSensor){
+        int pid = _design.pickPart(worldPos, 0.12);
+        if (pid==-1) return;
+        auto* part=_design.findPart(pid); if (!part) return;
+        Vec2 local = toLocalSpace(worldPos - part->pos, part->angle);
+        int sid = _design.addSensor(pid, local, 0.25);
+        if (sid!=-1){ select(SelType::Part, pid); std::cout<<"Added contact sensor "<<sid<<" to body "<<pid<<"\n"; }
+        _tool=Tool::Select;
     }
 }
 
@@ -616,6 +624,7 @@ void Editor::onKey(int key, int scancode, int action, int mods){
     if (key==GLFW_KEY_C) { _tool=Tool::AddCircle; }
     if (key==GLFW_KEY_J) { _tool=Tool::AddJoint; _jointFirstBody=-1; }
     if (key==GLFW_KEY_T) { _tool=Tool::AddThruster; }
+    if (key==GLFW_KEY_X) { _tool=Tool::AddSensor; }
     if (key==GLFW_KEY_H) { resetCamera(); }
     if ((mods & GLFW_MOD_CONTROL) && key==GLFW_KEY_D){
         if (_selType==SelType::Part){
@@ -764,6 +773,15 @@ void Editor::renderWorld(){
             Vec2 side(-wDir.y, wDir.x);
             _renderer.drawLine(tip, tip - wDir.normalized()*0.14 + side*0.07, 1,0.5,0.1,1,2);
             _renderer.drawLine(tip, tip - wDir.normalized()*0.14 - side*0.07, 1,0.5,0.1,1,2);
+        }
+        for (auto& s : _design.sensors){
+            auto* part=_design.findPart(s.body); if (!part) continue;
+            double c=std::cos(part->angle), s2=std::sin(part->angle);
+            Vec2 wOff(s.localOffset.x*c - s.localOffset.y*s2, s.localOffset.x*s2 + s.localOffset.y*c);
+            Vec2 wPos = part->pos + wOff;
+            bool sel = isSelectedPart(s.id);
+            _renderer.drawCircle(wPos, s.radius, sel?1.0:0.9, sel?0.4:0.65, 0.2,1.0);
+            _renderer.drawCircle(wPos, 0.05, 0.15,0.15,0.18,1.0);
         }
         if (_selType==SelType::Part){
             auto* p=_design.findPart(_selId);

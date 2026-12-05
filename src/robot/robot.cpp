@@ -26,6 +26,12 @@ Thruster* Robot::thrusterByIndex(uint32_t idx) const {
     return &world->thrusters[idx];
 }
 
+Body* Robot::sensorBodyByIndex(uint32_t idx) const {
+    if (!world || idx >= world->bodies.size()) return nullptr;
+    auto* b = world->bodies[idx].get();
+    return b->isSensor ? b : nullptr;
+}
+
 Robot::Robot(int inputCount_, int outputCount_)
     : _network(inputCount_, outputCount_) {
     inputCount = inputCount_;
@@ -105,7 +111,7 @@ void Robot::buildFromDesign(PhysicsWorld& world_, const RobotDesign& design,
 void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& design,
                                   Vec2 offset, int ownerId) {
     world = &world_;
-    bodyIds.clear(); hingeJointIndices.clear(); thrusterIndices.clear();
+    bodyIds.clear(); hingeJointIndices.clear(); thrusterIndices.clear(); sensorIndices.clear();
 
     std::unordered_map<int, Body*> idMap;
     idMap.reserve(design.parts.size() * 2);
@@ -147,6 +153,36 @@ void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& desig
         Thruster t{it->second, dt.localOffset, dt.localDirection, 0.0};
         world->addThruster(t);
         thrusterIndices.push_back(static_cast<uint32_t>(world->thrusters.size() - 1));
+    }
+    for (auto& ds : design.sensors) {
+        auto it = idMap.find(ds.body);
+        if (it == idMap.end()) continue;
+        auto body = std::make_unique<Body>(ds.radius);
+        body->shape = Body::Circle;
+        body->radius = ds.radius;
+        body->width = ds.radius * 2.0;
+        body->height = ds.radius * 2.0;
+        body->setMass(ds.radius);
+        body->position = it->second->getWorldPoint(ds.localOffset);
+        body->angle = it->second->angle;
+        body->friction = 0.0;
+        body->restitution = 0.0;
+        body->ownerId = ownerId;
+        body->isSensor = true;
+        Body* raw = world->addBody(std::move(body));
+        Joint j;
+        j.type = Joint::Hinge;
+        j.a = it->second;
+        j.b = raw;
+        j.anchor = it->second->getWorldPoint(ds.localOffset);
+        j.localAnchorA = ds.localOffset;
+        j.localAnchorB = Vec2(0,0);
+        j.hasLocalAnchors = true;
+        j.maxForce = 60.0;
+        j.maxMotorSpeed = 0.0;
+        j.motorEnabled = false;
+        world->addJoint(j);
+        sensorIndices.push_back(raw->id);
     }
     _recordHeightSet = false;
     _recordHeight = 0;
@@ -198,8 +234,11 @@ std::vector<double> Robot::getInputs() const {
         inputs.push_back(0.0);
         inputs.push_back(0.0);
     }
-    // Padding: triggers + contact placeholders (zero).
-    for (int i = 0; i < 7; ++i) inputs.push_back(0.0);
+    // Contact sensor inputs: 1.0 if touching, 0.0 otherwise (one per sensor).
+    for (auto idx : sensorIndices) {
+        auto* s = sensorBodyByIndex(idx);
+        inputs.push_back(s && s->touching ? 1.0 : 0.0);
+    }
 
     if ((int)inputs.size() < inputCount) inputs.resize(inputCount, 0.0);
     else if ((int)inputs.size() > inputCount) inputs.resize(inputCount);

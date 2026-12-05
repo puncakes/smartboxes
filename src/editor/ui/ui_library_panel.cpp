@@ -31,10 +31,15 @@ void LibraryPanel::buildDefaultCategories(){
     tools.items.push_back(LibraryItem{"select", "Select / Move", "Click & drag to select", "Tools", Tool::Select, "V"});
     // We keep Select here for discoverability
 
+    // Sensors
+    LibraryCategory sensors; sensors.name = "Sensors";
+    sensors.items.push_back(LibraryItem{"contact_sensor", "Contact Sensor", "Circle contact sensor", "Sensors", Tool::AddSensor, "X"});
+
     _categories.push_back(std::move(bodies));
     _categories.push_back(std::move(joints));
     _categories.push_back(std::move(actuators));
     _categories.push_back(std::move(tools));
+    _categories.push_back(std::move(sensors));
 
     for (auto& c : _categories) _collapsed[c.name] = false;
 }
@@ -199,6 +204,7 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
             else if (it.id=="joint") { iconColR=0.88; iconColG=0.82; iconColB=0.22; }
             else if (it.id=="thruster") { iconColR=0.88; iconColG=0.35; iconColB=0.16; }
             else if (it.id=="select") { iconColR=0.58; iconColG=0.82; iconColB=0.52; }
+            else if (it.id=="contact_sensor") { iconColR=0.9; iconColG=0.7; iconColB=0.3; }
             drawUIRect(renderer, row.x+layout.wPct(4), row.y + (row.h - layout.hPct(10))*0.5, layout.wPct(9), layout.hPct(9), iconColR,iconColG,iconColB,1);
 
             drawText(renderer, row.x+layout.wPct(18), row.y + row.h - 7*layout.fontSmall() - layout.hPct(2), layout.fontSmall(), it.label, 0.92,0.93,0.96,1);

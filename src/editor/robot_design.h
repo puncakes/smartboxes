@@ -53,15 +53,24 @@ struct DesignThruster {
     double maxForce = 12.0;
 };
 
+struct DesignSensor {
+    int id = -1;
+    int body = -1;        // host part id this sensor attaches to
+    Vec2 localOffset = Vec2(0,0); // offset from host body center
+    double radius = 0.25; // sensor circle radius
+};
+
 class RobotDesign {
 public:
     std::vector<DesignPart> parts;
     std::vector<DesignJoint> joints;
     std::vector<DesignThruster> thrusters;
+    std::vector<DesignSensor> sensors;
 
     int nextPartId = 0;
     int nextJointId = 0;
     int nextThrusterId = 0;
+    int nextSensorId = 0;
 
     std::string name = "CustomRobot";
     Vec2 gravity = Vec2(0, -9.81);
@@ -91,8 +100,14 @@ public:
     DesignThruster* findThruster(int id);
     const DesignThruster* findThruster(int id) const;
 
+    // Sensor operations
+    int addSensor(int bodyId, Vec2 localOffset, double radius);
+    bool removeSensor(int id);
+    DesignSensor* findSensor(int id);
+    const DesignSensor* findSensor(int id) const;
+
     // Helpers
-    int inputCountNeeded() const;
+    int inputCountNeeded() const; // 2*H + 6*B + T + S (+9 padding removed)
     int outputCountNeeded() const;
 
     // World instantiation
