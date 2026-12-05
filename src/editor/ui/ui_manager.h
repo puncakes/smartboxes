@@ -1,0 +1,91 @@
+#pragma once
+#include "editor/ui/ui_types.h"
+#include "editor/ui/ui_menu_bar.h"
+#include "editor/ui/ui_toolbar.h"
+#include "editor/ui/ui_properties_panel.h"
+#include "editor/ui/ui_status_bar.h"
+#include "editor/ui/ui_file_dialog.h"
+#include <string>
+#include <GLFW/glfw3.h>
+
+namespace mech {
+class Renderer;
+class Editor;
+class RobotDesign;
+class SimulationRunner;
+
+class UIManager {
+public:
+    UIManager() = default;
+    ~UIManager() = default;
+
+    void setRenderer(Renderer* r) { _renderer = r; }
+    void setEditor(Editor* e) { _editor = e; }
+
+    void setWindowSize(int w,int h);
+    void updateUIScale();
+    LayoutMetrics layout() const;
+
+    double uiScale() const { return _uiScale; }
+
+    // Dialog controls – called by Editor/menu
+    void showSaveDialog(const std::string& curFilename);
+    void showLoadDialog(const std::string& curFilename);
+    bool isDialogVisible() const { return _fileDialog.isVisible(); }
+    bool isDialogEditing() const { return _fileDialog.isEditingFilename(); }
+    std::string& filenameEditBuf() { return _fileDialog.editBufRef(); }
+    std::string getFilename() const { return _fileDialog.filename(); }
+
+    // Editing field (properties)
+    bool isEditingField() const { return _editingField; }
+    bool isEditingAny() const { return _editingField || _fileDialog.isEditingFilename(); }
+    const std::string& getEditFieldName() const { return _editFieldName; }
+    const std::string& getEditBuffer() const { return _editBuffer; }
+    std::string& editBufferRef() { return _editBuffer; }
+    int getEditPartId() const { return _editPartId; }
+    void beginEditField(const std::string& fieldName, const std::string& currentValue, int partId);
+    void cancelEdit();
+    void applyEditBuffer(); // delegates to Editor
+
+    // Menu
+    OpenMenu getOpenMenu() const { return _openMenu; }
+    void setOpenMenu(OpenMenu m) { _openMenu = m; }
+    void closeMenu() { _openMenu = OpenMenu::None; }
+
+    // Event handling – return true if consumed
+    bool onMouseButton(int button,int action,int mods,double mx,double my);
+    bool onKey(int key,int scancode,int action,int mods);
+    bool onChar(unsigned int codepoint);
+    bool onScroll(double xoff,double yoff); // not consumed by UI, passed through
+
+    // Rendering – pushes UI and renders all panels. Caller must have not pushed UI yet.
+    void render();
+
+    // Hit test for any UI area
+    bool isPointOverUI(double mx,double my) const;
+
+private:
+    Renderer* _renderer = nullptr;
+    Editor* _editor = nullptr;
+
+    int _winW = 1000, _winH = 700;
+    double _uiScale = 1.0;
+    double _dpiScaleX = 1.0, _dpiScaleY = 1.0;
+
+    OpenMenu _openMenu = OpenMenu::None;
+    FileDialog _fileDialog;
+
+    bool _editingField = false;
+    std::string _editFieldName;
+    std::string _editBuffer;
+    int _editPartId = -1;
+
+    MenuBar _menuBar;
+    Toolbar _toolbar;
+    PropertiesPanel _propertiesPanel;
+    StatusBar _statusBar;
+
+    void closeDialogs();
+};
+
+} // namespace mech

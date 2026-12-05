@@ -4,6 +4,8 @@
 #include "robot/robot.h"
 #include "editor/robot_design.h"
 #include "simulation_runner.h"
+#include "editor/ui/ui_types.h"
+#include "editor/ui/ui_manager.h"
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -12,62 +14,87 @@ namespace mech {
 
 class Editor {
 public:
-    Editor() = default;
+    Editor();
     ~Editor();
 
     bool init(int width, int height, const char* title);
     void run();
     void shutdown();
 
+    // Called by UIManager (friend)
+    void select(SelType t, int id);
+    void deleteSelected();
+    void newDesign();
+    void saveDesign(const std::string& filename);
+    void loadDesign(const std::string& filename);
+    void saveDesignQuick();
+    void loadDesignQuick();
+    void showSaveDialog();
+    void showLoadDialog();
+    void setTool(Tool t);
+    void toggleSimulation();
+    void resetSimulation();
+    void setGravity(Vec2 g);
+    void resetCamera();
+    void zoomIn();
+    void zoomOut();
+    void commitPropertyEdit(const std::string& fieldName, const std::string& value, int partId);
+    void beginEditField(const std::string& fieldName, const std::string& currentValue, int partId);
+    void togglePartShape(int partId);
+
+    // Accessors for UI manager
+    Renderer* renderer() { return &_renderer; }
+    RobotDesign* getDesign() { return &_design; }
+    const RobotDesign* getDesign() const { return &_design; }
+    SimParams* getSimParams() { return &_simParams; }
+    const SimParams* getSimParams() const { return &_simParams; }
+    SimulationRunner* getSimRunner() { return &_simRunner; }
+    const SimulationRunner* getSimRunner() const { return &_simRunner; }
+    SelType getSelType() const { return _selType; }
+    int getSelId() const { return _selId; }
+    const std::vector<int>& getMultiSelectedIds() const { return _multiSelectedIds; }
+    Tool getTool() const { return _tool; }
+    Tool& getToolRef() { return _tool; }
+    int getJointFirstBody() const { return _jointFirstBody; }
+    Vec2 getLastWorldPos() const { return _lastWorldPos; }
+    bool isSimRunning() const { return _simRunner.isRunning(); }
+    bool isEditingField() const;
+    std::string getEditFieldName() const;
+    std::string getEditBuffer() const;
+    int getEditPartId() const;
+    std::string getFilename() const;
+    UIManager& uiManager() { return _uiManager; }
+
+    friend class UIManager;
+    friend class PropertiesPanel;
+    friend class MenuBar;
+    friend class Toolbar;
+    friend class StatusBar;
+
 private:
     // Core
     Renderer _renderer;
-    PhysicsWorld _simWorld; // used when simulating
+    PhysicsWorld _simWorld;
     RobotDesign _design;
-    SimulationRunner _simRunner; // unified simulation starter (replaces duplicated GA/robot/world logic)
+    SimulationRunner _simRunner;
+    UIManager _uiManager;
 
-    // Camera (world projection)
+    // Camera
     double _camX = 0.0, _camY = 1.0;
-    double _camHalfH = 7.0; // half-height in world units
-    double _projLeft, _projRight, _projBottom, _projTop;
-
-    // UI scaling - layout is percentage-based, font scale is DPI-aware
-    double _uiScale = 1.0; // font scale only
-    double _dpiScaleX = 1.0, _dpiScaleY = 1.0;
-    void updateUIScale();
-    double uiScale() const { return _uiScale; }
-
-    // Percentage helpers: map base design (1000x700) pixels to current window percentages
-    double wPct(double px) const { return _winW * (px / 1000.0); }
-    double hPct(double px) const { return _winH * (px / 700.0); }
-    double pctW(double p) const { return _winW * p; } // p 0..1 of window width
-    double pctH(double p) const { return _winH * p; } // p 0..1 of window height
-
-    // Layout: all based on window percentages (not absolute offsets)
-    double topBarH() const { return pctH(0.04); }      // 28/700
-    double toolBarH() const { return pctH(0.042857); } // 30/700
-    double statusH() const { return pctH(0.0314286); } // 22/700
-    double rightPanelW() const { return pctW(0.27); }  // 270/1000
-
-    double scaledText(double base) const { return base * _uiScale; }
-    // kept for compat - maps to height percentage (closest to old behavior)
-    double uiPx(double v) const { return hPct(v); }
+    double _camHalfH = 7.0;
+    double _projLeft=0, _projRight=0, _projBottom=0, _projTop=0;
 
     // Selection
-    enum class SelType { None, Part, Joint, Thruster, MultiPart };
     SelType _selType = SelType::None;
     int _selId = -1;
     std::vector<int> _multiSelectedIds;
     std::unordered_map<int, Vec2> _dragStartMultiPos;
 
     // Tool
-    enum class Tool { Select, AddBox, AddCircle, AddJoint, AddThruster };
     Tool _tool = Tool::Select;
-
-    // Joint creation state
     int _jointFirstBody = -1;
 
-    // Dragging
+    // Dragging / panning
     bool _leftDown = false;
     bool _draggingPart = false;
     bool _dragSelecting = false;
@@ -76,78 +103,15 @@ private:
     Vec2 _lastWorldPos;
     Vec2 _selectStartScreen;
     Vec2 _selectEndScreen;
-
-    // Right-drag panning
     bool _rightDown = false;
     double _panStartCamX=0, _panStartCamY=0;
     Vec2 _panStartScreen;
 
-    // File dialog
-    std::string _filename = "robot.json";
-    bool _showSaveDialog = false;
-    bool _showLoadDialog = false;
-    bool _editingFilename = false;
-    std::string _filenameEditBuf;
-
-    // Properties editing
-    bool _editingField = false;
-    std::string _editFieldName;
-    std::string _editBuffer;
-    int _editPartId = -1;
-
-    // Simulation params - kept for UI; converted to EvolutionConfig when starting
-    struct SimParams {
-        int population = 50;
-        double duration = 7.0;
-        double timeStep = 1.0/60.0;
-        double gravityY = -9.81;
-        double mutationChance = 0.15;
-        double percentBreeding = 0.3;
-        double breedingPoolPct = 0.5;
-        bool elitism = true;
-        bool useEvolution = false;
-        int generations = 30;
-        double maxMotorSpeed = 8.0;
-        double maxForce = 60.0;
-        EvolutionConfig toEvolutionConfig() const {
-            EvolutionConfig c;
-            c.population = population;
-            c.duration = duration;
-            c.timeStep = timeStep;
-            c.gravity = Vec2(0, gravityY);
-            c.mutationChance = mutationChance;
-            c.percentBreeding = percentBreeding;
-            c.breedingPoolPercentage = breedingPoolPct;
-            c.elitism = elitism;
-            c.generations = generations;
-            c.useSineBlend = !useEvolution; // single mode uses sine blend for demo
-            return c;
-        }
-    } _simParams;
-
-    // Simulation state now delegated to _simRunner
-    // Convenience accessors to keep old code readable (these forward to runner)
-    bool _simulating() const { return _simRunner.isRunning(); }
-    bool _simPopulationMode() const { return _simRunner.isPopulationMode(); }
-    double _simTime() const { return _simRunner.totalTime(); }
-    double _simGenTime() const { return _simRunner.genTime(); }
-    int _simGeneration() const { return _simRunner.generation(); }
-    GeneticAlgorithm& _simGA() { return _simRunner.ga(); }
-    const GeneticAlgorithm& _simGA() const { return _simRunner.ga(); }
-    std::vector<Robot>& _simRobots() { return _simRunner.population(); }
-    const std::vector<Robot>& _simRobots() const { return _simRunner.population(); }
-    Robot* _simRobot() { return _simRunner.singleRobot(); }
-    const Robot* _simRobot() const { return _simRunner.singleRobot(); }
-
-    // For single-robot trail visualization (optional)
-    std::vector<Vec2> _simTrail;
-
-    // Menu dropdown
-    enum class OpenMenu { None, File, Edit, Simulate, View, Add };
-    OpenMenu _openMenu = OpenMenu::None;
-
     // Window size
     int _winW=1000, _winH=700;
+
+    // Simulation params
+    SimParams _simParams;
 
     // GLFW callbacks
     static void glfwMouseButtonCb(GLFWwindow* w, int button, int action, int mods);
@@ -164,27 +128,12 @@ private:
 
     // Helpers
     Vec2 screenToWorld(double sx, double sy) const;
-    Vec2 worldToScreen(Vec2 wp) const;
     void updateProjection();
-    void select(SelType t, int id);
-    void deleteSelected();
-    void saveDesign();
-    void loadDesign();
-
-    // UI helpers
-    struct UIRect { double x,y,w,h; };
-    bool pointInRect(double px,double py, const UIRect& r) const {
-        return px>=r.x && px<=r.x+r.w && py>=r.y && py<=r.y+r.h;
-    }
-    bool uiButton(const UIRect& r, const std::string& label, bool highlighted=false);
-    void uiLabel(double x,double y,double scale, const std::string& text, double cr=0.9,double cg=0.9,double cb=0.9);
-    bool uiTextField(const UIRect& r, const std::string& label, const std::string& value, bool isActive, double labelScale=1.6);
+    void ensureGround();
 
     void startSimulation();
     void startPopulationSimulation();
     void stopSimulation();
-    void resetSimulation();
-    void stepPopulationSim(double dt);
 
     void handleCanvasClick(Vec2 worldPos, int mods);
     void handleMarqueeEnd();
@@ -193,25 +142,14 @@ private:
     bool isPartMultiSelected(int id) const;
     void clearMultiSelection();
     void setSelectionFromMarquee(Vec2 startScreen, Vec2 endScreen);
+    void applyEditForPart(DesignPart* p, const std::string& f, double d);
+    void applyEditForJoint(DesignJoint* j, const std::string& f, double d);
+    void applyEditForThruster(DesignThruster* t, const std::string& f, double d);
+    void applyEditForGlobal(const std::string& f, double d);
 
     // Rendering
     void render();
     void renderWorld();
-    void renderUI();
-    void renderMenuBar();
-    void renderToolbar();
-    void renderPropertiesPanel();
-    void renderStatusBar();
-    void renderFileDialog();
-
-    // Properties panel helpers
-    void addPropertyRow(const std::string& fieldName, const std::string& label, double value, double& outRef, double y, bool isPartField);
-    void addPropertyRowVec(const std::string& fieldName, const std::string& label, Vec2 value, Vec2& outRef, double y);
-    void applyEditBuffer();
-    void beginEditField(const std::string& fieldName, const std::string& currentValue, int partId);
-
-    // Ground helpers - now delegates to runner
-    void ensureGround();
 };
 
 } // namespace mech
