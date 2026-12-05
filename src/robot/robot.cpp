@@ -150,7 +150,7 @@ void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& desig
     for (auto& dt : design.thrusters) {
         auto it = idMap.find(dt.body);
         if (it == idMap.end()) continue;
-        Thruster t{it->second, dt.localOffset, dt.localDirection, 0.0};
+        Thruster t{it->second, dt.localOffset, dt.localDirection, 0.0, dt.maxForce};
         world->addThruster(t);
         thrusterIndices.push_back(static_cast<uint32_t>(world->thrusters.size() - 1));
     }
@@ -256,8 +256,11 @@ void Robot::applyOutputs(const std::vector<double>& outputs) {
         ++idx;
     }
     for (auto ti : thrusterIndices) {
-        if (auto* t = thrusterByIndex(ti); t && idx < (int)outputs.size())
-            t->force = outputs[idx] * kThrusterGain;
+        if (auto* t = thrusterByIndex(ti); t && idx < (int)outputs.size()) {
+            double f = outputs[idx] * kThrusterGain;
+            f = std::clamp(f, -t->maxForce, t->maxForce);
+            t->force = f;
+        }
         ++idx;
     }
 }

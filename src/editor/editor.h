@@ -147,6 +147,7 @@ private:
     void applyEditForThruster(DesignThruster* t, const std::string& f, double d);
     void applyEditForSensor(DesignSensor* s, const std::string& f, double d);
     void applyEditForGlobal(const std::string& f, double d);
+    void syncLiveThruster(int designThrusterId);
 
     // Rendering
     void render();

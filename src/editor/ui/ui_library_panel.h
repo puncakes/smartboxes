@@ -1,5 +1,6 @@
 #pragma once
 #include "editor/ui/ui_types.h"
+#include "editor/ui/library_layout.h"
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -7,21 +8,6 @@
 namespace mech {
 class Renderer;
 class Editor;
-
-struct LibraryItem {
-    std::string id;          // internal id: "box", "circle", "joint", "thruster", "select"
-    std::string label;       // display name
-    std::string description; // subtitle
-    std::string category;    // category name
-    Tool tool;               // tool to activate
-    std::string shortcut;    // e.g. "B"
-    bool isAction = false;   // if true, triggers action instead of tool (e.g. Delete)
-};
-
-struct LibraryCategory {
-    std::string name;
-    std::vector<LibraryItem> items;
-};
 
 class LibraryPanel {
 public:
@@ -51,9 +37,10 @@ private:
     bool _editingSearch = false;
     double _scrollOffset = 0.0;
 
+    void buildDefaultCategories();
+    // legacy helpers now delegate to LibraryLayout
     std::string lower(const std::string& s) const;
     bool matchesSearch(const LibraryItem& it, const std::string& qLower) const;
-    void buildDefaultCategories();
     double contentHeight(const LayoutMetrics& layout) const;
 };
 

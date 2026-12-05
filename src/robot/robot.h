@@ -40,6 +40,7 @@ public:
 
     // Body accessors for rendering (public)
     const std::vector<uint32_t>& bodyIdList() const { return bodyIds; }
+    const std::vector<uint32_t>& thrusterIndexList() const { return thrusterIndices; }
     uint32_t chestId() const { return chestBodyId; }
     PhysicsWorld* worldPtr() const { return world; }
     Body* bodyById(uint32_t id) const;

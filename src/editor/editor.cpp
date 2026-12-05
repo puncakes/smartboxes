@@ -325,12 +325,39 @@ void Editor::applyEditForThruster(DesignThruster* t, const std::string& f, doubl
         double len = std::sqrt(t->localDirection.x*t->localDirection.x + t->localDirection.y*t->localDirection.y);
         if (len>1e-6){ t->localDirection.x/=len; t->localDirection.y/=len; }
     }
+    syncLiveThruster(t->id);
 }
 void Editor::applyEditForSensor(DesignSensor* s, const std::string& f, double d){
     if (f=="sensorOffX") s->localOffset.x=d;
     else if (f=="sensorOffY") s->localOffset.y=d;
     else if (f=="sensorRadius") { if (d<0.05) d=0.05; s->radius=d; }
 }
+
+void Editor::syncLiveThruster(int designThrusterId){
+    if (!_simRunner.isRunning()) return;
+    // Find design thruster index
+    int designIdx = -1;
+    for (size_t i=0;i<_design.thrusters.size();++i) if (_design.thrusters[i].id==designThrusterId) { designIdx=(int)i; break; }
+    if (designIdx<0) return;
+    auto* dt = _design.findThruster(designThrusterId);
+    if (!dt) return;
+    auto syncOneRobot = [&](Robot& robot){
+        auto& tIdx = robot.thrusterIndexList();
+        if (designIdx >= (int)tIdx.size()) return;
+        uint32_t worldIdx = tIdx[designIdx];
+        if (worldIdx >= _simWorld.thrusters.size()) return;
+        Thruster& pt = _simWorld.thrusters[worldIdx];
+        pt.localOffset = dt->localOffset;
+        pt.localDirection = dt->localDirection;
+        pt.maxForce = dt->maxForce;
+    };
+    if (_simRunner.isPopulationMode()){
+        for (auto& r : _simRunner.population()) syncOneRobot(r);
+    } else {
+        if (auto* r = _simRunner.singleRobot()) syncOneRobot(*r);
+    }
+}
+
 void Editor::applyEditForGlobal(const std::string& f, double d){
     if (f=="gravityY"){ _design.gravity.y=d; _simWorld.gravity.y=d; _simParams.gravityY=d; }
     else if (f=="simPop") _simParams.population = std::clamp((int)d, 2, 500);
@@ -618,6 +645,7 @@ void Editor::updateDrag(Vec2 worldPos){
         auto* part=_design.findPart(t->body); if (!part) return;
         Vec2 newWorldPos = _dragStartPartPos + delta;
         t->localOffset = toLocalSpace(newWorldPos - part->pos, part->angle);
+        syncLiveThruster(t->id);
     } else if (_selType==SelType::Sensor){
         auto* s=_design.findSensor(_selId); if (!s) return;
         auto* part=_design.findPart(s->body); if (!part) return;
@@ -726,35 +754,38 @@ void Editor::renderWorld(){
     double halfW = _camHalfH*canvasAspect;
     _renderer.drawGroundMarkers(groundTopY, _camX-halfW, _camX+halfW);
 
+    // Simulated robots to render. A single robot is treated as a population of
+    // one so there is no separate code path for single-robot vs population.
+    std::vector<const Robot*> robots;
     if (_simRunner.isRunning() && _simRunner.isPopulationMode() && !_simRunner.population().empty()){
-        const Robot* best=nullptr; double bestFit=-1e9;
-        for (auto& rr : _simRunner.population()) if (rr.fitness() > bestFit){ bestFit=rr.fitness(); best=&rr; }
-        for (auto& robot : _simRunner.population()){
-            bool isBest = (&robot==best);
-            double alpha = isBest ? 1.0 : 0.18;
-            for (uint32_t bid : robot.bodyIdList()){
-                if (auto* b = robot.bodyById(bid)){
-                    bool isChest = (bid==robot.chestId());
-                    double r = isChest ? (isBest?1.0:0.6) : 0.5;
-                    double g = isChest ? (isBest?0.85:0.5) : 0.5;
-                    double bb = isChest ? (isBest?0.25:0.5) : 0.5;
-                    if (b->shape==Body::Box) _renderer.drawBox(b->position, b->angle, b->width, b->height, r,g,bb,alpha);
-                    else _renderer.drawCircle(b->position, b->radius, r,g,bb,alpha);
-                }
+        for (auto& r : _simRunner.population()) robots.push_back(&r);
+    } else if (_simRunner.isRunning() && _simRunner.singleRobot()){
+        robots.push_back(_simRunner.singleRobot());
+    }
+
+    // Find the best robot by fitness (a single robot is trivially the best).
+    const Robot* best = nullptr;
+    double bestFit = -1e9;
+    for (auto* r : robots) if (r->fitness() > bestFit){ bestFit = r->fitness(); best = r; }
+
+    // One shared loop renders every robot's bodies.
+    for (auto* robot : robots){
+        bool isBest = (robot == best);
+        double alpha = isBest ? 1.0 : 0.18;
+        for (uint32_t bid : robot->bodyIdList()){
+            if (auto* b = robot->bodyById(bid)){
+                bool isChest = (bid == robot->chestId());
+                double r = isChest ? (isBest ? 1.0 : 0.6) : 0.5;
+                double g = isChest ? (isBest ? 0.85 : 0.5) : 0.5;
+                double bb = isChest ? (isBest ? 0.25 : 0.5) : 0.5;
+                if (b->shape == Body::Box) _renderer.drawBox(b->position, b->angle, b->width, b->height, r,g,bb,alpha);
+                else _renderer.drawCircle(b->position, b->radius, r,g,bb,alpha);
             }
         }
-        if (best){
-            for (auto& j : _simWorld.joints){ if (!j.a || !j.b) continue; Vec2 wa=j.a->getWorldPoint(j.localAnchorA); _renderer.drawCircle(wa, 0.07, 1.0,0.85,0.2,0.9); }
-        }
-    } else if (_simRunner.isRunning() && _simRunner.singleRobot()){
-        for (auto& bptr : _simWorld.bodies){
-            Body* b = bptr.get(); if (b->isStatic) continue;
-            double r=0.55,g=0.72,bb=0.95; bool isChest=false;
-            if (!_simRunner.singleRobot()->bodyIdList().empty() && b->id==_simRunner.singleRobot()->chestId()) isChest=true;
-            if (isChest){ r=0.95; g=0.65; bb=0.25; }
-            if (b->shape==Body::Box) _renderer.drawBox(b->position, b->angle, b->width, b->height, r,g,bb,1.0);
-            else _renderer.drawCircle(b->position, b->radius, r,g,bb,1.0);
-        }
+    }
+
+    if (_simRunner.isRunning()){
+        // Sim details shared by population and single-robot mode.
         for (auto& j : _simWorld.joints){
             if (!j.a || !j.b) continue;
             Vec2 worldAnchor = j.a->getWorldPoint(j.localAnchorA);
@@ -766,7 +797,6 @@ void Editor::renderWorld(){
                 Vec2 wPos = t.body->getWorldPoint(t.localOffset);
                 Vec2 wDir = t.body->getWorldVector(t.localDirection);
                 _renderer.drawThruster(wPos, wDir, t.force);
-                _renderer.drawCircle(wPos, 0.06, 1.0,0.5,0.1,1.0);
             }
         }
         _renderer.drawLine(Vec2(_camX-halfW, groundTopY+0.02), Vec2(_camX+halfW, groundTopY+0.02), 0.15,0.15,0.18,0.5,1.0);

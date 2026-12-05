@@ -85,6 +85,7 @@ struct Thruster {
     Body* body = nullptr;
     Vec2 localOffset, localDirection;
     double force = 0.0;
+    double maxForce = 12.0;
 };
 
 // ---------------------------------------------------------------------------

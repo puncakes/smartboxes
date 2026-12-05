@@ -26,6 +26,9 @@ set(SOURCES
   src/editor/editor.cpp
   src/editor/ui/ui_widgets.cpp
   src/editor/ui/ui_file_dialog.cpp
+  src/editor/ui/editor_menu.cpp
+  src/editor/ui/library_layout.cpp
+  src/editor/ui/properties_layout.cpp
   src/editor/ui/ui_menu_bar.cpp
   src/editor/ui/ui_library_panel.cpp
   src/editor/ui/ui_status_bar.cpp

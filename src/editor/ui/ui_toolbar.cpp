@@ -7,35 +7,63 @@
 
 namespace mech {
 
-void Toolbar::render(Renderer& renderer, const LayoutMetrics& layout, Tool currentTool, bool isSimRunning, int jointFirstBody) {
-    double x=layout.wPct(8);
-    double y = layout.winH - layout.topBarH() - layout.toolBarH() + layout.hPct(7);
-    auto tbBtn=[&](const std::string& label, double w, bool active){
-        UIRect r{x, layout.winH - layout.topBarH() - layout.toolBarH() +layout.hPct(3), w, layout.toolBarH()-layout.hPct(8)};
-        ui::drawButton(renderer,r,label,active, layout.uiScale, layout.winH);
-        x+=w+layout.wPct(6);
+Toolbar::Layout Toolbar::buildLayout(const LayoutMetrics& layout, bool isSimRunning) {
+    Layout out;
+    double x = layout.wPct(8);
+    double y0 = layout.winH - layout.topBarH() - layout.toolBarH() + layout.hPct(3);
+    double h = layout.toolBarH() - layout.hPct(8);
+    auto addBtn = [&](const std::string& label, double wPct, int id){
+        double w = layout.wPct(wPct);
+        UIRect r{x, y0, w, h};
+        out.buttons.push_back(ButtonSpec{label, wPct, r, id});
+        x += w + layout.wPct(6);
     };
-    tbBtn("Select", layout.wPct(54), currentTool==Tool::Select && !isSimRunning);
-    tbBtn("Box", layout.wPct(42), currentTool==Tool::AddBox);
-    tbBtn("Circle", layout.wPct(52), currentTool==Tool::AddCircle);
-    tbBtn("Joint", layout.wPct(46), currentTool==Tool::AddJoint);
-    tbBtn("Thruster", layout.wPct(66), currentTool==Tool::AddThruster);
-    tbBtn("Sensor", layout.wPct(54), currentTool==Tool::AddSensor);
-    tbBtn("Delete", layout.wPct(54), false);
-    x+=layout.wPct(4);
-    drawUILine(renderer, x, layout.winH - layout.topBarH() - layout.toolBarH() +layout.hPct(4), x, layout.winH - layout.topBarH() -layout.hPct(4), 0.28,0.29,0.33,1,1);
-    x+=layout.wPct(8);
-    tbBtn("Save", layout.wPct(42), false);
-    tbBtn("Load", layout.wPct(42), false);
-    x+=layout.wPct(4);
-    drawUILine(renderer, x, layout.winH - layout.topBarH() - layout.toolBarH() +layout.hPct(4), x, layout.winH - layout.topBarH() -layout.hPct(4), 0.28,0.29,0.33,1,1);
-    x+=layout.wPct(8);
-    tbBtn(isSimRunning?"Stop":"Run", layout.wPct(56), isSimRunning);
-    if (isSimRunning){
-        UIRect rr{x, layout.winH - layout.topBarH() - layout.toolBarH() +layout.hPct(3), layout.wPct(50), layout.toolBarH()-layout.hPct(8)};
-        ui::drawButton(renderer, rr, "Reset", false, layout.uiScale, layout.winH);
-        x+=layout.wPct(50)+layout.wPct(6);
+    addBtn("Select", 54, 0);
+    addBtn("Box", 42, 1);
+    addBtn("Circle", 52, 2);
+    addBtn("Joint", 46, 3);
+    addBtn("Thruster", 66, 4);
+    addBtn("Sensor", 54, 5);
+    addBtn("Delete", 54, 6);
+    x += layout.wPct(4);
+    out.dividers.push_back(UIRect{x, layout.winH - layout.topBarH() - layout.toolBarH() + layout.hPct(4), 1, layout.toolBarH()-layout.hPct(8)});
+    x += layout.wPct(8);
+    addBtn("Save", 42, 7);
+    addBtn("Load", 42, 8);
+    x += layout.wPct(4);
+    out.dividers.push_back(UIRect{x, layout.winH - layout.topBarH() - layout.toolBarH() + layout.hPct(4), 1, layout.toolBarH()-layout.hPct(8)});
+    x += layout.wPct(8);
+    addBtn(isSimRunning?"Stop":"Run", 56, 9);
+    if (isSimRunning) {
+        double w = layout.wPct(50);
+        UIRect rr{x, y0, w, h};
+        out.resetRect = rr;
+        out.hasReset = true;
+        x += w + layout.wPct(6);
     }
+    return out;
+}
+
+void Toolbar::render(Renderer& renderer, const LayoutMetrics& layout, Tool currentTool, bool isSimRunning, int jointFirstBody) {
+    auto lyt = buildLayout(layout, isSimRunning);
+    double y = layout.winH - layout.topBarH() - layout.toolBarH() + layout.hPct(7);
+    for (auto& b : lyt.buttons) {
+        bool active = false;
+        if (b.id==0) active = (currentTool==Tool::Select && !isSimRunning);
+        else if (b.id==1) active = (currentTool==Tool::AddBox);
+        else if (b.id==2) active = (currentTool==Tool::AddCircle);
+        else if (b.id==3) active = (currentTool==Tool::AddJoint);
+        else if (b.id==4) active = (currentTool==Tool::AddThruster);
+        else if (b.id==5) active = (currentTool==Tool::AddSensor);
+        else if (b.id==9) active = isSimRunning;
+        ui::drawButton(renderer, b.rect, b.label, active, layout.uiScale, layout.winH);
+    }
+    for (auto& d : lyt.dividers) {
+        drawUILine(renderer, d.x, d.y, d.x, d.y + d.h, 0.28,0.29,0.33,1,1);
+    }
+    if (lyt.hasReset) ui::drawButton(renderer, lyt.resetRect, "Reset", false, layout.uiScale, layout.winH);
+    double xEnd = lyt.buttons.empty() ? layout.wPct(8) : lyt.buttons.back().rect.x + lyt.buttons.back().rect.w + layout.wPct(10);
+    if (lyt.hasReset) xEnd = lyt.resetRect.x + lyt.resetRect.w + layout.wPct(10);
     std::string hint;
     if (isSimRunning) hint="Simulation running... Press SPACE to stop";
     else if (currentTool==Tool::Select) hint="Select: click part/joint/thruster | drag to move";
@@ -44,7 +72,7 @@ void Toolbar::render(Renderer& renderer, const LayoutMetrics& layout, Tool curre
     else if (currentTool==Tool::AddJoint) hint= jointFirstBody==-1 ? "Add Joint: click first body" : "Add Joint: click second body";
     else if (currentTool==Tool::AddThruster) hint="Add Thruster: click a body where thruster attaches";
     else if (currentTool==Tool::AddSensor) hint="Add Sensor: click a body where sensor attaches";
-    drawText(renderer, x+layout.wPct(10), y+layout.hPct(1), layout.scaledText(1.45), hint, 0.62,0.64,0.70,1);
+    drawText(renderer, xEnd, y+layout.hPct(1), layout.scaledText(1.45), hint, 0.62,0.64,0.70,1);
 }
 
 bool Toolbar::handleMouseButton(Editor& editor, int button,int action,int mods,double mx,double my, const LayoutMetrics& layout, Tool& currentTool) {
@@ -52,33 +80,23 @@ bool Toolbar::handleMouseButton(Editor& editor, int button,int action,int mods,d
     if (my < layout.topBarH() || my >= layout.topBarH()+layout.toolBarH()) return false;
     if (button!=GLFW_MOUSE_BUTTON_LEFT || action!=GLFW_PRESS) return false;
     double uiY = layout.winH - my;
-    // Need precise x tracking to match render
-    double rx=layout.wPct(8);
-    UIRect selectR{rx, layout.toolBarY0()+layout.hPct(2), layout.wPct(55), layout.toolBarH()-layout.hPct(6)}; rx+=layout.wPct(60);
-    UIRect boxR{rx, layout.toolBarY0()+layout.hPct(2), layout.wPct(55), layout.toolBarH()-layout.hPct(6)}; rx+=layout.wPct(60);
-    UIRect circleR{rx, layout.toolBarY0()+layout.hPct(2), layout.wPct(55), layout.toolBarH()-layout.hPct(6)}; rx+=layout.wPct(60);
-    UIRect jointR{rx, layout.toolBarY0()+layout.hPct(2), layout.wPct(55), layout.toolBarH()-layout.hPct(6)}; rx+=layout.wPct(60);
-    UIRect thrusterR{rx, layout.toolBarY0()+layout.hPct(2), layout.wPct(68), layout.toolBarH()-layout.hPct(6)}; rx+=layout.wPct(73);
-    UIRect sensorR{rx, layout.toolBarY0()+layout.hPct(2), layout.wPct(68), layout.toolBarH()-layout.hPct(6)}; rx+=layout.wPct(73);
-    UIRect delR{rx, layout.toolBarY0()+layout.hPct(2), layout.wPct(55), layout.toolBarH()-layout.hPct(6)}; rx+=layout.wPct(60);
-    rx+=layout.wPct(4); rx+=layout.wPct(8);
-    UIRect saveR{rx, layout.toolBarY0()+layout.hPct(2), layout.wPct(45), layout.toolBarH()-layout.hPct(6)}; rx+=layout.wPct(50);
-    UIRect loadR{rx, layout.toolBarY0()+layout.hPct(2), layout.wPct(45), layout.toolBarH()-layout.hPct(6)}; rx+=layout.wPct(50);
-    rx+=layout.wPct(4); rx+=layout.wPct(8);
-    UIRect runR{rx, layout.toolBarY0()+layout.hPct(2), layout.wPct(70), layout.toolBarH()-layout.hPct(6)};
-
-    if (selectR.contains(mx, uiY)) { editor.setTool(Tool::Select); return true; }
-    if (boxR.contains(mx, uiY)) { editor.setTool(Tool::AddBox); return true; }
-    if (circleR.contains(mx, uiY)) { editor.setTool(Tool::AddCircle); return true; }
-    if (jointR.contains(mx, uiY)) { editor.setTool(Tool::AddJoint); return true; }
-    if (thrusterR.contains(mx, uiY)) { editor.setTool(Tool::AddThruster); return true; }
-    if (sensorR.contains(mx, uiY)) { editor.setTool(Tool::AddSensor); return true; }
-    if (delR.contains(mx, uiY)) { editor.deleteSelected(); return true; }
-    if (saveR.contains(mx, uiY)) { editor.showSaveDialog(); return true; }
-    if (loadR.contains(mx, uiY)) { editor.showLoadDialog(); return true; }
-    if (runR.contains(mx, uiY)) { editor.toggleSimulation(); return true; }
-
-    // click in toolbar empty space still consumes (don't pass to canvas)
+    auto lyt = buildLayout(layout, editor.isSimRunning());
+    for (auto& b : lyt.buttons) {
+        if (b.rect.contains(mx, uiY)) {
+            if (b.id==0) editor.setTool(Tool::Select);
+            else if (b.id==1) editor.setTool(Tool::AddBox);
+            else if (b.id==2) editor.setTool(Tool::AddCircle);
+            else if (b.id==3) editor.setTool(Tool::AddJoint);
+            else if (b.id==4) editor.setTool(Tool::AddThruster);
+            else if (b.id==5) editor.setTool(Tool::AddSensor);
+            else if (b.id==6) editor.deleteSelected();
+            else if (b.id==7) editor.showSaveDialog();
+            else if (b.id==8) editor.showLoadDialog();
+            else if (b.id==9) editor.toggleSimulation();
+            return true;
+        }
+    }
+    if (lyt.hasReset && lyt.resetRect.contains(mx, uiY)) { editor.resetSimulation(); return true; }
     return true;
 }
 

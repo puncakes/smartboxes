@@ -253,6 +253,7 @@ void RobotDesign::instantiate(PhysicsWorld& world, int ownerId,
         t.localOffset = dt.localOffset;
         t.localDirection = dt.localDirection;
         t.force = 0;
+        t.maxForce = dt.maxForce;
         world.addThruster(t);
         outThrusterIndices.push_back((uint32_t)(world.thrusters.size()-1));
     }
