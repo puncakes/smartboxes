@@ -31,7 +31,7 @@ UIRect MenuBar::dropdownRect(OpenMenu menu, const LayoutMetrics& l, int nItems) 
     else if (menu==OpenMenu::Simulate) dropX=l.wPct(100);
     else if (menu==OpenMenu::View) dropX=l.wPct(171);
     double dropW = l.wPct(160);
-    double dropH = nItems * l.hPct(22);
+    double dropH = nItems * l.hPct(19);
     double dropY = l.winH - l.topBarH() - dropH;
     return UIRect{dropX, dropY, dropW, dropH};
 }
@@ -73,22 +73,23 @@ void MenuBar::dispatch(Editor& editor, OpenMenu menu, int idx) {
 
 void MenuBar::render(Renderer& renderer, const LayoutMetrics& layout, OpenMenu openMenu) {
     double x=layout.wPct(8);
-    double y = layout.winH - layout.topBarH() + layout.hPct(6);
+    double y = layout.winH - layout.topBarH() + (layout.topBarH() - 7*layout.fontSmall())*0.5;
     auto drawItem=[&](const std::string& label, OpenMenu menu, double w){
         bool active = (openMenu==menu);
         double cx = x;
-        UIRect r{cx, layout.winH - layout.topBarH() + layout.hPct(2), w, layout.topBarH()-layout.hPct(6)};
+        UIRect r{cx, layout.winH - layout.topBarH() + layout.gapXS()*0.5, w, layout.topBarH()-layout.gapXS()};
         double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
         double uiY=layout.winH - my;
         bool hov = r.contains(mx, uiY);
-        double bgR=0.13,bgG=0.14,bgB=0.18;
-        if (active) { bgR=0.24; bgG=0.26; bgB=0.34; }
-        else if (hov){ bgR=0.18; bgG=0.19; bgB=0.24; }
+        double bgR=0.13,bgG=0.14,bgB=0.175;
+        if (active) { bgR=0.22; bgG=0.23; bgB=0.30; }
+        else if (hov){ bgR=0.175; bgG=0.185; bgB=0.23; }
         drawUIRect(renderer, r.x,r.y,r.w,r.h, bgR,bgG,bgB,1);
-        if (active||hov) drawUIRectOutline(renderer, r.x,r.y,r.w,r.h, 0.32,0.33,0.38,1,1);
-        double tw=measureText(label,layout.scaledText(1.6));
-        drawText(renderer, r.x + (r.w-tw)*0.5, y, layout.scaledText(1.6), label, 0.88,0.89,0.93,1);
-        x+=w+layout.wPct(6);
+        if (active||hov) drawUIRectOutline(renderer, r.x,r.y,r.w,r.h, 0.28,0.29,0.34,1,1);
+        double fs = layout.fontSmall();
+        double tw=measureText(label,fs);
+        drawText(renderer, r.x + (r.w-tw)*0.5, y, fs, label, 0.86,0.87,0.91,1);
+        x+=w+layout.gapS();
     };
     drawItem("File", OpenMenu::File, layout.wPct(38));
     drawItem("Edit", OpenMenu::Edit, layout.wPct(38));
@@ -106,24 +107,26 @@ void MenuBar::render(Renderer& renderer, const LayoutMetrics& layout, OpenMenu o
 void MenuBar::renderDropdown(Renderer& renderer, const LayoutMetrics& layout, OpenMenu openMenu, bool simRunning) {
     if (openMenu==OpenMenu::None) return;
     auto items = itemsForMenu(openMenu, simRunning);
+    double rowH = layout.hPct(19);
     double dropW = layout.wPct(165);
-    double dropH = items.size()*layout.hPct(22);
+    double dropH = items.size()*rowH;
     double dropX=0;
     if (openMenu==OpenMenu::File) dropX = layout.wPct(8);
     else if (openMenu==OpenMenu::Edit) dropX = layout.wPct(54);
     else if (openMenu==OpenMenu::Simulate) dropX = layout.wPct(100);
     else if (openMenu==OpenMenu::View) dropX = layout.wPct(171);
     double dropY = layout.winH - layout.topBarH() - dropH;
-    drawUIRect(renderer, dropX, dropY, dropW, dropH, 0.18,0.19,0.24,1.0);
-    drawUIRectOutline(renderer, dropX, dropY, dropW, dropH, 0.28,0.29,0.34,1,1);
+    drawUIRect(renderer, dropX, dropY, dropW, dropH, 0.175,0.185,0.23,1.0);
+    drawUIRectOutline(renderer, dropX, dropY, dropW, dropH, 0.27,0.28,0.33,1,1);
     for (size_t i=0;i<items.size();++i){
-        double iy = dropY + dropH - (i+1)*layout.hPct(22);
+        double iy = dropY + dropH - (i+1)*rowH;
         double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
         double uiY=layout.winH - my;
-        UIRect row{dropX, iy, dropW, layout.hPct(22)};
+        UIRect row{dropX, iy, dropW, rowH};
         bool hov = row.contains(mx, uiY);
-        if (hov) drawUIRect(renderer, dropX+layout.wPct(1), iy+layout.hPct(1), dropW-layout.wPct(2), layout.hPct(20), 0.24,0.26,0.34,1);
-        drawText(renderer, dropX+layout.wPct(8), iy+layout.hPct(6), layout.scaledText(1.5), items[i], hov?1.0:0.9, hov?0.95:0.88, 0.92,1);
+        if (hov) drawUIRect(renderer, dropX+layout.gapXS()*0.5, iy+layout.gapXS()*0.5, dropW-layout.gapXS(), rowH-layout.gapXS(), 0.22,0.24,0.31,1);
+        double fs = layout.fontSmall();
+        drawText(renderer, dropX+layout.wPct(8), iy + (rowH - 7*fs)*0.5, fs, items[i], hov?1.0:0.88, hov?0.93:0.86, 0.90,1);
     }
 }
 
@@ -149,7 +152,7 @@ bool MenuBar::handleMouseButton(Editor& editor, int button,int action,int mods,d
         int nItems=(int)items.size();
         UIRect drop = dropdownRect(openMenu, layout, nItems);
         if (drop.contains(mx,uiY)){
-            int idx = (int)((drop.y + drop.h - uiY) / layout.hPct(22));
+            int idx = (int)((drop.y + drop.h - uiY) / layout.hPct(19));
             if (idx<0) idx=0; if (idx>=nItems) idx=nItems-1;
             dispatch(editor, openMenu, idx);
             openMenu=OpenMenu::None;

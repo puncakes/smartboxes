@@ -15,15 +15,24 @@ void UIManager::setWindowSize(int w,int h){
 
 void UIManager::updateUIScale(){
     const double baseH = 700.0;
-    double s = _winH / baseH;
+    const double baseW = 1000.0;
+    double hScale = _winH / baseH;
+    double wScale = _winW / baseW;
+    double s = (hScale + wScale) * 0.5;
     if (_renderer && _renderer->window()){
         float csx=1.0f, csy=1.0f;
         glfwGetWindowContentScale(_renderer->window(), &csx, &csy);
         _dpiScaleX = csx; _dpiScaleY = csy;
-        double dpiBoost = std::clamp(((double)csx + (double)csy)*0.5, 1.0, 1.35);
+        double dpi = std::clamp(((double)csx + (double)csy)*0.5, 1.0, 1.35);
+        // only a subtle boost on Retina — keep text compact
+        double dpiBoost = 1.0 + (dpi - 1.0) * 0.35;
         s *= dpiBoost;
     }
-    _uiScale = std::clamp(s, 0.65, 2.0);
+    // gentle, mostly stable typography
+    s = std::clamp(s, 0.88, 1.22);
+    // soften jump on small resizes
+    _uiScale = _uiScale * 0.7 + s * 0.3;
+    _uiScale = std::clamp(_uiScale, 0.85, 1.25);
 }
 
 LayoutMetrics UIManager::layout() const {
@@ -256,12 +265,13 @@ void UIManager::render(){
     drawUIRect(*_renderer, 0, lm.winH - lm.topBarH(), lm.winW, lm.topBarH(), 0.13,0.14,0.18,1.0);
     drawUIRectOutline(*_renderer, 0, lm.winH - lm.topBarH(), lm.winW, lm.topBarH(), 0.22,0.23,0.28,1,1);
     _menuBar.render(*_renderer, lm, _openMenu);
-    // Title on right side of top bar
     {
         bool sim = _editor->isSimRunning();
         std::string title = sim ? "SIMULATING  -  [Space] to stop  |  [R] reset" : "EDITOR  -  Click & drag to design";
-        double tw=measureText(title, lm.scaledText(1.5));
-        drawText(*_renderer, lm.winW - tw - lm.wPct(12), lm.winH - lm.topBarH() + lm.hPct(7), lm.scaledText(1.5), title, 0.55,0.56,0.62,1);
+        double fs = lm.fontTiny();
+        double tw=measureText(title, fs);
+        double ty = lm.winH - lm.topBarH() + (lm.topBarH() - 7*fs)*0.5;
+        drawText(*_renderer, lm.winW - tw - lm.wPct(10), ty, fs, title, 0.54,0.55,0.60,1);
     }
 
     // Left panel – parts library replaces old toolbar

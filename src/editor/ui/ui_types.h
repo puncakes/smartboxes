@@ -17,6 +17,33 @@ struct UIRect {
 };
 
 // ---------------------------------------------------------------------------
+// Design system — consistent spacing + typography (700p reference)
+// Spacing based on 4px grid, typography ~13px base
+// ---------------------------------------------------------------------------
+namespace Style {
+    // Gaps (reference px at 1000x700) – use LayoutMetrics::gap* helpers
+    constexpr double GapXS = 4;
+    constexpr double GapS  = 8;
+    constexpr double GapM  = 12;
+    constexpr double GapL  = 16;
+    constexpr double GapXL = 20;
+    constexpr double Gap2XL= 24;
+
+    // Font scales – these map to ~11/12/13.5/14.5/16px at uiScale=1
+    constexpr double FontTiny   = 1.10; // captions, hints
+    constexpr double FontSmall  = 1.22; // labels, values
+    constexpr double FontBody   = 1.32; // button text, list rows
+    constexpr double FontMedium = 1.42; // section headers
+    constexpr double FontTitle  = 1.52; // panel titles
+
+    // Field / row metrics
+    constexpr double FieldH = 17;
+    constexpr double RowH   = 17;
+    constexpr double HeaderH= 17;
+    constexpr double ItemH  = 24;
+}
+
+// ---------------------------------------------------------------------------
 // Layout metrics – percentage-based (1000x700 design reference)
 // ---------------------------------------------------------------------------
 struct LayoutMetrics {
@@ -38,6 +65,24 @@ struct LayoutMetrics {
 
     double scaledText(double base) const { return base * uiScale; }
     double uiPx(double v) const { return hPct(v); }
+
+    // Style helpers — consistent spacing / typography
+    double gapXS()  const { return hPct(Style::GapXS); }
+    double gapS()   const { return hPct(Style::GapS); }
+    double gapM()   const { return hPct(Style::GapM); }
+    double gapL()   const { return hPct(Style::GapL); }
+    double gapXL()  const { return hPct(Style::GapXL); }
+    double gap2XL() const { return hPct(Style::Gap2XL); }
+    double fontTiny()   const { return scaledText(Style::FontTiny); }
+    double fontSmall()  const { return scaledText(Style::FontSmall); }
+    double fontBody()   const { return scaledText(Style::FontBody); }
+    double fontMedium() const { return scaledText(Style::FontMedium); }
+    double fontTitle()  const { return scaledText(Style::FontTitle); }
+    // field/row heights in current window space
+    double fieldH() const { return hPct(Style::FieldH); }
+    double rowH()   const { return hPct(Style::RowH); }
+    double headerH()const { return hPct(Style::HeaderH); }
+    double itemH()  const { return hPct(Style::ItemH); }
 
     double canvasX() const { return leftPanelW(); }
     double canvasY() const { return statusH(); }
@@ -88,22 +133,24 @@ struct SimParams {
 };
 
 // ---------------------------------------------------------------------------
-// Theme colours
+// Theme colours — softened, less saturated for compact UI
 // ---------------------------------------------------------------------------
 namespace Theme {
-    // top bar / panels
-    constexpr double PanelBgR = 0.13, PanelBgG = 0.14, PanelBgB = 0.18;
-    constexpr double PanelBorderR = 0.22, PanelBorderG = 0.23, PanelBorderB = 0.28;
+    // panels
+    constexpr double PanelBgR = 0.13, PanelBgG = 0.14, PanelBgB = 0.175;
+    constexpr double PanelBg2R= 0.155, PanelBg2G=0.16, PanelBg2B=0.195;
+    constexpr double PanelBorderR = 0.215, PanelBorderG = 0.225, PanelBorderB = 0.27;
+    constexpr double SubBorderR = 0.20, SubBorderG = 0.205, SubBorderB = 0.245;
     // buttons
-    constexpr double BtnBgR = 0.18, BtnBgG = 0.20, BtnBgB = 0.26;
-    constexpr double BtnHoverR = 0.24, BtnHoverG = 0.26, BtnHoverB = 0.34;
-    constexpr double BtnActiveR = 0.24, BtnActiveG = 0.55, BtnActiveB = 0.35;
-    constexpr double BtnBorderR = 0.35, BtnBorderG = 0.37, BtnBorderB = 0.45;
+    constexpr double BtnBgR = 0.175, BtnBgG = 0.185, BtnBgB = 0.23;
+    constexpr double BtnHoverR = 0.215, BtnHoverG = 0.225, BtnHoverB = 0.285;
+    constexpr double BtnActiveR = 0.205, BtnActiveG = 0.48, BtnActiveB = 0.33;
+    constexpr double BtnBorderR = 0.30, BtnBorderG = 0.315, BtnBorderB = 0.37;
     // text field
-    constexpr double FieldBgR = 0.11, FieldBgG = 0.12, FieldBgB = 0.15;
-    constexpr double FieldActiveR = 0.15, FieldActiveG = 0.18, FieldActiveB = 0.22;
-    constexpr double FieldBorderR = 0.32, FieldBorderG = 0.33, FieldBorderB = 0.38;
-    constexpr double FieldActiveBorderR = 0.40, FieldActiveBorderG = 0.65, FieldActiveBorderB = 0.90;
+    constexpr double FieldBgR = 0.12, FieldBgG = 0.125, FieldBgB = 0.155;
+    constexpr double FieldActiveR = 0.15, FieldActiveG = 0.165, FieldActiveB = 0.205;
+    constexpr double FieldBorderR = 0.28, FieldBorderG = 0.29, FieldBorderB = 0.33;
+    constexpr double FieldActiveBorderR = 0.36, FieldActiveBorderG = 0.52, FieldActiveBorderB = 0.78;
 }
 
 } // namespace mech

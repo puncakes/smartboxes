@@ -21,7 +21,7 @@ bool drawButton(Renderer& renderer, const UIRect& r, const std::string& label,
     drawUIRect(renderer, r.x, r.y, r.w, r.h, bgR,bgG,bgB,bgA);
     drawUIRectOutline(renderer, r.x, r.y, r.w, r.h, Theme::BtnBorderR,Theme::BtnBorderG,Theme::BtnBorderB,1.0,1.0);
 
-    double ts = 1.6 * uiScale;
+    double ts = Style::FontBody * uiScale;
     double tw = measureText(label, ts);
     double tx = r.x + (r.w - tw)*0.5;
     double ty = r.y + (r.h - 7*ts)*0.5;
@@ -55,14 +55,13 @@ bool drawTextField(Renderer& renderer, const UIRect& r,
     drawUIRectOutline(renderer, r.x,r.y,r.w,r.h, borderR,borderG,borderB,1.0,1.0);
     std::string disp = isActive ? editBuffer : value;
     if (isActive && ((int)(glfwGetTime()*2)%2==0)) disp += "|";
-    double scale=1.5;
-    double maxW = r.w - 6;
+    double scale = Style::FontSmall * uiScale;
+    double maxW = r.w - 8;
     double tw = measureText(disp, scale);
     if (tw > maxW){
         while (disp.size()>1 && measureText(disp,scale)>maxW) disp.erase(0,1);
     }
-    // wPct helper for text offset – approximate as r.w * 0.03 to avoid Layout dependency
-    drawText(renderer, r.x+6, r.y+4, scale, disp, 0.9,0.92,0.95,1.0);
+    drawText(renderer, r.x+6, r.y + (r.h - 7*scale)*0.5, scale, disp, 0.9,0.92,0.95,1.0);
     return hover;
 }
 

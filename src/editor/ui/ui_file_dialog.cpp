@@ -33,9 +33,9 @@ void FileDialog::render(Renderer& renderer, const LayoutMetrics& layout) {
     drawUIRect(renderer, d.x, d.y, d.w, d.h, 0.16,0.17,0.22,1);
     drawUIRectOutline(renderer, d.x, d.y, d.w, d.h, 0.30,0.31,0.38,1,1);
     std::string title = _showSave ? "Save Robot Design" : "Load Robot Design";
-    drawText(renderer, d.x+layout.wPct(14), d.y+d.h-layout.hPct(28), layout.scaledText(1.7), title, 0.95,0.96,0.98,1);
+    drawText(renderer, d.x+layout.wPct(14), d.y+d.h-layout.hPct(28), layout.fontTitle(), title, 0.95,0.96,0.98,1);
     drawUILine(renderer, d.x+layout.wPct(12), d.y+d.h-layout.hPct(34), d.x+d.w-layout.wPct(12), d.y+d.h-layout.hPct(34), 0.25,0.26,0.32,1,1);
-    drawText(renderer, d.x+layout.wPct(14), d.y+d.h-layout.hPct(52), layout.scaledText(1.35), "Filename:", 0.7,0.71,0.76,1);
+    drawText(renderer, d.x+layout.wPct(14), d.y+d.h-layout.hPct(52), layout.fontSmall(), "Filename:", 0.7,0.71,0.76,1);
     auto f = fieldRect(layout);
     std::string shown = _editingFilename ? _filenameEditBuf : _filename;
     bool fieldActive = _editingFilename;
@@ -45,7 +45,7 @@ void FileDialog::render(Renderer& renderer, const LayoutMetrics& layout) {
         drawUIRectOutline(renderer, f.x, f.y, f.w, f.h, fieldActive?0.45:0.32, fieldActive?0.65:0.33, fieldActive?0.95:0.38,1,1);
         std::string disp = shown;
         if (fieldActive && ((int)(glfwGetTime()*2)%2==0)) disp += "|";
-        double scale=1.5;
+        double scale=layout.fontSmall();
         double maxW = f.w - layout.wPct(10);
         double tw = measureText(disp, scale);
         if (tw > maxW){
@@ -53,12 +53,12 @@ void FileDialog::render(Renderer& renderer, const LayoutMetrics& layout) {
         }
         drawText(renderer, f.x+layout.wPct(6), f.y+layout.hPct(7), scale, disp, 0.92,0.93,0.95,1);
     }
-    drawText(renderer, d.x+layout.wPct(14), d.y+d.h-layout.hPct(92), layout.scaledText(1.25), "Press Enter to confirm, Esc to cancel", 0.55,0.56,0.62,1);
+    drawText(renderer, d.x+layout.wPct(14), d.y+d.h-layout.hPct(92), layout.fontTiny(), "Press Enter to confirm, Esc to cancel", 0.55,0.56,0.62,1);
     auto okR = okButtonRect(layout);
     auto cancelR = cancelButtonRect(layout);
     ui::drawButton(renderer, okR, _showSave?"Save":"Load", false, layout.uiScale, layout.winH);
     ui::drawButton(renderer, cancelR, "Cancel", false, layout.uiScale, layout.winH);
-    drawText(renderer, d.x+layout.wPct(14), d.y+layout.hPct(26), layout.scaledText(1.25), "File saved in current working dir.", 0.5,0.51,0.57,1);
+    drawText(renderer, d.x+layout.wPct(14), d.y+layout.hPct(26), layout.fontTiny(), "File saved in current working dir.", 0.5,0.51,0.57,1);
 }
 
 bool FileDialog::handleMouseButton(int button,int action,int mods,double mx,double my, const LayoutMetrics& layout,
