@@ -76,7 +76,7 @@ void addChestThruster(PhysicsWorld& w, Body* chest, Vec2 localOffset,
     Thruster t;
     t.body = chest;
     t.localOffset = localOffset;
-    t.localDirection = Vec2(0, 1);
+    t.localDirection = Vec2(0, -1);
     w.addThruster(t);
     outIndices.push_back(static_cast<uint32_t>(w.thrusters.size() - 1));
 }

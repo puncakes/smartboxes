@@ -52,8 +52,8 @@ void RobotDesign::buildDefault() {
     addJoint(chest, lLeg, a1);
     addJoint(chest, rLeg, a2);
 
-    addThruster(chest, Vec2(-0.3, 0.0), Vec2(0,1));
-    addThruster(chest, Vec2(0.3, 0.0), Vec2(0,1));
+    addThruster(chest, Vec2(-0.3, 0.0), Vec2(0,-1));
+    addThruster(chest, Vec2(0.3, 0.0), Vec2(0,-1));
 }
 
 int RobotDesign::addBox(Vec2 pos, double w, double h, double mass) {

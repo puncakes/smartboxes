@@ -304,7 +304,8 @@ void PhysicsWorld::_applyThrusters() {
         if (!b2Body_IsValid(bid)) continue;
         b2Vec2 worldDir = b2Body_GetWorldVector(bid, dir);
         b2Pos worldPoint = b2Body_GetWorldPoint(bid, b2Vec2{(float)t.localOffset.x, (float)t.localOffset.y});
-        b2Vec2 force{worldDir.x * (float)t.force, worldDir.y * (float)t.force};
+        // Rocket semantics: thrust is opposite to the nozzle/exhaust direction
+        b2Vec2 force{-worldDir.x * (float)t.force, -worldDir.y * (float)t.force};
         b2Body_ApplyForce(bid, force, worldPoint, true);
         // Clear caller's local accumulator if it also uses Body::applyForce
         // (the robot directly drives thruster force, not forceAccum).

@@ -539,7 +539,7 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button,int action,in
     double px = layout.rightPanelX0();
     if (mx < px) return false;
     double pyTop = layout.toolBarY0();
-    double curY = pyTop - layout.hPct(26);
+    double curY = pyTop - layout.gapXL();
     curY -= layout.gapXS();
     curY -= layout.gapL();
 

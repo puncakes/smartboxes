@@ -65,7 +65,8 @@ UIRect LibraryPanel::searchFieldRect(const LayoutMetrics& layout) const {
     double afterTitle = titleY - layout.gapXS() - layout.gapM();
     double searchLabelY = afterTitle;
     double fieldY = searchLabelY - layout.gapM() - layout.gapS();
-    return UIRect{px+layout.wPct(8), fieldY - layout.gapXS(), layout.leftPanelW()-layout.wPct(16), layout.fieldH()};
+    // Must match render(): field drawn at curY - layout.hPct(2)
+    return UIRect{px+layout.wPct(8), fieldY - layout.hPct(2), layout.leftPanelW()-layout.wPct(16), layout.fieldH()};
 }
 
 double LibraryPanel::contentHeight(const LayoutMetrics& layout) const {

@@ -13,7 +13,7 @@
     {"id":2, "bodyA":0, "bodyB":3, "ax":0, "ay":1.7, "laAx":0, "laAy":0.2, "laBx":0, "laBy":-0.2, "hasLocal":1, "maxForce":20, "maxSpeed":4, "enabled":1}
   ],
   "thrusters": [
-    {"id":0, "body":0, "offX":-0.3, "offY":0, "dirX":0, "dirY":1, "maxForce":10},
-    {"id":1, "body":0, "offX":0.3, "offY":0, "dirX":0, "dirY":1, "maxForce":10}
+    {"id":0, "body":0, "offX":-0.3, "offY":0, "dirX":0, "dirY":-1, "maxForce":10},
+    {"id":1, "body":0, "offX":0.3, "offY":0, "dirX":0, "dirY":-1, "maxForce":10}
   ]
 }
