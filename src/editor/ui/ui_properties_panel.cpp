@@ -70,6 +70,8 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
         renderJoint(renderer, layout, editor, px, curY);
     } else if (st==SelType::Thruster){
         renderThruster(renderer, layout, editor, px, curY);
+    } else if (st==SelType::Sensor){
+        renderSensor(renderer, layout, editor, px, curY);
     }
 
     drawUILine(renderer, px+layout.wPct(8), layout.hPct(52), px+layout.rightPanelW()-layout.wPct(8), layout.hPct(52), 0.20,0.21,0.27,1,1);
@@ -96,13 +98,14 @@ void PropertiesPanel::renderNoneSelection(Renderer& renderer, const LayoutMetric
     drawUIRect(renderer, px+layout.wPct(8), curY-layout.hPct(4), layout.rightPanelW()-layout.wPct(16), layout.hPct(16), 0.19,0.20,0.27,1);
     ui::drawLabel(renderer, px+layout.wPct(14), curY, layout.fontMedium(), "Body Parts ("+std::to_string(design?design->parts.size():0)+")", 0.9,0.92,0.98);
     curY -= layout.gapL();
-    if (design){
+    if (design && curY > layout.statusH()+layout.hPct(40)){
         for (auto& p: design->parts){
             UIRect row{px+layout.wPct(10), curY-layout.hPct(2), layout.rightPanelW()-layout.wPct(20), layout.hPct(16)};
             double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
             double uiY=layout.winH - my;
-            bool hov=row.contains(mx, uiY);
-            if (hov) drawUIRect(renderer, row.x,row.y,row.w,row.h, 0.20,0.21,0.28,1);
+            bool sel = editor.getSelType()==SelType::Part && editor.getSelId()==p.id;
+            bool hov=row.contains(mx, uiY) || sel;
+            if (hov) drawUIRect(renderer, row.x,row.y,row.w,row.h, sel?0.28:0.20, sel?0.35:0.21, sel?0.45:0.28,1);
             std::string label = std::to_string(p.id) + ": " + p.name + " [" + (p.shape==DesignPart::Box?"BOX":"CIRC") + "]";
             drawUIRect(renderer, row.x+layout.wPct(2), row.y+layout.hPct(3), layout.wPct(8),layout.hPct(8), p.shape==DesignPart::Box?0.4:0.8, 0.6,0.7,1);
             drawText(renderer, row.x+layout.wPct(14), row.y+layout.hPct(4), layout.fontBody(), label, hov?0.95:0.78,0.78,0.80,1);
@@ -115,17 +118,20 @@ void PropertiesPanel::renderNoneSelection(Renderer& renderer, const LayoutMetric
         drawUIRect(renderer, px+layout.wPct(8), curY-layout.hPct(4), layout.rightPanelW()-layout.wPct(16), layout.hPct(16), 0.19,0.20,0.27,1);
         ui::drawLabel(renderer, px+layout.wPct(14), curY, layout.fontMedium(), "Hinges ("+std::to_string(design->joints.size())+")", 0.9,0.92,0.98);
         curY -= layout.gapL();
-        for (auto& j: design->joints){
-            UIRect row{px+layout.wPct(10), curY-layout.hPct(2), layout.rightPanelW()-layout.wPct(20), layout.hPct(16)};
-            double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
-            double uiY=layout.winH - my;
-            bool hov=row.contains(mx,uiY);
-            if (hov) drawUIRect(renderer, row.x,row.y,row.w,row.h, 0.20,0.21,0.28,1);
-            std::ostringstream oss;
-            oss<<"#"<<j.id<<"  "<<j.bodyA<<" <-> "<<j.bodyB<<"  @("<<std::fixed<<std::setprecision(1)<<j.anchor.x<<","<<j.anchor.y<<")";
-            drawText(renderer, row.x+layout.wPct(4), row.y+layout.hPct(4), layout.fontSmall(), oss.str(), hov?0.95:0.78,0.78,0.80,1);
-            curY -= layout.gapL();
-            if (curY < layout.statusH()+layout.hPct(30)) break;
+        if (design && curY > layout.statusH()+layout.hPct(40)){
+            for (auto& j: design->joints){
+                UIRect row{px+layout.wPct(10), curY-layout.hPct(2), layout.rightPanelW()-layout.wPct(20), layout.hPct(16)};
+                double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
+                double uiY=layout.winH - my;
+                bool sel = editor.getSelType()==SelType::Joint && editor.getSelId()==j.id;
+                bool hov=row.contains(mx,uiY) || sel;
+                if (hov) drawUIRect(renderer, row.x,row.y,row.w,row.h, sel?0.28:0.20, sel?0.35:0.21, sel?0.45:0.28,1);
+                std::ostringstream oss;
+                oss<<"#"<<j.id<<"  "<<j.bodyA<<" <-> "<<j.bodyB<<"  @("<<std::fixed<<std::setprecision(1)<<j.anchor.x<<","<<j.anchor.y<<")";
+                drawText(renderer, row.x+layout.wPct(4), row.y+layout.hPct(4), layout.fontSmall(), oss.str(), hov?0.95:0.78,0.78,0.80,1);
+                curY -= layout.gapL();
+                if (curY < layout.statusH()+layout.hPct(30)) break;
+            }
         }
         curY -= layout.gapS();
     }
@@ -133,18 +139,44 @@ void PropertiesPanel::renderNoneSelection(Renderer& renderer, const LayoutMetric
         drawUIRect(renderer, px+layout.wPct(8), curY-layout.hPct(4), layout.rightPanelW()-layout.wPct(16), layout.hPct(16), 0.19,0.20,0.27,1);
         ui::drawLabel(renderer, px+layout.wPct(14), curY, layout.fontMedium(), "Thrusters ("+std::to_string(design->thrusters.size())+")", 0.9,0.92,0.98);
         curY -= layout.gapL();
-        for (auto& t: design->thrusters){
-            UIRect row{px+layout.wPct(10), curY-layout.hPct(2), layout.rightPanelW()-layout.wPct(20), layout.hPct(16)};
-            double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
-            double uiY=layout.winH - my;
-            bool hov=row.contains(mx,uiY);
-            if (hov) drawUIRect(renderer, row.x,row.y,row.w,row.h, 0.20,0.21,0.28,1);
-            std::ostringstream oss;
-            oss<<"#"<<t.id<<" on "<<t.body<<"  off("<<std::fixed<<std::setprecision(1)<<t.localOffset.x<<","<<t.localOffset.y<<")";
-            drawText(renderer, row.x+layout.wPct(4), row.y+layout.hPct(4), layout.fontSmall(), oss.str(), hov?0.95:0.78,0.78,0.80,1);
-            curY -= layout.gapL();
-            if (curY < layout.statusH()+layout.hPct(30)) break;
+        if (design && curY > layout.statusH()+layout.hPct(40)){
+            for (auto& t: design->thrusters){
+                UIRect row{px+layout.wPct(10), curY-layout.hPct(2), layout.rightPanelW()-layout.wPct(20), layout.hPct(16)};
+                double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
+                double uiY=layout.winH - my;
+                bool sel = editor.getSelType()==SelType::Thruster && editor.getSelId()==t.id;
+                bool hov=row.contains(mx,uiY) || sel;
+                if (hov) drawUIRect(renderer, row.x,row.y,row.w,row.h, sel?0.28:0.20, sel?0.35:0.21, sel?0.45:0.28,1);
+                std::ostringstream oss;
+                oss<<"#"<<t.id<<" on "<<t.body<<"  off("<<std::fixed<<std::setprecision(1)<<t.localOffset.x<<","<<t.localOffset.y<<")";
+                drawText(renderer, row.x+layout.wPct(4), row.y+layout.hPct(4), layout.fontSmall(), oss.str(), hov?0.95:0.78,0.78,0.80,1);
+                curY -= layout.gapL();
+                if (curY < layout.statusH()+layout.hPct(30)) break;
+            }
         }
+        curY -= layout.gapS();
+    }
+    if (curY > layout.statusH()+layout.hPct(40) && design){
+        drawUIRect(renderer, px+layout.wPct(8), curY-layout.hPct(4), layout.rightPanelW()-layout.wPct(16), layout.hPct(16), 0.19,0.20,0.27,1);
+        ui::drawLabel(renderer, px+layout.wPct(14), curY, layout.fontMedium(), "Sensors ("+std::to_string(design->sensors.size())+")", 0.9,0.92,0.98);
+        curY -= layout.gapL();
+        if (design && curY > layout.statusH()+layout.hPct(40)){
+            for (auto& s: design->sensors){
+                std::ostringstream oss;
+                oss<<"#"<<s.id<<" on "<<s.body<<"  off("<<std::fixed<<std::setprecision(1)<<s.localOffset.x<<","<<s.localOffset.y<<")  r="<<fmt(s.radius,2);
+                UIRect row{px+layout.wPct(10), curY-layout.hPct(2), layout.rightPanelW()-layout.wPct(20), layout.hPct(16)};
+                double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
+                double uiY=layout.winH - my;
+                bool sel = editor.getSelType()==SelType::Sensor && editor.getSelId()==s.id;
+                bool hov=row.contains(mx, uiY) || sel;
+                if (hov) drawUIRect(renderer, row.x,row.y,row.w,row.h, sel?0.28:0.20, sel?0.35:0.21, sel?0.45:0.28,1);
+                drawUIRect(renderer, row.x+layout.wPct(2), row.y+layout.hPct(3), layout.wPct(8),layout.hPct(8), 0.9,0.7,0.3,1);
+                drawText(renderer, row.x+layout.wPct(14), row.y+layout.hPct(4), layout.fontBody(), oss.str(), hov?0.95:0.78,0.78,0.80,1);
+                curY -= layout.gapL();
+                if (curY < layout.statusH()+layout.hPct(30)) break;
+            }
+        }
+        curY -= layout.gapS();
     }
     curY -= layout.gapXS();
     drawUIRect(renderer, px+layout.wPct(8), curY-layout.hPct(4), layout.rightPanelW()-layout.wPct(16), layout.hPct(16), 0.19,0.20,0.27,1);
@@ -456,6 +488,50 @@ void PropertiesPanel::renderThruster(Renderer& renderer, const LayoutMetrics& la
     }
 }
 
+void PropertiesPanel::renderSensor(Renderer& renderer, const LayoutMetrics& layout, Editor& editor, double px, double& curY){
+    auto* design = editor.getDesign();
+    int selId = editor.getSelId();
+    auto* s = design? design->findSensor(selId) : nullptr;
+    if (!s) return;
+    ui::drawLabel(renderer, px+layout.wPct(10), curY, layout.fontTiny(), "Robot > Sensor", 0.55,0.56,0.62);
+    curY -= layout.gapM();
+    ui::drawLabel(renderer, px+layout.wPct(10), curY, layout.fontMedium(), "Sensor #" + std::to_string(s->id), 0.95,0.96,0.85);
+    curY -= layout.gapL();
+    drawUILine(renderer, px+layout.wPct(10), curY+layout.hPct(8), px+layout.rightPanelW()-layout.wPct(10), curY+layout.hPct(8), 0.25,0.26,0.32,1,1);
+    ui::drawLabel(renderer, px+layout.wPct(10), curY, layout.fontSmall(), "Body:", 0.7,0.71,0.76);
+    drawText(renderer, px+layout.wPct(100), curY, layout.fontBody(), std::to_string(s->body), 0.9,0.92,0.95,1);
+    curY -= layout.gapL();
+    ui::drawLabel(renderer, px+layout.wPct(10), curY, layout.fontBody(), "Offset (local)", 0.85,0.86,0.92);
+    curY -= layout.gapM();
+    ui::drawLabel(renderer, px+layout.wPct(12), curY, layout.fontSmall(), "Off X:", 0.7,0.71,0.76);
+    {
+        UIRect f{px+layout.wPct(100), curY-layout.hPct(2), layout.rightPanelW()-layout.wPct(120), layout.fieldH()};
+        bool active=editor.isEditingField() && editor.getEditFieldName()=="sensorOffX" && editor.getEditPartId()==s->id;
+        ui::drawTextField(renderer,f,fmt(s->localOffset.x,2),active,editor.getEditBuffer(),layout.winW,layout.winH,layout.uiScale);
+    }
+    curY -= layout.gapL();
+    ui::drawLabel(renderer, px+layout.wPct(12), curY, layout.fontSmall(), "Off Y:", 0.7,0.71,0.76);
+    {
+        UIRect f{px+layout.wPct(100), curY-layout.hPct(2), layout.rightPanelW()-layout.wPct(120), layout.fieldH()};
+        bool active=editor.isEditingField() && editor.getEditFieldName()=="sensorOffY" && editor.getEditPartId()==s->id;
+        ui::drawTextField(renderer,f,fmt(s->localOffset.y,2),active,editor.getEditBuffer(),layout.winW,layout.winH,layout.uiScale);
+    }
+    curY -= layout.gapXL();
+    ui::drawLabel(renderer, px+layout.wPct(12), curY, layout.fontSmall(), "Radius:", 0.7,0.71,0.76);
+    {
+        UIRect f{px+layout.wPct(100), curY-layout.hPct(2), layout.rightPanelW()-layout.wPct(120), layout.fieldH()};
+        bool active=editor.isEditingField() && editor.getEditFieldName()=="sensorRadius" && editor.getEditPartId()==s->id;
+        ui::drawTextField(renderer,f,fmt(s->radius,2),active,editor.getEditBuffer(),layout.winW,layout.winH,layout.uiScale);
+    }
+    curY -= layout.gapXL();
+    ui::drawLabel(renderer, px+layout.wPct(10), curY, layout.fontTiny(), "Drag sensor point to move", 0.55,0.56,0.62);
+    curY -= layout.gapL();
+    {
+        UIRect delR{px+layout.wPct(12), curY-layout.hPct(6), layout.rightPanelW()-layout.wPct(24), layout.hPct(18)};
+        ui::drawButton(renderer, delR, "Delete Sensor", false, layout.uiScale, layout.winH);
+    }
+}
+
 bool PropertiesPanel::handleMouseButton(Editor& editor, int button,int action,int mods,double mx,double my, const LayoutMetrics& layout){ (void)mods;
     if (button!=GLFW_MOUSE_BUTTON_LEFT || action!=GLFW_PRESS) return false;
     if (editor.isSimRunning()) return false; // no editable fields during simulation
@@ -516,6 +592,16 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button,int action,in
                 auto& t=design->thrusters[i];
                 UIRect row{px+layout.wPct(10), curY-layout.hPct(2), layout.rightPanelW()-layout.wPct(20), layout.hPct(16)};
                 if (row.contains(mx, uiY)){ editor.select(SelType::Thruster, t.id); return true; }
+                curY -= layout.gapL();
+                if (curY < layout.statusH()+layout.hPct(30)) break;
+            }
+        }
+        if (curY > layout.statusH()+layout.hPct(40)){
+            curY -= layout.gapL();
+            for (size_t i=0;i<design->sensors.size();++i){
+                auto& s=design->sensors[i];
+                UIRect row{px+layout.wPct(10), curY-layout.hPct(2), layout.rightPanelW()-layout.wPct(20), layout.hPct(16)};
+                if (row.contains(mx, uiY)){ editor.select(SelType::Sensor, s.id); return true; }
                 curY -= layout.gapL();
                 if (curY < layout.statusH()+layout.hPct(30)) break;
             }
@@ -686,6 +772,29 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button,int action,in
         curY -= layout.gapXL();
         {
             if (checkFieldAt(curY, "thrusterMaxForce", fmt(t->maxForce,1), t->id)) return true;
+        }
+        curY -= layout.gapXL();
+        curY -= layout.gapL();
+        {
+            UIRect delR{px+layout.wPct(12), curY-layout.hPct(6), layout.rightPanelW()-layout.wPct(24), layout.hPct(18)};
+            if (delR.contains(mx, uiY)){ editor.deleteSelected(); return true; }
+        }
+    } else if (st==SelType::Sensor){
+        auto* s=editor.getDesign()? editor.getDesign()->findSensor(editor.getSelId()) : nullptr;
+        if (!s) return true;
+        curY -= layout.gapM();
+        curY -= layout.gapL();
+        curY -= layout.gapL();
+        {
+            if (checkFieldAt(curY, "sensorOffX", fmt(s->localOffset.x,2), s->id)) return true;
+        }
+        curY -= layout.gapL();
+        {
+            if (checkFieldAt(curY, "sensorOffY", fmt(s->localOffset.y,2), s->id)) return true;
+        }
+        curY -= layout.gapXL();
+        {
+            if (checkFieldAt(curY, "sensorRadius", fmt(s->radius,2), s->id)) return true;
         }
         curY -= layout.gapXL();
         curY -= layout.gapL();

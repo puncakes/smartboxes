@@ -37,7 +37,8 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
         std::string selStr;
         if (st==SelType::Part) selStr="Selected Part #"+std::to_string(sid);
         else if (st==SelType::Joint) selStr="Selected Joint #"+std::to_string(sid);
-        else selStr="Selected Thruster #"+std::to_string(sid);
+        else if (st==SelType::Thruster) selStr="Selected Thruster #"+std::to_string(sid);
+        else if (st==SelType::Sensor) selStr="Selected Sensor #"+std::to_string(sid);
         ui::drawLabel(renderer, px, y, layout.fontTiny(), selStr, 0.95,0.92,0.55);
     } else if (st==SelType::MultiPart){
         ui::drawLabel(renderer, px, y, layout.fontTiny(), "Multi-select "+std::to_string(editor.getMultiSelectedIds().size())+" parts", 0.95,0.92,0.55);

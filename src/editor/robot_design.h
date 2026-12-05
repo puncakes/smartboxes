@@ -125,6 +125,7 @@ public:
     int pickPart(Vec2 worldPos, double tolerance=0.15) const;
     int pickJoint(Vec2 worldPos, double radius=0.25) const;
     int pickThruster(Vec2 worldPos, double radius=0.3) const;
+    int pickSensor(Vec2 worldPos, double radius=0.3) const;
 
     std::string toJsonString() const;
     bool fromJsonString(const std::string& json);

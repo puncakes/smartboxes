@@ -145,6 +145,7 @@ private:
     void applyEditForPart(DesignPart* p, const std::string& f, double d);
     void applyEditForJoint(DesignJoint* j, const std::string& f, double d);
     void applyEditForThruster(DesignThruster* t, const std::string& f, double d);
+    void applyEditForSensor(DesignSensor* s, const std::string& f, double d);
     void applyEditForGlobal(const std::string& f, double d);
 
     // Rendering

@@ -14,19 +14,22 @@ void GeneticAlgorithm::initialize(const NEATGenome& seedNetwork,
     _matingPopulationPercent = params.breedingPoolPercentage;
     _elitism = params.elitism;
 
-    genomeList.clear();
-    for (int i = 0; i < _populationSize; i++) {
-        NEATGenome ng(seedNetwork);
-        ng.randomize();
-        genomeList.push_back(std::move(ng));
-    }
-
-    // initial speciation
+    // Build the seed population directly into species. Species own the genomes
+    // canonically; genomes() is only a derived flattened view.
     specieList.clear();
     int specieCount = 4;
     for (int i = 0; i < specieCount; i++)
         specieList.emplace_back((uint32_t)i, i);
-    _speciationStrategy.speciateGenomes(genomeList, specieList);
+
+    std::vector<NEATGenome> seedBatch;
+    seedBatch.reserve(_populationSize);
+    for (int i = 0; i < _populationSize; i++) {
+        NEATGenome ng(seedNetwork);
+        ng.randomize();
+        seedBatch.push_back(std::move(ng));
+    }
+
+    _speciationStrategy.speciateGenomes(seedBatch, specieList);
     sortSpecieGenomes();
     updateBestGenome();
 
@@ -35,12 +38,11 @@ void GeneticAlgorithm::initialize(const NEATGenome& seedNetwork,
 }
 
 void GeneticAlgorithm::nextGeneration() {
-    // Sync fitness from genomeList into species before evolving
-    syncFitnessToSpecies();
     sortSpecieGenomes();
 
     // --- Rank-based fitness scaling within each specie to keep selection pressure
     // as the population converges, and to neutralize near-zero/negative fitness.
+    // Fitness lives canonically on the species genomes, so no sync step is needed.
     for (auto& s : specieList) {
         auto& gList = s.genomeList;
         std::sort(gList.begin(), gList.end(),
@@ -70,14 +72,20 @@ void GeneticAlgorithm::nextGeneration() {
         s.genomeList.erase(s.genomeList.begin() + keep, s.genomeList.end());
     }
 
-    // Rebuild genome list from elites, append offspring, then re-speciate everything.
-    rebuildGenomeList();
-    genomeList.insert(genomeList.end(),
-                      std::make_move_iterator(offspringList.begin()),
-                      std::make_move_iterator(offspringList.end()));
+    // Append offspring into their species, then re-speciate the combined population.
+    // Flatten elites + offspring into a temporary batch for the clustering pass.
+    std::vector<NEATGenome> batch;
+    for (auto& s : specieList) {
+        for (auto& g : s.genomeList)
+            batch.push_back(std::move(g));
+        s.genomeList.clear();
+    }
+    batch.insert(batch.end(),
+                 std::make_move_iterator(offspringList.begin()),
+                 std::make_move_iterator(offspringList.end()));
 
-    clearAllSpecies();
-    _speciationStrategy.speciateGenomes(genomeList, specieList);
+    // Re-speciate everything by topology into the species (canonical store).
+    _speciationStrategy.speciateGenomes(batch, specieList);
     sortSpecieGenomes();
 
     // Stagnation tracking: count generations without a new best fitness.
@@ -223,16 +231,26 @@ std::vector<NEATGenome> GeneticAlgorithm::createOffspring(const std::vector<Spec
     return offspringList;
 }
 
-void GeneticAlgorithm::rebuildGenomeList() {
-    genomeList.clear();
+std::vector<std::reference_wrapper<NEATGenome>> GeneticAlgorithm::genomes() {
+    std::vector<std::reference_wrapper<NEATGenome>> view;
+    size_t count = 0;
+    for (auto& s : specieList) count += s.genomeList.size();
+    view.reserve(count);
     for (auto& s : specieList)
         for (auto& g : s.genomeList)
-            genomeList.push_back(g);
+            view.push_back(std::ref(g));
+    return view;
 }
 
-void GeneticAlgorithm::clearAllSpecies() {
+std::vector<std::reference_wrapper<const NEATGenome>> GeneticAlgorithm::genomes() const {
+    std::vector<std::reference_wrapper<const NEATGenome>> view;
+    size_t count = 0;
+    for (auto& s : specieList) count += s.genomeList.size();
+    view.reserve(count);
     for (auto& s : specieList)
-        s.genomeList.clear();
+        for (auto& g : s.genomeList)
+            view.push_back(std::cref(g));
+    return view;
 }
 
 void GeneticAlgorithm::sortSpecieGenomes() {
@@ -260,19 +278,6 @@ void GeneticAlgorithm::updateBestGenome() {
     }
     _currentBestGenome = bestGenome;
     _bestSpecieIdx = bestSpecieIdx;
-}
-
-void GeneticAlgorithm::syncFitnessToSpecies() {
-    // genomeList order matches flattened species order after rebuildGenomeList().
-    size_t gi = 0;
-    for (auto& s : specieList) {
-        for (auto& g : s.genomeList) {
-            if (gi < genomeList.size()) {
-                g.setFitness(genomeList[gi].fitness);
-                gi++;
-            }
-        }
-    }
 }
 
 } // namespace mech

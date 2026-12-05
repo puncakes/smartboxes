@@ -42,6 +42,7 @@ private:
     void renderPart(Renderer& renderer, const LayoutMetrics& layout, Editor& editor, double px, double& curY);
     void renderJoint(Renderer& renderer, const LayoutMetrics& layout, Editor& editor, double px, double& curY);
     void renderThruster(Renderer& renderer, const LayoutMetrics& layout, Editor& editor, double px, double& curY);
+    void renderSensor(Renderer& renderer, const LayoutMetrics& layout, Editor& editor, double px, double& curY);
 
     void handleSelectRow(Editor& editor, const std::vector<UIRect>& rows, const std::vector<int>& ids, const std::vector<SelType>& types, double mx,double my, const LayoutMetrics& layout);
 };

@@ -143,6 +143,9 @@ void Editor::deleteSelected(){
     } else if (_selType==SelType::Thruster){
         _design.removeThruster(_selId);
         select(SelType::None,-1);
+    } else if (_selType==SelType::Sensor){
+        _design.removeSensor(_selId);
+        select(SelType::None,-1);
     } else if (_selType==SelType::MultiPart){
         deleteSelectedMulti();
     }
@@ -323,6 +326,11 @@ void Editor::applyEditForThruster(DesignThruster* t, const std::string& f, doubl
         if (len>1e-6){ t->localDirection.x/=len; t->localDirection.y/=len; }
     }
 }
+void Editor::applyEditForSensor(DesignSensor* s, const std::string& f, double d){
+    if (f=="sensorOffX") s->localOffset.x=d;
+    else if (f=="sensorOffY") s->localOffset.y=d;
+    else if (f=="sensorRadius") { if (d<0.05) d=0.05; s->radius=d; }
+}
 void Editor::applyEditForGlobal(const std::string& f, double d){
     if (f=="gravityY"){ _design.gravity.y=d; _simWorld.gravity.y=d; _simParams.gravityY=d; }
     else if (f=="simPop") _simParams.population = std::clamp((int)d, 2, 500);
@@ -349,6 +357,10 @@ void Editor::commitPropertyEdit(const std::string& fieldName, const std::string&
         auto* t=_design.findThruster(partId);
         if (!t) return;
         applyEditForThruster(t, fieldName, d);
+    } else if (_selType==SelType::Sensor){
+        auto* s=_design.findSensor(partId);
+        if (!s) return;
+        applyEditForSensor(s, fieldName, d);
     } else if (_selType==SelType::None){
         applyEditForGlobal(fieldName, d);
     } else if (_selType==SelType::MultiPart){
@@ -438,6 +450,22 @@ void Editor::onMouseButton(int button, int action, int mods){
                         }
                     }
                 }
+            } else if (_selType==SelType::Sensor){
+                auto* s=_design.findSensor(_selId);
+                if (s){
+                    auto* part=_design.findPart(s->body);
+                    if (part){
+                        double c=std::cos(part->angle), s2=std::sin(part->angle);
+                        Vec2 wOff(s->localOffset.x*c - s->localOffset.y*s2, s->localOffset.x*s2 + s->localOffset.y*c);
+                        Vec2 wPos = part->pos + wOff;
+                        double dx=wPos.x-worldPos.x, dy=wPos.y-worldPos.y;
+                        if (std::sqrt(dx*dx+dy*dy)<0.35 + s->radius){
+                            _draggingPart=true;
+                            _dragStartWorld=worldPos;
+                            _dragStartPartPos=wPos;
+                        }
+                    }
+                }
             }
         } else {
             if (_dragSelecting) { handleMarqueeEnd(); _dragSelecting = false; }
@@ -483,6 +511,8 @@ void Editor::handleCanvasClick(Vec2 worldPos, int mods){
         if (jid!=-1){ select(SelType::Joint, jid); return; }
         int tid = _design.pickThruster(worldPos, 0.35);
         if (tid!=-1){ select(SelType::Thruster, tid); return; }
+        int sid = _design.pickSensor(worldPos, 0.35);
+        if (sid!=-1){ select(SelType::Sensor, sid); return; }
         if (!shift) select(SelType::None,-1);
     } else if (_tool==Tool::AddBox){
         int id = _design.addBox(worldPos, 0.6, 0.4, 1.0);
@@ -588,6 +618,11 @@ void Editor::updateDrag(Vec2 worldPos){
         auto* part=_design.findPart(t->body); if (!part) return;
         Vec2 newWorldPos = _dragStartPartPos + delta;
         t->localOffset = toLocalSpace(newWorldPos - part->pos, part->angle);
+    } else if (_selType==SelType::Sensor){
+        auto* s=_design.findSensor(_selId); if (!s) return;
+        auto* part=_design.findPart(s->body); if (!part) return;
+        Vec2 newWorldPos = _dragStartPartPos + delta;
+        s->localOffset = toLocalSpace(newWorldPos - part->pos, part->angle);
     }
 }
 
@@ -739,6 +774,7 @@ void Editor::renderWorld(){
         auto isSelectedPart=[&](int id){ if (_selType==SelType::Part && _selId==id) return true; if (_selType==SelType::MultiPart) return isPartMultiSelected(id); return false; };
         auto isSelectedJoint=[&](int id){ return _selType==SelType::Joint && _selId==id; };
         auto isSelectedThruster=[&](int id){ return _selType==SelType::Thruster && _selId==id; };
+        auto isSelectedSensor=[&](int id){ return _selType==SelType::Sensor && _selId==id; };
         for (auto& p : _design.parts){
             bool sel = isSelectedPart(p.id);
             double r=0.62,g=0.63,bb=0.68;
@@ -779,7 +815,7 @@ void Editor::renderWorld(){
             double c=std::cos(part->angle), s2=std::sin(part->angle);
             Vec2 wOff(s.localOffset.x*c - s.localOffset.y*s2, s.localOffset.x*s2 + s.localOffset.y*c);
             Vec2 wPos = part->pos + wOff;
-            bool sel = isSelectedPart(s.id);
+            bool sel = isSelectedSensor(s.id);
             _renderer.drawCircle(wPos, s.radius, sel?1.0:0.9, sel?0.4:0.65, 0.2,1.0);
             _renderer.drawCircle(wPos, 0.05, 0.15,0.15,0.18,1.0);
         }

@@ -14,4 +14,8 @@
     {"id":0, "body":0, "offX":-0.3, "offY":0, "dirX":0, "dirY":1, "maxForce":12},
     {"id":1, "body":0, "offX":0.3, "offY":0, "dirX":0, "dirY":1, "maxForce":12}
   ]
+,  "sensors": [
+    {"id":1, "body":1, "offX":0.00385029, "offY":-0.239536, "r":0.1},
+    {"id":2, "body":2, "offX":0.0103685, "offY":-0.265295, "r":0.1}
+  ]
 }

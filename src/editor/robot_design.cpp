@@ -337,6 +337,18 @@ int RobotDesign::pickThruster(Vec2 wp, double radius) const {
     }
     return -1;
 }
+int RobotDesign::pickSensor(Vec2 wp, double radius) const {
+    for (auto& s: sensors) {
+        auto* part = findPart(s.body);
+        if (!part) continue;
+        double c = std::cos(part->angle), s2 = std::sin(part->angle);
+        Vec2 wOff(s.localOffset.x*c - s.localOffset.y*s2, s.localOffset.x*s2 + s.localOffset.y*c);
+        Vec2 wPos = part->pos + wOff;
+        double dx = wPos.x - wp.x, dy = wPos.y - wp.y;
+        if (std::sqrt(dx*dx+dy*dy) < radius + s.radius) return s.id;
+    }
+    return -1;
+}
 
 // ---------- JSON serialization (minimal, hand-rolled) ----------
 

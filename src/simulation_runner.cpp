@@ -57,7 +57,7 @@ void SimulationRunner::createPopulation(PhysicsWorld& world) {
     _population.reserve(_config.population);
     for (int i = 0; i < _config.population; ++i) {
         Robot r(_inputCount, _outputCount);
-        r.network() = _ga.genomes()[i];
+        r.network() = _ga.genomes()[i].get();
         r.buildFromDesignOffset(world, _design, Vec2(0, 1), i);
         _population.push_back(std::move(r));
     }
@@ -69,7 +69,7 @@ void SimulationRunner::rebuildFromGa(PhysicsWorld& world) {
     _population.reserve(_config.population);
     for (int i = 0; i < _config.population; ++i) {
         Robot r(_inputCount, _outputCount);
-        if (i < (int)_ga.genomes().size()) r.network() = _ga.genomes()[i];
+        if (i < (int)_ga.genomes().size()) r.network() = _ga.genomes()[i].get();
         r.buildFromDesignOffset(world, _design, Vec2(0, 1), i);
         _population.push_back(std::move(r));
     }
@@ -77,9 +77,9 @@ void SimulationRunner::rebuildFromGa(PhysicsWorld& world) {
 
 void SimulationRunner::evolvePopulation(PhysicsWorld& world) {
     for (auto& r : _population) r.finalizeScore();
-    auto& gList = _ga.genomes();
+    auto gList = _ga.genomes();
     for (int i = 0; i < (int)_population.size() && i < (int)gList.size(); ++i)
-        gList[i].setFitness(_population[i].fitness());
+        gList[i].get().setFitness(_population[i].fitness());
     _ga.nextGeneration();
     rebuildFromGa(world);
     _genTime = 0.0;

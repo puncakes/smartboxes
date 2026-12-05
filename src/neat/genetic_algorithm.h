@@ -5,6 +5,7 @@
 #include "neat/roulette_wheel.h"
 #include <vector>
 #include <algorithm>
+#include <functional> // for std::reference_wrapper
 
 namespace mech {
 
@@ -25,15 +26,19 @@ public:
 
     void nextGeneration();
 
-    const std::vector<NEATGenome>& genomes() const { return genomeList; }
-    std::vector<NEATGenome>& genomes() { return genomeList; }
+    // Flattened view into the species (the canonical genome store).
+    // Elements are references into specieList[i].genomeList. The references are
+    // valid only until the next call that mutates specieList (e.g. nextGeneration()).
+    std::vector<std::reference_wrapper<NEATGenome>> genomes();
+    std::vector<std::reference_wrapper<const NEATGenome>> genomes() const;
 
     const NEATGenome* bestGenome() const { return _currentBestGenome; }
 
     int populationSize() const { return _populationSize; }
 
-    // Sync fitness from genomeList into species (genomeList order must match flattened species order).
-    void syncFitnessToSpecies();
+    // Stagnation tracking: counts generations without a new best fitness.
+    int _generationsSinceImprovement = 0;
+    double _bestFitnessEver = -1.0;
 
 private:
     int _populationSize = 20;
@@ -42,16 +47,13 @@ private:
     double _matingPopulationPercent = 0.4;
     bool _elitism = false;
 
-    std::vector<NEATGenome> genomeList;
+    // Canonical genome store: each Specie owns its genomes (topology, weights,
+    // fitness). There is no separate genomeList; genomes() is a derived view.
     std::vector<Specie> specieList;
     KMeansClusteringStrategy _speciationStrategy;
 
     NEATGenome* _currentBestGenome = nullptr;
     int _bestSpecieIdx = -1;
-
-    // Stagnation tracking: counts generations without a new best fitness.
-    int _generationsSinceImprovement = 0;
-    double _bestFitnessEver = -1.0;
 
     double stagnationFactor() const {
         // returns 0.0 normally, grows slowly as stagnation persists (capped at 1.0)
@@ -65,8 +67,6 @@ private:
 
     std::vector<SpecieStats> calcSpecieStats(int& offspringCount);
     std::vector<NEATGenome> createOffspring(const std::vector<SpecieStats>& stats, int offspringCount);
-    void rebuildGenomeList();
-    void clearAllSpecies();
     void updateBestGenome();
     void sortSpecieGenomes();
     void probabilisticAdjustment(std::vector<SpecieStats>& stats, int totalTargetSizeInt);

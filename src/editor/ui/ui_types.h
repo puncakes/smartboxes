@@ -98,7 +98,7 @@ struct LayoutMetrics {
 // ---------------------------------------------------------------------------
 // Editor domain types (shared between Editor and UI)
 // ---------------------------------------------------------------------------
-enum class SelType { None, Part, Joint, Thruster, MultiPart };
+enum class SelType { None, Part, Joint, Thruster, Sensor, MultiPart };
 enum class Tool { Select, AddBox, AddCircle, AddJoint, AddThruster, AddSensor };
 enum class OpenMenu { None, File, Edit, Simulate, View, Add };
 
