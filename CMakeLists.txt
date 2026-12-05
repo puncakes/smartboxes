@@ -27,7 +27,7 @@ set(SOURCES
   src/editor/ui/ui_widgets.cpp
   src/editor/ui/ui_file_dialog.cpp
   src/editor/ui/ui_menu_bar.cpp
-  src/editor/ui/ui_toolbar.cpp
+  src/editor/ui/ui_library_panel.cpp
   src/editor/ui/ui_status_bar.cpp
   src/editor/ui/ui_properties_panel.cpp
   src/editor/ui/ui_manager.cpp

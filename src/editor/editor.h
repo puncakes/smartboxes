@@ -68,7 +68,7 @@ public:
     friend class UIManager;
     friend class PropertiesPanel;
     friend class MenuBar;
-    friend class Toolbar;
+    friend class LibraryPanel;
     friend class StatusBar;
 
 private:

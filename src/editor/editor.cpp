@@ -103,10 +103,10 @@ void Editor::updateProjection(){
 
 Vec2 Editor::screenToWorld(double sx,double sy) const {
     auto lm = _uiManager.layout();
-    double canvasX = 0;
-    double canvasY = lm.statusH();
-    double canvasW = _winW - lm.rightPanelW();
-    double canvasH = _winH - lm.topBarH() - lm.toolBarH() - lm.statusH();
+    double canvasX = lm.canvasX();
+    double canvasY = lm.canvasY();
+    double canvasW = lm.canvasW();
+    double canvasH = lm.canvasH();
     if (canvasW<1) canvasW=1;
     if (canvasH<1) canvasH=1;
     double canvasAspect = canvasW / canvasH;
@@ -371,7 +371,7 @@ void Editor::onMouseButton(int button, int action, int mods){
     if (_uiManager.onMouseButton(button,action,mods,mx,my)) return;
 
     auto lm = _uiManager.layout();
-    bool inCanvas = (mx < lm.rightPanelX0() && (lm.winH - my) >= lm.statusH() && (lm.winH - my) <= lm.toolBarY0());
+    bool inCanvas = (mx >= lm.canvasX() && mx < lm.canvasX()+lm.canvasW() && (lm.winH - my) >= lm.canvasY() && (lm.winH - my) <= lm.canvasY()+lm.canvasH());
     if (!inCanvas) return;
 
     Vec2 worldPos = screenToWorld(mx, my);
@@ -533,8 +533,8 @@ void Editor::onCursorPos(double x,double y){
         double dx = x - _panStartScreen.x;
         double dy = y - _panStartScreen.y;
         auto lm = _uiManager.layout();
-        double canvasW = _winW - lm.rightPanelW();
-        double canvasH = _winH - lm.topBarH() - lm.toolBarH() - lm.statusH();
+        double canvasW = lm.canvasW();
+        double canvasH = lm.canvasH();
         if (canvasW<1) canvasW=1; if (canvasH<1) canvasH=1;
         double canvasAspect = canvasW/canvasH;
         double halfW = _camHalfH * canvasAspect;
@@ -584,9 +584,8 @@ void Editor::updateDrag(Vec2 worldPos){
 }
 
 void Editor::onScroll(double xoff, double yoff){
-    (void)xoff;
+    if (_uiManager.onScroll(xoff,yoff)) return;
     if (_uiManager.isDialogVisible()) return;
-    // Let UI handle scroll if over UI? For now only canvas zoom
     double factor = (yoff>0)? 0.92 : 1.08;
     _camHalfH *= factor;
     if (_camHalfH<1.0) _camHalfH=1.0; if (_camHalfH>30.0) _camHalfH=30.0;
@@ -651,9 +650,9 @@ void Editor::render(){
     _uiManager.updateUIScale();
 
     auto lm = _uiManager.layout();
-    double canvasX = 0, canvasY = lm.statusH();
-    double canvasW = _winW - lm.rightPanelW();
-    double canvasH = _winH - lm.topBarH() - lm.toolBarH() - lm.statusH();
+    double canvasX = lm.canvasX(), canvasY = lm.canvasY();
+    double canvasW = lm.canvasW();
+    double canvasH = lm.canvasH();
     if (canvasW<lm.wPct(50)) canvasW=lm.wPct(50);
     if (canvasH<lm.hPct(50)) canvasH=lm.hPct(50);
     double canvasAspect = canvasW / canvasH;
@@ -677,8 +676,8 @@ void Editor::renderWorld(){
     _renderer.drawBox(Vec2(0,-0.6), 0.0, 40.0, 1.0, 0.22,0.25,0.30,1.0);
     double groundTopY = -0.6 + 0.5;
     auto lm = _uiManager.layout();
-    double canvasW = _winW - lm.rightPanelW();
-    double canvasH = _winH - lm.topBarH() - lm.toolBarH() - lm.statusH();
+    double canvasW = lm.canvasW();
+    double canvasH = lm.canvasH();
     double canvasAspect = canvasW/canvasH;
     double halfW = _camHalfH*canvasAspect;
     _renderer.drawGroundMarkers(groundTopY, _camX-halfW, _camX+halfW);
@@ -791,8 +790,8 @@ void Editor::renderWorld(){
         }
         {
             auto lm2 = _uiManager.layout();
-            double canvasW2 = _winW - lm2.rightPanelW();
-            double canvasH2 = _winH - lm2.topBarH() - lm2.toolBarH() - lm2.statusH();
+            double canvasW2 = lm2.canvasW();
+            double canvasH2 = lm2.canvasH();
             double canvasAspect2 = canvasW2/canvasH2;
             double halfW2 = _camHalfH*canvasAspect2;
             double left2 = _camX - halfW2; double right2 = _camX + halfW2;

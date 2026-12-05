@@ -30,20 +30,24 @@ struct LayoutMetrics {
     double pctH(double p) const { return winH * p; }
 
     double topBarH() const { return pctH(0.04); }       // 28/700
-    double toolBarH() const { return pctH(0.042857); } // 30/700
+    // Toolbar removed – kept for compat as 0
+    double toolBarH() const { return 0; }
     double statusH() const { return pctH(0.0314286); } // 22/700
     double rightPanelW() const { return pctW(0.27); }  // 270/1000
+    double leftPanelW() const { return pctW(0.19); }   // 190/1000 – new left toolbox
 
     double scaledText(double base) const { return base * uiScale; }
     double uiPx(double v) const { return hPct(v); }
 
-    double canvasX() const { return 0; }
+    double canvasX() const { return leftPanelW(); }
     double canvasY() const { return statusH(); }
-    double canvasW() const { return winW - rightPanelW(); }
-    double canvasH() const { return winH - topBarH() - toolBarH() - statusH(); }
+    double canvasW() const { return winW - leftPanelW() - rightPanelW(); }
+    double canvasH() const { return winH - topBarH() - statusH(); }
     double rightPanelX0() const { return winW - rightPanelW(); }
+    double leftPanelX0() const { return 0; }
+    double leftPanelX1() const { return leftPanelW(); }
     double topBarY0() const { return winH - topBarH(); }
-    double toolBarY0() const { return winH - topBarH() - toolBarH(); }
+    double toolBarY0() const { return winH - topBarH(); } // no toolbar gap
 };
 
 // ---------------------------------------------------------------------------

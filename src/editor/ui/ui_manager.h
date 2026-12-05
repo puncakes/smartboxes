@@ -1,7 +1,7 @@
 #pragma once
 #include "editor/ui/ui_types.h"
 #include "editor/ui/ui_menu_bar.h"
-#include "editor/ui/ui_toolbar.h"
+#include "editor/ui/ui_library_panel.h"
 #include "editor/ui/ui_properties_panel.h"
 #include "editor/ui/ui_status_bar.h"
 #include "editor/ui/ui_file_dialog.h"
@@ -81,11 +81,12 @@ private:
     int _editPartId = -1;
 
     MenuBar _menuBar;
-    Toolbar _toolbar;
+    LibraryPanel _libraryPanel;
     PropertiesPanel _propertiesPanel;
     StatusBar _statusBar;
 
     void closeDialogs();
+    friend class LibraryPanel;
 };
 
 } // namespace mech

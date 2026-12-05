@@ -87,14 +87,24 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
     // If dropdown was open and click didn't hit it, menu is now None but we still consumed the top-bar press
     // The toolbar handler below should still run for clicks that closed dropdown outside menu bar
 
-    // Toolbar
-    if (my < lm.topBarH()+lm.toolBarH() && my >= lm.topBarH()){
-        if (_toolbar.handleMouseButton(*_editor, button,action,mods,mx,my,lm,_editor->getToolRef())){
+    // If library search is being edited and click is outside search field, commit it
+    if (_libraryPanel.isEditingSearch() && isPress && button==GLFW_MOUSE_BUTTON_LEFT){
+        UIRect f = _libraryPanel.searchFieldRect(lm);
+        double uiY = lm.winH - my;
+        if (!f.contains(mx, uiY)){
+            _libraryPanel.blurSearchIfEditing();
+        }
+        // if click was inside field, let library handler take it (it will keep editing)
+        // for clicks outside, we've committed and continue to other handlers
+    }
+
+    // Left panel – parts library
+    if (mx < lm.leftPanelW()){
+        if (_libraryPanel.handleMouseButton(*_editor, button,action,mods,mx,my,lm)){
             closeMenu();
             return true;
         }
-        // clicks in toolbar empty space consume
-        if (isPress) return true;
+        return true;
     }
 
     // Right panel
@@ -118,9 +128,14 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
     return false;
 }
 
-bool UIManager::onKey(int key,int scancode,int action,int mods){ (void)mods;
+bool UIManager::onKey(int key,int scancode,int action,int mods){
     (void)scancode;
     if (action!=GLFW_PRESS && action!=GLFW_REPEAT) return false;
+
+    // Library search editing has priority over dialog? Actually dialog modal takes absolute
+    if (_libraryPanel.isEditingSearch()){
+        if (_libraryPanel.handleKey(key,scancode,action,mods)) return true;
+    }
 
     // Dialog modal priority
     if (_fileDialog.isVisible()){
@@ -187,6 +202,9 @@ bool UIManager::onKey(int key,int scancode,int action,int mods){ (void)mods;
 }
 
 bool UIManager::onChar(unsigned int cp){
+    if (_libraryPanel.isEditingSearch()){
+        if (_libraryPanel.handleChar(cp)) return true;
+    }
     if (_fileDialog.isVisible()){
         if (_fileDialog.isEditingFilename() && cp>=32 && cp<127){
             _fileDialog.editBufRef().push_back((char)cp);
@@ -212,14 +230,19 @@ bool UIManager::onChar(unsigned int cp){
 }
 
 bool UIManager::onScroll(double xoff,double yoff){
-    (void)xoff; (void)yoff;
+    // Let library panel consume scroll when hovering left panel
+    if (_renderer && _renderer->window()){
+        double mx,my; glfwGetCursorPos(_renderer->window(), &mx,&my);
+        if (_libraryPanel.handleScroll(xoff,yoff,mx,my,layout())) return true;
+    }
     return false;
 }
 
 bool UIManager::isPointOverUI(double mx,double my) const {
     LayoutMetrics lm = layout();
-    if (my < lm.topBarH()+lm.toolBarH()) return true;
-    if (mx >= lm.rightPanelX0()) return true;
+    if (my >= lm.winH - lm.topBarH()) return true; // top bar
+    if (mx < lm.leftPanelW() && my >= lm.statusH() && my < lm.winH - lm.topBarH()) return true;
+    if (mx >= lm.rightPanelX0() && my >= lm.statusH() && my < lm.winH - lm.topBarH()) return true;
     if (my < lm.statusH()) return true;
     if (_fileDialog.isVisible()) return true;
     return false;
@@ -241,11 +264,11 @@ void UIManager::render(){
         drawText(*_renderer, lm.winW - tw - lm.wPct(12), lm.winH - lm.topBarH() + lm.hPct(7), lm.scaledText(1.5), title, 0.55,0.56,0.62,1);
     }
 
-    drawUIRect(*_renderer, 0, lm.winH - lm.topBarH() - lm.toolBarH(), lm.winW, lm.toolBarH(), 0.16,0.17,0.22,1.0);
-    _toolbar.render(*_renderer, lm, _editor->getTool(), _editor->isSimRunning(), _editor->getJointFirstBody());
+    // Left panel – parts library replaces old toolbar
+    _libraryPanel.render(*_renderer, lm, _editor->getTool(), _editor->isSimRunning());
 
-    drawUIRect(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.toolBarH() - lm.statusH(), 0.13,0.14,0.18,1.0);
-    drawUIRectOutline(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.toolBarH() - lm.statusH(), 0.22,0.23,0.28,1,1);
+    drawUIRect(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.statusH(), 0.13,0.14,0.18,1.0);
+    drawUIRectOutline(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.statusH(), 0.22,0.23,0.28,1,1);
     _propertiesPanel.render(*_renderer, lm, *_editor);
 
     drawUIRect(*_renderer, 0, 0, lm.winW, lm.statusH(), 0.11,0.12,0.15,1.0);
