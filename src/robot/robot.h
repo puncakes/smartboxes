@@ -1,15 +1,21 @@
 #pragma once
 
 #include "physics.h"
+#include "evolution/i_network.h"
 #include "neat/neat_genome.h"
 #include <vector>
 #include <cstdint>
+#include <memory>
 
 namespace mech {
 
 class Robot {
 public:
     Robot() = delete;
+    Robot(const Robot&) = delete;
+    Robot& operator=(const Robot&) = delete;
+    Robot(Robot&&) noexcept = default;
+    Robot& operator=(Robot&&) noexcept = default;
 
     Robot(int inputCount, int outputCount);
 
@@ -27,11 +33,13 @@ public:
     void updateScore();
     void finalizeScore();
 
-    double fitness() const { return _network.fitness; }
-    void setFitness(double f) { _network.fitness = f; }
+    double fitness() const { return _network ? _network->fitness() : 0.0; }
+    void setFitness(double f) { if (_network) _network->setFitness(f); }
 
-    NEATGenome& network() { return _network; }
-    const NEATGenome& network() const { return _network; }
+    INetwork& network() { return *_network; }
+    const INetwork& network() const { return *_network; }
+    void setNetwork(std::unique_ptr<INetwork> net) { _network = std::move(net); }
+    bool hasNetwork() const { return (bool)_network; }
 
     Vec2 getPosition() const;
 
@@ -46,7 +54,7 @@ public:
     Body* bodyById(uint32_t id) const;
 
 private:
-    NEATGenome _network;
+    std::unique_ptr<INetwork> _network;
     double _currentFitness = 0.0;
     double _recordHeight = 0.0;
     bool _recordHeightSet = false;

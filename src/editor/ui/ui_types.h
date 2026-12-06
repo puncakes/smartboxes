@@ -2,7 +2,7 @@
 #include <string>
 #include <vector>
 #include "mech_math.h"
-#include "simulation_runner.h"
+#include "evolution/evolution_config.h"
 
 namespace mech {
 
@@ -116,18 +116,40 @@ struct SimParams {
     double maxMotorSpeed = 8.0;
     double maxForce = 60.0;
 
+    EvoStrategyType strategy = EvoStrategyType::NEAT;
+
+    // OpenAI-ES specific UI state
+    double esLearningRate = 0.02;
+    double esSigma = 0.02;
+    double esWeightDecay = 0.005;
+    bool esMirrored = true;
+    bool esUseAdam = true;
+    bool esRankNorm = true;
+    int esHiddenSize = 32;
+
     EvolutionConfig toEvolutionConfig() const {
         EvolutionConfig c;
+        c.strategy = strategy;
         c.population = population;
         c.duration = duration;
         c.timeStep = timeStep;
         c.gravity = Vec2(0, gravityY);
-        c.mutationChance = mutationChance;
-        c.percentBreeding = percentBreeding;
-        c.breedingPoolPercentage = breedingPoolPct;
-        c.elitism = elitism;
+        c.neat.mutationChance = mutationChance;
+        c.neat.percentBreeding = percentBreeding;
+        c.neat.breedingPoolPercentage = breedingPoolPct;
+        c.neat.elitism = elitism;
         c.generations = generations;
         c.useSineBlend = !useEvolution;
+        c.es.learningRate = esLearningRate;
+        c.es.sigma = esSigma;
+        c.es.weightDecay = esWeightDecay;
+        c.es.mirroredSampling = esMirrored;
+        c.es.useAdam = esUseAdam;
+        c.es.rankNormalization = esRankNorm;
+        c.es.hiddenSize = esHiddenSize;
+        // ES population must be even when mirrored
+        if (c.strategy == EvoStrategyType::OpenAI_ES && c.es.mirroredSampling && (c.population % 2 == 1))
+            c.population++;
         return c;
     }
 };

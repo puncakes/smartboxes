@@ -364,9 +364,16 @@ void Editor::applyEditForGlobal(const std::string& f, double d){
     else if (f=="simDuration") _simParams.duration = std::clamp(d, 0.5, 30.0);
     else if (f=="simTimeStep"){ _simParams.timeStep = std::clamp(d, 0.005, 0.1); _simWorld.timeStep=d; }
     else if (f=="simMutation") _simParams.mutationChance = std::clamp(d, 0.0, 1.0);
+    else if (f=="simBreedPct") _simParams.percentBreeding = std::clamp(d, 0.0, 1.0);
+    else if (f=="simBreedPool") _simParams.breedingPoolPct = std::clamp(d, 0.0, 1.0);
     else if (f=="simGenerations") _simParams.generations = std::clamp((int)d, 0, 1000);
     else if (f=="simMaxSpeed") _simParams.maxMotorSpeed = std::clamp(d, 0.0, 20.0);
     else if (f=="simMaxForce") _simParams.maxForce = std::clamp(d, 0.0, 200.0);
+    // ES specific
+    else if (f=="esLearningRate") _simParams.esLearningRate = std::clamp(d, 0.0001, 0.5);
+    else if (f=="esSigma") _simParams.esSigma = std::clamp(d, 0.001, 0.5);
+    else if (f=="esWeightDecay") _simParams.esWeightDecay = std::clamp(d, 0.0, 0.1);
+    else if (f=="esHiddenSize") _simParams.esHiddenSize = std::clamp((int)d, 4, 256);
 }
 
 void Editor::commitPropertyEdit(const std::string& fieldName, const std::string& value, int partId){

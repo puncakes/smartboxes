@@ -9,21 +9,22 @@ namespace mech {
 Simulation::Simulation() = default;
 Simulation::~Simulation() { shutdown(); }
 
-bool Simulation::init(int width, int height, bool headless) {
+bool Simulation::init(int width, int height, bool headless, const EvolutionConfig* cfg) {
     _headless = headless;
     if (!headless && !_renderer.init(width, height, "NeuralMech CPP - NEAT Robot Evolution"))
         return false;
 
     // Unified start via SimulationRunner
-    _config = EvolutionConfig();
+    if (cfg) _config = *cfg;
+    else _config = EvolutionConfig();
     _config.population = 150;
     _config.duration = 7.0;
     _config.timeStep = 1.0 / 60.0;
     _config.gravity = Vec2(0, -9.81);
-    _config.mutationChance = 0.15;
-    _config.percentBreeding = 0.3;
-    _config.breedingPoolPercentage = 0.5;
-    _config.elitism = true;
+    _config.neat.mutationChance = 0.15;
+    _config.neat.percentBreeding = 0.3;
+    _config.neat.breedingPoolPercentage = 0.5;
+    _config.neat.elitism = true;
     _config.generations = 0;
 
     _world.gravity = _config.gravity;

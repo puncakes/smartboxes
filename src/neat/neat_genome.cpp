@@ -69,20 +69,39 @@ void NEATGenome::initialize() {
         nodeList.push_back(n);
     }
 
-    // Connect all inputs to all outputs (base network)
+    // Connect all inputs to all outputs (base network) — Xavier scaled to avoid tanh saturation
+    double limit = std::sqrt(6.0 / std::max(1, inputCount + outputCount));
     for (int i = 0; i < inputCount; i++) {
         for (int j = 0; j < outputCount; j++) {
             ConnectionGene cg;
             cg.innovationIndex = CurrentInnovation++;
             cg.enabled = true;
-            cg.weight = (rng.nextDouble() * 2.0) - 1.0;
+            cg.weight = (rng.nextDouble() * 2.0 - 1.0) * limit;
             cg.srcInnovationIndex = nodeList[i].innovationIndex;
             cg.destInnovationIndex = nodeList[inputCount + BiasCount + j].innovationIndex;
             connectionList.push_back(cg);
+            // Link adjacency for depth calc and compiled network
+            nodeList[i].outputConnections.push_back(cg.innovationIndex);
+            nodeList[inputCount + BiasCount + j].inputConnections.push_back(cg.innovationIndex);
 
             ConnectionKey key{cg.srcInnovationIndex, cg.destInnovationIndex};
             ConnectionHistory[key] = cg.innovationIndex;
         }
+    }
+    // Connect bias to outputs as well (gives outputs a learnable offset)
+    int biasIdx = inputCount;
+    for (int j = 0; j < outputCount; j++) {
+        ConnectionGene cg;
+        cg.innovationIndex = CurrentInnovation++;
+        cg.enabled = true;
+        cg.weight = (rng.nextDouble() * 2.0 - 1.0) * limit;
+        cg.srcInnovationIndex = nodeList[biasIdx].innovationIndex;
+        cg.destInnovationIndex = nodeList[inputCount + BiasCount + j].innovationIndex;
+        connectionList.push_back(cg);
+        nodeList[biasIdx].outputConnections.push_back(cg.innovationIndex);
+        nodeList[inputCount + BiasCount + j].inputConnections.push_back(cg.innovationIndex);
+        ConnectionKey key{cg.srcInnovationIndex, cg.destInnovationIndex};
+        ConnectionHistory[key] = cg.innovationIndex;
     }
 
     std::sort(nodeList.begin(), nodeList.end());
@@ -225,8 +244,9 @@ std::vector<double> NEATGenome::compute(const std::vector<double>& input) const 
 
 // ---------- mutation ----------
 void NEATGenome::randomize() {
+    double limit = std::sqrt(6.0 / std::max(1, inputCount + outputCount));
     for (auto& cg : connectionList)
-        cg.weight = (rng.nextDouble() * 2.0) - 1.0;
+        cg.weight = (rng.nextDouble() * 2.0 - 1.0) * limit;
 }
 
 bool NEATGenome::mutateWeights() {
@@ -367,17 +387,18 @@ bool NEATGenome::mutateAddConnection() {
 
 bool NEATGenome::mutateCreateConnection(NodeGene& srcNode, NodeGene& destNode) {
     ConnectionKey key{srcNode.innovationIndex, destNode.innovationIndex};
+    double limit = std::sqrt(6.0 / std::max(1, inputCount + outputCount));
     ConnectionGene cg;
     auto cit = ConnectionHistory.find(key);
     if (cit != ConnectionHistory.end()) {
         cg = ConnectionGene{srcNode.innovationIndex, destNode.innovationIndex,
-                            rng.nextDouble() * 2.0 - 1.0, true, cit->second};
+                            (rng.nextDouble() * 2.0 - 1.0) * limit, true, cit->second};
         auto it = std::lower_bound(connectionList.begin(), connectionList.end(), cg);
         connectionList.insert(it, cg);
     } else {
         int newInnovationId = CurrentInnovation++;
         cg = ConnectionGene{srcNode.innovationIndex, destNode.innovationIndex,
-                            rng.nextDouble() * 2.0 - 1.0, true, newInnovationId};
+                            (rng.nextDouble() * 2.0 - 1.0) * limit, true, newInnovationId};
         connectionList.push_back(cg);
         ConnectionHistory[key] = newInnovationId;
     }

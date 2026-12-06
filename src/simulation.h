@@ -14,7 +14,7 @@ public:
     Simulation();
     ~Simulation();
 
-    bool init(int width, int height, bool headless);
+    bool init(int width, int height, bool headless, const EvolutionConfig* cfg = nullptr);
     void shutdown();
 
     void runRealTimeFrame();

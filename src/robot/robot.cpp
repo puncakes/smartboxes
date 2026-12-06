@@ -2,6 +2,7 @@
 #include "editor/robot_design.h"
 #include "physics.h"
 #include "mech_math.h"
+#include "evolution/neat/neat_network_adapter.h"
 #include <cmath>
 #include <unordered_map>
 
@@ -33,7 +34,7 @@ Body* Robot::sensorBodyByIndex(uint32_t idx) const {
 }
 
 Robot::Robot(int inputCount_, int outputCount_)
-    : _network(inputCount_, outputCount_) {
+    : _network(std::make_unique<NeatNetworkAdapter>(inputCount_, outputCount_)) {
     inputCount = inputCount_;
     outputCount = outputCount_;
 }
@@ -257,7 +258,10 @@ void Robot::applyOutputs(const std::vector<double>& outputs) {
     }
     for (auto ti : thrusterIndices) {
         if (auto* t = thrusterByIndex(ti); t && idx < (int)outputs.size()) {
-            double f = outputs[idx] *t->maxForce;
+            // Map tanh output [-1,1] -> thrust [0,max] so the full network range is usable.
+            // Previously negative outputs were clamped to 0, wasting half the output space and
+            // making ES (centered ~0) appear thruster-less vs NEAT (saturated ~1).
+            double f = (outputs[idx] * 0.5 + 0.5) * t->maxForce;
             f = std::clamp(f, 0.0, t->maxForce);
             t->force = f * kThrusterGain;
         }

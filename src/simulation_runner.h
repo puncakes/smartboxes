@@ -3,6 +3,8 @@
 #include "physics.h"
 #include "robot/robot.h"
 #include "editor/robot_design.h"
+#include "evolution/evolution_config.h"
+#include "evolution/i_evolution_strategy.h"
 #include "neat/genetic_algorithm.h"
 #include "mech_math.h"
 #include <vector>
@@ -10,20 +12,7 @@
 
 namespace mech {
 
-// Unified config for both main simulation and editor.
-// Mirrors Editor::SimParams and Simulation's hardcoded params.
-struct EvolutionConfig {
-    int population = 150;
-    double duration = 7.0;
-    double timeStep = 1.0 / 60.0;
-    Vec2 gravity = Vec2(0, -9.81);
-    double mutationChance = 0.15;
-    double percentBreeding = 0.3;
-    double breedingPoolPercentage = 0.5;
-    bool elitism = true;
-    int generations = 0;        // 0 = run forever
-    bool useSineBlend = false;  // for editor single-robot demo (blends sine wave into outputs)
-};
+
 
 // Single unified runner that encapsulates "starting the simulation".
 // Used by both Simulation (program start / headless) and Editor
@@ -62,8 +51,11 @@ public:
     const EvolutionConfig& config() const { return _config; }
     EvolutionConfig& config() { return _config; }
 
-    GeneticAlgorithm& ga() { return _ga; }
-    const GeneticAlgorithm& ga() const { return _ga; }
+    GeneticAlgorithm& ga();
+    const GeneticAlgorithm& ga() const;
+
+    IEvolutionStrategy* strategy() { return _strategy.get(); }
+    const IEvolutionStrategy* strategy() const { return _strategy.get(); }
 
     std::vector<Robot>& population() { return _population; }
     const std::vector<Robot>& population() const { return _population; }
@@ -82,7 +74,7 @@ private:
     int _inputCount = 20;
     int _outputCount = 4;
 
-    GeneticAlgorithm _ga;
+    std::unique_ptr<IEvolutionStrategy> _strategy;
     std::unique_ptr<Robot> _singleRobot;
     std::vector<Robot> _population;
 

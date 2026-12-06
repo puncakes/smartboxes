@@ -23,9 +23,12 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
         curY -= layout.gapL();
         auto* runner = editor.getSimRunner();
         if (runner && runner->isPopulationMode()){
-            drawText(renderer, px+layout.wPct(10), curY, layout.fontMedium(), std::string("Evolution Gen ")+std::to_string(runner->generation()), 0.65,0.85,0.55,1);
+            std::string stratName = runner->strategy() ? runner->strategy()->name() : "NEAT";
+            drawText(renderer, px+layout.wPct(10), curY, layout.fontMedium(), stratName + " Gen "+std::to_string(runner->generation()), 0.65,0.85,0.55,1);
             curY -= layout.gapL();
-            double bestFit = runner->ga().bestGenome()? runner->ga().bestGenome()->fitness : 0;
+            double bestFit = 0;
+            if (runner->strategy()) bestFit = runner->strategy()->bestFitness();
+            else if (runner->ga().bestGenome()) bestFit = runner->ga().bestGenome()->fitness;
             drawText(renderer, px+layout.wPct(10), curY, layout.fontBody(), "Best: "+std::to_string(bestFit).substr(0,6), 0.85,0.85,0.9,1);
             curY -= layout.gapL();
             auto* sp = editor.getSimParams();
@@ -116,6 +119,21 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
         } else if (b.id=="jointMotorToggle") {
             auto* j = editor.getDesign()? editor.getDesign()->findJoint(editor.getSelId()) : nullptr;
             highlighted = j ? j->motorEnabled : false;
+        } else if (b.id=="strategyToggle") {
+            auto* sp = editor.getSimParams();
+            highlighted = sp && sp->strategy == EvoStrategyType::OpenAI_ES;
+        } else if (b.id=="elitismToggle") {
+            auto* sp = editor.getSimParams();
+            highlighted = sp ? sp->elitism : false;
+        } else if (b.id=="esMirroredToggle") {
+            auto* sp = editor.getSimParams();
+            highlighted = sp ? sp->esMirrored : false;
+        } else if (b.id=="esAdamToggle") {
+            auto* sp = editor.getSimParams();
+            highlighted = sp ? sp->esUseAdam : false;
+        } else if (b.id=="esRankNormToggle") {
+            auto* sp = editor.getSimParams();
+            highlighted = sp ? sp->esRankNorm : false;
         }
         ui::drawButton(renderer, b.rect, b.label, highlighted, layout.uiScale, layout.winH);
     }
@@ -152,6 +170,26 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button,int action,in
         if (b.rect.contains(mx, uiY)) {
             if (b.id=="modeToggle") {
                 editor.getSimParams()->useEvolution = !editor.getSimParams()->useEvolution;
+                return true;
+            } else if (b.id=="strategyToggle") {
+                auto* sp = editor.getSimParams();
+                if (sp) sp->strategy = (sp->strategy == EvoStrategyType::NEAT ? EvoStrategyType::OpenAI_ES : EvoStrategyType::NEAT);
+                return true;
+            } else if (b.id=="elitismToggle") {
+                auto* sp = editor.getSimParams();
+                if (sp) sp->elitism = !sp->elitism;
+                return true;
+            } else if (b.id=="esMirroredToggle") {
+                auto* sp = editor.getSimParams();
+                if (sp) sp->esMirrored = !sp->esMirrored;
+                return true;
+            } else if (b.id=="esAdamToggle") {
+                auto* sp = editor.getSimParams();
+                if (sp) sp->esUseAdam = !sp->esUseAdam;
+                return true;
+            } else if (b.id=="esRankNormToggle") {
+                auto* sp = editor.getSimParams();
+                if (sp) sp->esRankNorm = !sp->esRankNorm;
                 return true;
             } else if (b.id=="toggleShape") {
                 editor.togglePartShape(editor.getSelId());

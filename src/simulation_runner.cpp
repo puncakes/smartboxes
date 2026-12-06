@@ -1,4 +1,7 @@
 #include "simulation_runner.h"
+#include "evolution/strategy_factory.h"
+#include "evolution/neat/neat_strategy.h"
+#include "evolution/openai_es/openai_es_strategy.h"
 #include <iostream>
 #include <algorithm>
 #include <cmath>
@@ -31,8 +34,6 @@ void SimulationRunner::computeCountsFromDesign() {
     _outputCount = _design.outputCountNeeded();
     if (_inputCount < 4) _inputCount = 4;
     if (_outputCount < 1) _outputCount = 1;
-    // For default design the above yields 20/4-like values; keep fixed for backward compat
-    // if design is default walker the counts match Simulation's historical 20/4.
 }
 
 void SimulationRunner::createSingle(PhysicsWorld& world) {
@@ -44,20 +45,16 @@ void SimulationRunner::createSingle(PhysicsWorld& world) {
 void SimulationRunner::createPopulation(PhysicsWorld& world) {
     computeCountsFromDesign();
 
-    NEATGenome seed(_inputCount, _outputCount);
-    GeneticAlgorithmParams params;
-    params.populationSize = _config.population;
-    params.mutationChance = _config.mutationChance;
-    params.percentBreeding = _config.percentBreeding;
-    params.breedingPoolPercentage = _config.breedingPoolPercentage;
-    params.elitism = _config.elitism;
-    _ga.initialize(seed, params);
+    _strategy = makeStrategy(_config.strategy);
+    _strategy->initialize(_inputCount, _outputCount, _config);
+    // Allow strategy to adjust population (e.g., mirrored ES needs even)
+    _config.population = (int)_strategy->populationSize();
 
     _population.clear();
     _population.reserve(_config.population);
-    for (int i = 0; i < _config.population; ++i) {
+    for (int i = 0; i < (int)_strategy->populationSize(); ++i) {
         Robot r(_inputCount, _outputCount);
-        r.network() = _ga.genomes()[i].get();
+        r.setNetwork(_strategy->networkAt(i).clone());
         r.buildFromDesignOffset(world, _design, Vec2(0, 1), i);
         _population.push_back(std::move(r));
     }
@@ -65,27 +62,30 @@ void SimulationRunner::createPopulation(PhysicsWorld& world) {
 
 void SimulationRunner::rebuildFromGa(PhysicsWorld& world) {
     clearWorldDynamics(world);
+    if (!_strategy) return;
     _population.clear();
-    _population.reserve(_config.population);
-    for (int i = 0; i < _config.population; ++i) {
+    _population.reserve(_strategy->populationSize());
+    for (size_t i = 0; i < _strategy->populationSize(); ++i) {
         Robot r(_inputCount, _outputCount);
-        if (i < (int)_ga.genomes().size()) r.network() = _ga.genomes()[i].get();
-        r.buildFromDesignOffset(world, _design, Vec2(0, 1), i);
+        r.setNetwork(_strategy->networkAt(i).clone());
+        r.buildFromDesignOffset(world, _design, Vec2(0, 1), (int)i);
         _population.push_back(std::move(r));
     }
 }
 
 void SimulationRunner::evolvePopulation(PhysicsWorld& world) {
     for (auto& r : _population) r.finalizeScore();
-    auto gList = _ga.genomes();
-    for (int i = 0; i < (int)_population.size() && i < (int)gList.size(); ++i)
-        gList[i].get().setFitness(_population[i].fitness());
-    _ga.nextGeneration();
+    std::vector<double> fits;
+    fits.reserve(_population.size());
+    for (auto& r : _population) fits.push_back(r.fitness());
+    if (_strategy) _strategy->setFitnesses(fits);
+    if (_strategy) _strategy->nextGeneration();
     rebuildFromGa(world);
     _genTime = 0.0;
     _generation++;
+    double best = _strategy ? _strategy->bestFitness() : 0;
     std::cout << "Generation " << _generation
-              << " best fitness " << (_ga.bestGenome() ? _ga.bestGenome()->fitness : 0) << "\n";
+              << " [" << (_strategy ? _strategy->name() : "?") << "] best fitness " << best << "\n";
 }
 
 // ---------------------------------------------------------------------------
@@ -127,14 +127,13 @@ void SimulationRunner::startPopulation(PhysicsWorld& world, const RobotDesign& d
 
     createPopulation(world);
     std::cout << "Population simulation started: pop=" << _config.population
+              << " strategy=" << strategyName(_config.strategy)
               << " inputs=" << _inputCount << " outputs=" << _outputCount << "\n";
 }
 
 void SimulationRunner::startDefaultPopulation(PhysicsWorld& world, const EvolutionConfig& cfg) {
     RobotDesign def;
     def.buildDefault();
-    // Historical Simulation used fixed 20/4; but default design yields similar counts
-    // Keep cfg population etc. as passed
     startPopulation(world, def, cfg);
 }
 
@@ -145,6 +144,7 @@ void SimulationRunner::stop(PhysicsWorld& world) {
     clearWorldDynamics(world);
     _singleRobot.reset();
     _population.clear();
+    _strategy.reset();
     _genTime = 0.0;
     std::cout << "Simulation stopped, back to editing.\n";
 }
@@ -186,7 +186,6 @@ bool SimulationRunner::stepWithInput(PhysicsWorld& world, double dt, bool wPress
             }
         }
     } else {
-        // Single robot - with optional sine blend for editor demo
         if (!_singleRobot) return false;
         auto inputs = _singleRobot->getInputs();
         auto outputs = _singleRobot->network().compute(inputs);
@@ -197,7 +196,6 @@ bool SimulationRunner::stepWithInput(PhysicsWorld& world, double dt, bool wPress
                 double sine = std::sin(t * 1.8 + i * 1.1) * 0.8;
                 outputs[i] = outputs[i] * 0.6 + sine * 0.7;
             }
-            // W thrust boost (handled via wPressed flag from caller when available)
             if (wPressed) {
                 for (size_t i = _design.joints.size(); i < outputs.size() && i < _design.joints.size() + _design.thrusters.size(); ++i)
                     outputs[i] += 1.0;
@@ -213,9 +211,7 @@ bool SimulationRunner::stepWithInput(PhysicsWorld& world, double dt, bool wPress
 }
 
 void SimulationRunner::runGenerations(PhysicsWorld& world, int count) {
-    // Assumes startPopulation already called
     for (int g = 0; g < count; ++g) {
-        // Fast CPU batch: run until next evolution without rendering
         double acc = 0.0;
         while (acc < _config.duration) {
             for (auto& robot : _population) {
@@ -233,6 +229,19 @@ void SimulationRunner::runGenerations(PhysicsWorld& world, int count) {
         if (_config.generations > 0 && _generation >= _config.generations) break;
         if (!_running) break;
     }
+}
+
+GeneticAlgorithm& SimulationRunner::ga() {
+    auto* neat = dynamic_cast<NeatStrategy*>(_strategy.get());
+    static GeneticAlgorithm dummy;
+    if (neat) return neat->ga();
+    return dummy;
+}
+const GeneticAlgorithm& SimulationRunner::ga() const {
+    auto* neat = dynamic_cast<const NeatStrategy*>(_strategy.get());
+    static GeneticAlgorithm dummy;
+    if (neat) return neat->ga();
+    return dummy;
 }
 
 } // namespace mech

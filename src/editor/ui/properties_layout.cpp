@@ -106,6 +106,13 @@ PropertiesLayout::Layout PropertiesLayout::build(const LayoutMetrics& lm, Editor
         curY -= lm.gapXS();
         out.headers.push_back(Header{UIRect{out.px+lm.wPct(8), curY-lm.hPct(4), lm.rightPanelW()-lm.wPct(16), lm.hPct(16)}, "Simulation Params", out.px+lm.wPct(14), curY});
         curY -= lm.gapL();
+        // Strategy selector
+        {
+            std::string stratLabel = simParams ? std::string("Strategy: ") + strategyName(simParams->strategy) : "Strategy: NEAT";
+            UIRect stratRect{out.px+lm.wPct(12), curY-lm.hPct(2), lm.rightPanelW()-lm.wPct(24), lm.hPct(16)};
+            out.buttons.push_back(Button{"strategyToggle", stratLabel, stratRect});
+        }
+        curY -= lm.gapL() + lm.gapS();
         addField("simPop", "Population:", curY, std::to_string(simParams?simParams->population:0), -1, lm.wPct(12));
         curY -= lm.gapL();
         addField("simDuration", "Duration:", curY, simParams?fmt(simParams->duration,1):"0", -1, lm.wPct(12));
@@ -114,8 +121,55 @@ PropertiesLayout::Layout PropertiesLayout::build(const LayoutMetrics& lm, Editor
         curY -= lm.gapL();
         addField("simGenerations", "Generations:", curY, std::to_string(simParams?simParams->generations:0), -1, lm.wPct(12));
         curY -= lm.gapL();
-        addField("simMutation", "Mutation:", curY, simParams?fmt(simParams->mutationChance,2):"0", -1, lm.wPct(12));
-        curY -= lm.gapM();
+
+        bool isNEAT = !simParams || simParams->strategy == EvoStrategyType::NEAT;
+        if (isNEAT) {
+            out.statics.push_back(StaticText{"NEAT Settings", out.px+lm.wPct(10), curY, lm.fontSmall(), 0.8,0.82,0.9});
+            curY -= lm.gapM();
+            addField("simMutation", "Mutation:", curY, simParams?fmt(simParams->mutationChance,2):"0", -1, lm.wPct(12));
+            curY -= lm.gapL();
+            addField("simBreedPct", "Breed %:", curY, simParams?fmt(simParams->percentBreeding,2):"0", -1, lm.wPct(12));
+            curY -= lm.gapL();
+            addField("simBreedPool", "Pool %:", curY, simParams?fmt(simParams->breedingPoolPct,2):"0", -1, lm.wPct(12));
+            curY -= lm.gapL();
+            {
+                UIRect tog{out.px+lm.wPct(12), curY-lm.hPct(2), lm.rightPanelW()/2 - lm.wPct(14), lm.hPct(14)};
+                out.buttons.push_back(Button{"elitismToggle", simParams&&simParams->elitism?"Elitism: On":"Elitism: Off", tog});
+                UIRect info{out.px+lm.rightPanelW()/2 + lm.wPct(2), curY-lm.hPct(2), lm.rightPanelW()/2 - lm.wPct(14), lm.hPct(14)};
+                // info static about speciation
+                out.statics.push_back(StaticText{"k-means speciation", info.x+lm.wPct(2), curY, lm.fontTiny(), 0.5,0.51,0.55});
+            }
+            curY -= lm.gapL();
+        } else {
+            out.statics.push_back(StaticText{"OpenAI-ES Settings", out.px+lm.wPct(10), curY, lm.fontSmall(), 0.8,0.82,0.9});
+            curY -= lm.gapM();
+            addField("esLearningRate", "Learn Rate:", curY, simParams?fmt(simParams->esLearningRate,3):"0", -1, lm.wPct(12));
+            curY -= lm.gapL();
+            addField("esSigma", "Sigma:", curY, simParams?fmt(simParams->esSigma,3):"0", -1, lm.wPct(12));
+            curY -= lm.gapL();
+            addField("esWeightDecay", "Weight Decay:", curY, simParams?fmt(simParams->esWeightDecay,3):"0", -1, lm.wPct(12));
+            curY -= lm.gapL();
+            addField("esHiddenSize", "Hidden Size:", curY, simParams?std::to_string(simParams->esHiddenSize):"32", -1, lm.wPct(12));
+            curY -= lm.gapL();
+            // Toggles row 1: Mirrored / Adam
+            {
+                UIRect t1{out.px+lm.wPct(12), curY-lm.hPct(2), (lm.rightPanelW()-lm.wPct(28))/2, lm.hPct(14)};
+                out.buttons.push_back(Button{"esMirroredToggle", simParams&&simParams->esMirrored?"Mirrored: On":"Mirrored: Off", t1});
+                UIRect t2{out.px+lm.wPct(12)+(lm.rightPanelW()-lm.wPct(24))/2 + lm.wPct(4), curY-lm.hPct(2), (lm.rightPanelW()-lm.wPct(28))/2, lm.hPct(14)};
+                out.buttons.push_back(Button{"esAdamToggle", simParams&&simParams->esUseAdam?"Adam: On":"SGD", t2});
+            }
+            curY -= lm.gapL();
+            {
+                UIRect t3{out.px+lm.wPct(12), curY-lm.hPct(2), lm.rightPanelW()-lm.wPct(24), lm.hPct(14)};
+                out.buttons.push_back(Button{"esRankNormToggle", simParams&&simParams->esRankNorm?"RankNorm: On":"RankNorm: Off", t3});
+            }
+            curY -= lm.gapL();
+            // small hint
+            out.statics.push_back(StaticText{"MLP: in -> hidden(tanh) -> out(tanh)", out.px+lm.wPct(10), curY, lm.fontTiny(), 0.5,0.51,0.55});
+            curY -= lm.gapM();
+        }
+
+        curY -= lm.gapS();
         {
             UIRect tog{out.px+lm.wPct(12), curY-lm.hPct(2), lm.rightPanelW()-lm.wPct(24), lm.hPct(16)};
             out.buttons.push_back(Button{"modeToggle", simParams&&simParams->useEvolution?"Mode: Evolution":"Mode: Single Test", tog});

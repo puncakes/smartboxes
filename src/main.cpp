@@ -7,44 +7,68 @@ using namespace mech;
 int main(int argc, char** argv) {
     bool headless = false;
     int generations = 100, width = 1000, height = 700;
+    std::string strategyArg = "neat";
+    EvolutionConfig headlessConfig;
+    headlessConfig.population = 150;
+    headlessConfig.duration = 7.0;
+    headlessConfig.timeStep = 1.0/60.0;
+    headlessConfig.gravity = Vec2(0, -9.81);
+    headlessConfig.generations = 0;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--headless") headless = true;
         else if (arg == "--gpu") {
-            // Legacy flag: now just an alias for headless fast training.
-            // Kept for backwards compatibility.
             headless = true;
             std::cerr << "Note: --gpu is deprecated; running fast CPU training instead.\n";
         }
         else if (arg == "--editor" || arg == "-e") {
-            // Editor mode is now the default; this flag is accepted for compatibility.
         }
         else if (arg == "--generations" && i + 1 < argc) generations = std::stoi(argv[++i]);
         else if (arg == "--width"       && i + 1 < argc) width       = std::stoi(argv[++i]);
         else if (arg == "--height"      && i + 1 < argc) height      = std::stoi(argv[++i]);
+        else if (arg == "--strategy" && i + 1 < argc) strategyArg = argv[++i];
+        else if (arg == "--lr" && i + 1 < argc) headlessConfig.es.learningRate = std::stod(argv[++i]);
+        else if (arg == "--sigma" && i + 1 < argc) headlessConfig.es.sigma = std::stod(argv[++i]);
+        else if (arg == "--hidden" && i + 1 < argc) headlessConfig.es.hiddenSize = std::stoi(argv[++i]);
         else if (arg == "--help" || arg == "-h") {
             std::cout << "NeuralMech CPP - NEAT Robot Evolution (OpenGL)\n"
                       << "Usage: neuralmech [options]\n"
                       << "  --headless       Run without a window (fast CPU training)\n"
                       << "  --editor, -e     Start in Robot Editor mode\n"
                       << "  --generations N  Number of generations to train\n"
+                      << "  --strategy S     Evolution strategy: neat (default) or es/openai_es\n"
+                      << "  --lr V           ES learning rate (default 0.02)\n"
+                      << "  --sigma V        ES noise sigma (default 0.02)\n"
+                      << "  --hidden N       ES hidden size (default 32)\n"
                       << "  --width N        Window width\n"
                       << "  --height N       Window height\n";
             return 0;
         }
     }
+    if (strategyArg == "es" || strategyArg == "openai_es" || strategyArg == "OpenAI-ES") headlessConfig.strategy = EvoStrategyType::OpenAI_ES;
+    else headlessConfig.strategy = EvoStrategyType::NEAT;
 
     if (headless) {
         Simulation sim;
-        if (!sim.init(width, height, headless)) {
-            std::cerr << "Failed to initialize simulation\n";
-            return 1;
+        // If strategy was selected via CLI, use that config; else sim.init will create default neat
+        if (headlessConfig.strategy == EvoStrategyType::OpenAI_ES) {
+            if (!sim.init(width, height, headless, &headlessConfig)) {
+                std::cerr << "Failed to initialize simulation\n";
+                return 1;
+            }
+        } else {
+            if (!sim.init(width, height, headless)) {
+                std::cerr << "Failed to initialize simulation\n";
+                return 1;
+            }
         }
-        std::cout << "Running fast CPU training for " << generations << " generations...\n";
+        std::cout << "Running fast CPU training for " << generations << " generations (" << strategyName(headlessConfig.strategy) << ")...\n";
         sim.runTraining(generations);
-        std::cout << "Training complete. Best fitness: "
-                  << sim.ga().bestGenome()->fitness << "\n";
+        double best = 0;
+        if (sim.runner().strategy()) best = sim.runner().strategy()->bestFitness();
+        else if (sim.ga().bestGenome()) best = sim.ga().bestGenome()->fitness;
+        std::cout << "Training complete. Best fitness: " << best << "\n";
         return 0;
     }
 

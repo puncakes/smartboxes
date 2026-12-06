@@ -34,6 +34,10 @@ set(SOURCES
   src/editor/ui/ui_status_bar.cpp
   src/editor/ui/ui_properties_panel.cpp
   src/editor/ui/ui_manager.cpp
+  src/evolution/neat/neat_strategy.cpp
+  src/evolution/openai_es/mlp_network.cpp
+  src/evolution/openai_es/openai_es_strategy.cpp
+  src/evolution/strategy_factory.cpp
 )
 
 add_executable(neuralmech ${SOURCES})
