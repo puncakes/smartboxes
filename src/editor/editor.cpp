@@ -129,6 +129,10 @@ void Editor::select(SelType t, int id){
     if (t != SelType::MultiPart) {
         _multiSelectedIds.clear();
         _dragStartMultiPos.clear();
+        _dragStartJointAnchors.clear();
+        _pendingMultiClickId = -1;
+        _pendingCtrl = false;
+        _hasDraggedMulti = false;
     }
     if (_uiManager.isEditingField()) _uiManager.cancelEdit();
 }
@@ -162,6 +166,10 @@ bool Editor::isPartMultiSelected(int id) const {
 void Editor::clearMultiSelection(){
     _multiSelectedIds.clear();
     _dragStartMultiPos.clear();
+    _dragStartJointAnchors.clear();
+    _pendingMultiClickId = -1;
+    _pendingCtrl = false;
+    _hasDraggedMulti = false;
 }
 void Editor::setSelectionFromMarquee(Vec2 startScreen, Vec2 endScreen){
     double x1 = std::min(startScreen.x, endScreen.x);
@@ -429,6 +437,52 @@ void Editor::onMouseButton(int button, int action, int mods){
             _leftDown = true;
             _draggingPart = false;
             if (_simRunner.isRunning()) return;
+
+            // If we have a multi-selection and click on a selected part, prepare to drag all
+            // without changing selection yet. Collapse / toggle is deferred to mouse-up if not dragged.
+            if (_tool==Tool::Select && _selType==SelType::MultiPart) {
+                int hit = _design.pickPart(worldPos, 0.12);
+                bool onSelected = false;
+                if (hit != -1) {
+                    for (int pid : _multiSelectedIds) if (pid == hit) { onSelected = true; break; }
+                    // Fallback to contains check for tolerance (pickPart may miss edge clicks)
+                    if (!onSelected) {
+                        for (int pid : _multiSelectedIds){
+                            auto* pp=_design.findPart(pid);
+                            if (pp && pp->contains(worldPos)) { onSelected = true; hit = pid; break; }
+                        }
+                    }
+                } else {
+                    // hit==-1 but we might still be inside a selected part (contains is stricter)
+                    for (int pid : _multiSelectedIds){
+                        auto* pp=_design.findPart(pid);
+                        if (pp && pp->contains(worldPos)) { onSelected = true; hit = pid; break; }
+                    }
+                }
+                if (onSelected) {
+                    _pendingMultiClickId = hit;
+                    _pendingCtrl = (mods & GLFW_MOD_CONTROL) != 0;
+                    // Also treat Shift as toggle for familiarity
+                    if (mods & GLFW_MOD_SHIFT) _pendingCtrl = true;
+                    _hasDraggedMulti = false;
+                    _draggingPart = true;
+                    _dragStartWorld = worldPos;
+                    _dragStartMultiPos.clear();
+                    _dragStartJointAnchors.clear();
+                    for (int pid : _multiSelectedIds){
+                        auto* pp=_design.findPart(pid);
+                        if (pp) _dragStartMultiPos[pid] = pp->pos;
+                    }
+                    for (auto& j : _design.joints){
+                        if (isPartMultiSelected(j.bodyA) || isPartMultiSelected(j.bodyB)){
+                            _dragStartJointAnchors[j.id] = j.anchor;
+                        }
+                    }
+                    // Do not call handleCanvasClick; keep MultiPart selection for drag
+                    return;
+                }
+            }
+
             bool wasEmptyClick = (_selType==SelType::None);
             handleCanvasClick(worldPos, mods);
             if (_tool==Tool::Select && _selType==SelType::None && wasEmptyClick) {
@@ -453,9 +507,15 @@ void Editor::onMouseButton(int button, int action, int mods){
                     _draggingPart = true;
                     _dragStartWorld = worldPos;
                     _dragStartMultiPos.clear();
+                    _dragStartJointAnchors.clear();
                     for (int pid : _multiSelectedIds){
                         auto* pp=_design.findPart(pid);
                         if (pp) _dragStartMultiPos[pid] = pp->pos;
+                    }
+                    for (auto& j : _design.joints){
+                        if (isPartMultiSelected(j.bodyA) || isPartMultiSelected(j.bodyB)){
+                            _dragStartJointAnchors[j.id] = j.anchor;
+                        }
                     }
                 }
             } else if (_selType==SelType::Joint) {
@@ -502,6 +562,41 @@ void Editor::onMouseButton(int button, int action, int mods){
                 }
             }
         } else {
+            // Mouse up - handle pending multi-click collapse/toggle before other logic
+            if (_pendingMultiClickId != -1) {
+                bool wasDrag = _hasDraggedMulti;
+                // Also consider world delta distance as fallback
+                if (!wasDrag) {
+                    double dx = worldPos.x - _dragStartWorld.x;
+                    double dy = worldPos.y - _dragStartWorld.y;
+                    if (std::sqrt(dx*dx+dy*dy) > 0.02) wasDrag = true;
+                }
+                int pendingId = _pendingMultiClickId;
+                bool pendingCtrl = _pendingCtrl;
+                // Reset pending before select() which clears it
+                _pendingMultiClickId = -1;
+                _pendingCtrl = false;
+                _hasDraggedMulti = false;
+                // End drag state
+                if (_dragSelecting) { handleMarqueeEnd(); _dragSelecting = false; }
+                _leftDown=false; _draggingPart=false;
+                if (!wasDrag) {
+                    if (pendingCtrl) {
+                        auto it = std::find(_multiSelectedIds.begin(), _multiSelectedIds.end(), pendingId);
+                        if (it != _multiSelectedIds.end()) _multiSelectedIds.erase(it);
+                        else _multiSelectedIds.push_back(pendingId);
+                        if (_multiSelectedIds.empty()) select(SelType::None,-1);
+                        else if (_multiSelectedIds.size()==1) select(SelType::Part, _multiSelectedIds[0]);
+                        else { _selType = SelType::MultiPart; _selId=-1; }
+                    } else {
+                        select(SelType::Part, pendingId);
+                    }
+                    // Clean up stored drag starts already cleared via select if collapsed
+                    _dragStartMultiPos.clear();
+                    _dragStartJointAnchors.clear();
+                }
+                return;
+            }
             if (_dragSelecting) { handleMarqueeEnd(); _dragSelecting = false; }
             _leftDown=false; _draggingPart=false;
         }
@@ -516,11 +611,12 @@ void Editor::onMouseButton(int button, int action, int mods){
 
 void Editor::handleCanvasClick(Vec2 worldPos, int mods){
     bool shift = (mods & GLFW_MOD_SHIFT);
-    bool ctrl = (mods & GLFW_MOD_CONTROL); (void)ctrl;
+    bool ctrl = (mods & GLFW_MOD_CONTROL);
+    bool multiMod = shift || ctrl;
     if (_tool==Tool::Select){
         int pid = _design.pickPart(worldPos, 0.12);
         if (pid!=-1){
-            if (shift) {
+            if (multiMod) {
                 if (_selType == SelType::MultiPart) {
                     auto it = std::find(_multiSelectedIds.begin(), _multiSelectedIds.end(), pid);
                     if (it != _multiSelectedIds.end()) _multiSelectedIds.erase(it);
@@ -529,6 +625,8 @@ void Editor::handleCanvasClick(Vec2 worldPos, int mods){
                     else if (_multiSelectedIds.size()==1) select(SelType::Part, _multiSelectedIds[0]);
                     else { _selType = SelType::MultiPart; _selId=-1; }
                 } else if (_selType==SelType::Part && _selId==pid) {
+                    // toggling off single selection - clear
+                    select(SelType::None,-1);
                 } else if (_selType==SelType::Part) {
                     _multiSelectedIds.clear();
                     _multiSelectedIds.push_back(_selId);
@@ -547,7 +645,7 @@ void Editor::handleCanvasClick(Vec2 worldPos, int mods){
         if (tid!=-1){ select(SelType::Thruster, tid); return; }
         int sid = _design.pickSensor(worldPos, 0.35);
         if (sid!=-1){ select(SelType::Sensor, sid); return; }
-        if (!shift) select(SelType::None,-1);
+        if (!multiMod) select(SelType::None,-1);
     } else if (_tool==Tool::AddBox){
         int id = _design.addBox(worldPos, 0.6, 0.4, 1.0);
         select(SelType::Part, id); _tool=Tool::Select;
@@ -617,7 +715,14 @@ void Editor::onCursorPos(double x,double y){
         updateProjection(); return;
     }
     if (_dragSelecting && _leftDown) { _selectEndScreen = Vec2(x, y); return; }
-    if (_leftDown && _draggingPart && !_simRunner.isRunning()) updateDrag(worldPos);
+    if (_leftDown && _draggingPart && !_simRunner.isRunning()) {
+        if (_pendingMultiClickId != -1 && _selType == SelType::MultiPart) {
+            double dx = worldPos.x - _dragStartWorld.x;
+            double dy = worldPos.y - _dragStartWorld.y;
+            if (std::sqrt(dx*dx+dy*dy) > 0.02) _hasDraggedMulti = true;
+        }
+        updateDrag(worldPos);
+    }
 }
 
 void Editor::updateDrag(Vec2 worldPos){
@@ -626,15 +731,21 @@ void Editor::updateDrag(Vec2 worldPos){
         for (int pid : _multiSelectedIds){
             auto* pp=_design.findPart(pid); if (!pp) continue;
             auto it = _dragStartMultiPos.find(pid); if (it==_dragStartMultiPos.end()) continue;
-            Vec2 newPos = it->second + delta;
-            Vec2 moveDelta = newPos - pp->pos;
-            pp->pos = newPos;
-            for (auto& j: _design.joints){
-                if (j.bodyA==pp->id || j.bodyB==pp->id){
-                    j.anchor += moveDelta;
-                    refreshJointLocals(j, _design.findPart(j.bodyA), _design.findPart(j.bodyB));
-                }
+            pp->pos = it->second + delta;
+        }
+        for (auto& j : _design.joints){
+            auto it = _dragStartJointAnchors.find(j.id);
+            if (it != _dragStartJointAnchors.end()){
+                j.anchor = it->second + delta;
+                refreshJointLocals(j, _design.findPart(j.bodyA), _design.findPart(j.bodyB));
             }
+        }
+        // In case joints were created without being in _dragStartJointAnchors (e.g. new joints after drag started)
+        // fallback: ensure any joint touching selection that wasn't captured gets moved once
+        // We capture all at drag start, so nothing more needed.
+        if (_pendingMultiClickId != -1) {
+            double dx = delta.x, dy = delta.y;
+            if (std::sqrt(dx*dx+dy*dy) > 0.02) _hasDraggedMulti = true;
         }
         return;
     }

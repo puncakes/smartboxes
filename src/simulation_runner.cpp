@@ -55,7 +55,7 @@ void SimulationRunner::createPopulation(PhysicsWorld& world) {
     for (int i = 0; i < (int)_strategy->populationSize(); ++i) {
         Robot r(_inputCount, _outputCount);
         r.setNetwork(_strategy->networkAt(i).clone());
-        r.buildFromDesignOffset(world, _design, Vec2(0, 1), i);
+        r.buildFromDesignOffset(world, _design, Vec2(0, 0), i);
         _population.push_back(std::move(r));
     }
 }
@@ -68,7 +68,7 @@ void SimulationRunner::rebuildFromGa(PhysicsWorld& world) {
     for (size_t i = 0; i < _strategy->populationSize(); ++i) {
         Robot r(_inputCount, _outputCount);
         r.setNetwork(_strategy->networkAt(i).clone());
-        r.buildFromDesignOffset(world, _design, Vec2(0, 1), (int)i);
+        r.buildFromDesignOffset(world, _design, Vec2(0, 0), (int)i);
         _population.push_back(std::move(r));
     }
 }

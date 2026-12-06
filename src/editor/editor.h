@@ -89,6 +89,10 @@ private:
     int _selId = -1;
     std::vector<int> _multiSelectedIds;
     std::unordered_map<int, Vec2> _dragStartMultiPos;
+    std::unordered_map<int, Vec2> _dragStartJointAnchors;
+    int _pendingMultiClickId = -1;
+    bool _pendingCtrl = false;
+    bool _hasDraggedMulti = false;
 
     // Tool
     Tool _tool = Tool::Select;
