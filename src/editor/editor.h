@@ -149,6 +149,15 @@ private:
     void applyEditForGlobal(const std::string& f, double d);
     void syncLiveThruster(int designThrusterId);
 
+    // Unified draw helpers — shared between sim mode and editor mode so bodies,
+    // joints, thrusters and sensors are drawn from a single code path.
+    void drawBody(const Body& b, double r, double g, double bb, double a);
+    void drawDesignPart(const DesignPart& p, double r, double g, double bb, double a);
+    void drawJoint(Vec2 anchorA, Vec2 anchorB, double r, double g, double bb, double a,
+                   double thickness = 1.0);
+    void drawThruster(Vec2 pos, Vec2 dir, double force, bool selected = false);
+    void drawSensor(Vec2 pos, double radius, double r, double g, double bb, double a);
+
     // Rendering
     void render();
     void renderWorld();

@@ -744,6 +744,53 @@ void Editor::render(){
     _renderer.endFrame();
 }
 
+// Unified draw helpers ----------------------------------------------------
+
+void Editor::drawBody(const Body& b, double r, double g, double bb, double a){
+    if (b.shape == Body::Box) _renderer.drawBox(b.position, b.angle, b.width, b.height, r,g,bb,a);
+    else _renderer.drawCircle(b.position, b.radius, r,g,bb,a);
+}
+
+void Editor::drawDesignPart(const DesignPart& p, double r, double g, double bb, double a){
+    if (p.shape == DesignPart::Box) _renderer.drawBox(p.pos, p.angle, p.width, p.height, r,g,bb,a);
+    else _renderer.drawCircle(p.pos, p.radius, r,g,bb,a);
+}
+
+void Editor::drawJoint(Vec2 anchorA, Vec2 anchorB, double r, double g, double bb, double a,
+                       double thickness){
+    _renderer.drawLine(anchorA, anchorB, r,g,bb,a,thickness);
+}
+
+void Editor::drawThruster(Vec2 pos, Vec2 dir, double force, bool selected){
+    Vec2 wDir = dir.normalized();
+    // Actual thrust direction accounts for force sign (negative force = reverse thrust).
+    Vec2 thrustDir = (force >= 0.0) ? wDir : -wDir;
+    double magForce = std::fabs(force);
+    // Draw the thruster flame when there's meaningful force. Renderer draws flame
+    // opposite its direction arg, so pass -thrustDir to match the arrow below.
+    if (magForce > 0.05){
+        _renderer.drawThruster(pos, -thrustDir, magForce);
+    }
+    // Draw the thruster base + direction indicator (shared sim + editor style).
+    double baseR = selected ? 0.12 : 0.09;
+    double baseG = selected ? 1.0 : 0.9;
+    double baseB = selected ? 0.4 : 0.35;
+    _renderer.drawCircle(pos, baseR, baseG, baseB, 0.15,1.0);
+    // Scale the direction arrow by force magnitude so stronger thrusters draw longer.
+    double arrowLen = 0.45 * std::min(magForce / 0.5, 1.0) + 0.15;
+    Vec2 tip = pos + thrustDir * arrowLen;
+    _renderer.drawLine(pos, tip, selected ? 1.0 : 0.95, selected ? 0.4 : 0.32, 0.1, 1.0,
+                       selected ? 3 : 2);
+    Vec2 side(-thrustDir.y, thrustDir.x);
+    _renderer.drawLine(tip, tip - thrustDir * 0.14 + side * 0.07, 1, 0.5, 0.1, 1, 2);
+    _renderer.drawLine(tip, tip - thrustDir * 0.14 - side * 0.07, 1, 0.5, 0.1, 1, 2);
+}
+
+void Editor::drawSensor(Vec2 pos, double radius, double r, double g, double bb, double a){
+    _renderer.drawCircle(pos, radius, r,g,bb,a);
+    _renderer.drawCircle(pos, 0.05, 0.15,0.15,0.18,1.0);
+}
+
 void Editor::renderWorld(){
     _renderer.drawBox(Vec2(0,-0.6), 0.0, 40.0, 1.0, 0.22,0.25,0.30,1.0);
     double groundTopY = -0.6 + 0.5;
@@ -778,8 +825,7 @@ void Editor::renderWorld(){
                 double r = isChest ? (isBest ? 1.0 : 0.6) : 0.5;
                 double g = isChest ? (isBest ? 0.85 : 0.5) : 0.5;
                 double bb = isChest ? (isBest ? 0.25 : 0.5) : 0.5;
-                if (b->shape == Body::Box) _renderer.drawBox(b->position, b->angle, b->width, b->height, r,g,bb,alpha);
-                else _renderer.drawCircle(b->position, b->radius, r,g,bb,alpha);
+                drawBody(*b, r, g, bb, alpha);
             }
         }
     }
@@ -788,16 +834,17 @@ void Editor::renderWorld(){
         // Sim details shared by population and single-robot mode.
         for (auto& j : _simWorld.joints){
             if (!j.a || !j.b) continue;
-            Vec2 worldAnchor = j.a->getWorldPoint(j.localAnchorA);
-            _renderer.drawCircle(worldAnchor, 0.08, 1.0,0.85,0.2,1.0);
-            _renderer.drawLine(j.a->position, j.b->position, 0.5,0.5,0.55,0.6,1.5);
+            drawJoint(j.a->getWorldPoint(j.localAnchorA),
+                      j.b->getWorldPoint(j.localAnchorB),
+                      0.5,0.5,0.55,0.6,1.5);
+            Vec2 wa = j.a->getWorldPoint(j.localAnchorA);
+            _renderer.drawCircle(wa, 0.08, 1.0,0.85,0.2,1.0);
         }
         for (auto& t: _simWorld.thrusters){
-            if (!t.body) continue; if (std::fabs(t.force)>0.05){
-                Vec2 wPos = t.body->getWorldPoint(t.localOffset);
-                Vec2 wDir = t.body->getWorldVector(t.localDirection);
-                _renderer.drawThruster(wPos, wDir, t.force);
-            }
+            if (!t.body) continue;
+            Vec2 wPos = t.body->getWorldPoint(t.localOffset);
+            Vec2 wDir = t.body->getWorldVector(t.localDirection);
+            drawThruster(wPos, wDir, t.force, false);
         }
         _renderer.drawLine(Vec2(_camX-halfW, groundTopY+0.02), Vec2(_camX+halfW, groundTopY+0.02), 0.15,0.15,0.18,0.5,1.0);
     } else {
@@ -809,15 +856,14 @@ void Editor::renderWorld(){
             bool sel = isSelectedPart(p.id);
             double r=0.62,g=0.63,bb=0.68;
             if (sel){ r=1.0; g=0.92; bb=0.35; } else if (p.id==0){ r=0.75; g=0.65; bb=0.85; }
-            if (p.shape==DesignPart::Box) _renderer.drawBox(p.pos, p.angle, p.width, p.height, r,g,bb,1.0);
-            else _renderer.drawCircle(p.pos, p.radius, r,g,bb,1.0);
+            drawDesignPart(p, r, g, bb, 1.0);
             _renderer.drawCircle(p.pos, 0.05, 0.15,0.15,0.18,1.0);
         }
         for (auto& j: _design.joints){
             bool sel = isSelectedJoint(j.id);
             auto* a=_design.findPart(j.bodyA); auto* b=_design.findPart(j.bodyB); if (!a || !b) continue;
             double lr=0.55,lg=0.58,lb=0.65; if (sel){ lr=1.0; lg=0.85; lb=0.2; }
-            _renderer.drawLine(a->pos, b->pos, lr,lg,lb,0.7, sel?3.0:1.5);
+            drawJoint(a->pos, b->pos, lr,lg,lb,0.7, sel?3.0:1.5);
             _renderer.drawCircle(j.anchor, sel?0.14:0.10, sel?1.0:0.85, sel?0.88:0.85, sel?0.15:0.25,1.0);
             _renderer.drawLine(j.anchor + Vec2(-0.08,-0.08), j.anchor + Vec2(0.08,0.08), 0.1,0.1,0.12,1,1);
             _renderer.drawLine(j.anchor + Vec2(-0.08,0.08), j.anchor + Vec2(0.08,-0.08), 0.1,0.1,0.12,1,1);
@@ -833,12 +879,8 @@ void Editor::renderWorld(){
             Vec2 wOff(t.localOffset.x*c - t.localOffset.y*s, t.localOffset.x*s + t.localOffset.y*c);
             Vec2 wPos = part->pos + wOff;
             Vec2 wDir(t.localDirection.x*c - t.localDirection.y*s, t.localDirection.x*s + t.localDirection.y*c);
-            _renderer.drawCircle(wPos, sel?0.12:0.09, sel?1.0:0.9, sel?0.4:0.35, 0.15,1.0);
-            Vec2 tip = wPos + wDir.normalized()*0.45;
-            _renderer.drawLine(wPos, tip, sel?1.0:0.95, sel?0.4:0.32, 0.1,1.0, sel?3:2);
-            Vec2 side(-wDir.y, wDir.x);
-            _renderer.drawLine(tip, tip - wDir.normalized()*0.14 + side*0.07, 1,0.5,0.1,1,2);
-            _renderer.drawLine(tip, tip - wDir.normalized()*0.14 - side*0.07, 1,0.5,0.1,1,2);
+            // Pass the design maxForce so thruster size reflects its configured force.
+            drawThruster(wPos, wDir, t.maxForce, sel);
         }
         for (auto& s : _design.sensors){
             auto* part=_design.findPart(s.body); if (!part) continue;
@@ -846,8 +888,7 @@ void Editor::renderWorld(){
             Vec2 wOff(s.localOffset.x*c - s.localOffset.y*s2, s.localOffset.x*s2 + s.localOffset.y*c);
             Vec2 wPos = part->pos + wOff;
             bool sel = isSelectedSensor(s.id);
-            _renderer.drawCircle(wPos, s.radius, sel?1.0:0.9, sel?0.4:0.65, 0.2,1.0);
-            _renderer.drawCircle(wPos, 0.05, 0.15,0.15,0.18,1.0);
+            drawSensor(wPos, s.radius, sel?1.0:0.9, sel?0.4:0.65, 0.2,1.0);
         }
         if (_selType==SelType::Part){
             auto* p=_design.findPart(_selId);

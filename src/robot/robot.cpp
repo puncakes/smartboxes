@@ -246,7 +246,7 @@ std::vector<double> Robot::getInputs() const {
 }
 
 static constexpr double kMotorGain = 1.0;
-static constexpr double kThrusterGain = 10.0;
+static constexpr double kThrusterGain = 1.0;
 
 void Robot::applyOutputs(const std::vector<double>& outputs) {
     int idx = 0;
@@ -257,9 +257,9 @@ void Robot::applyOutputs(const std::vector<double>& outputs) {
     }
     for (auto ti : thrusterIndices) {
         if (auto* t = thrusterByIndex(ti); t && idx < (int)outputs.size()) {
-            double f = outputs[idx] * kThrusterGain;
-            f = std::clamp(f, -t->maxForce, t->maxForce);
-            t->force = f;
+            double f = outputs[idx] *t->maxForce;
+            f = std::clamp(f, 0.0, t->maxForce);
+            t->force = f * kThrusterGain;
         }
         ++idx;
     }
