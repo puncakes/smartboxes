@@ -5,7 +5,7 @@
 #include "editor/robot_design.h"
 #include "evolution/evolution_config.h"
 #include "evolution/i_evolution_strategy.h"
-#include "neat/genetic_algorithm.h"
+#include "evolution/neat/genetic_algorithm.h"
 #include "mech_math.h"
 #include <vector>
 #include <memory>

@@ -1,7 +1,7 @@
 #pragma once
 #include "evolution/i_evolution_strategy.h"
 #include "evolution/neat/neat_network_adapter.h"
-#include "neat/genetic_algorithm.h"
+#include "evolution/neat/genetic_algorithm.h"
 
 namespace mech {
 

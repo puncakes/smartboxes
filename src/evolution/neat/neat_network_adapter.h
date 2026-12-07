@@ -1,6 +1,6 @@
 #pragma once
 #include "evolution/i_network.h"
-#include "neat/neat_genome.h"
+#include "evolution/neat/neat_genome.h"
 
 namespace mech {
 

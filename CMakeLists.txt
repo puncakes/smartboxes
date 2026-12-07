@@ -13,11 +13,11 @@ set(SOURCES
   src/mech_math.cpp
   src/util/mini_json.cpp
   src/physics.cpp
-  src/neat/neat_genome.cpp
-  src/neat/roulette_wheel.cpp
-  src/neat/specie.cpp
-  src/neat/kmeans_speciation.cpp
-  src/neat/genetic_algorithm.cpp
+  src/evolution/neat/neat_genome.cpp
+  src/evolution/neat/roulette_wheel.cpp
+  src/evolution/neat/specie.cpp
+  src/evolution/neat/kmeans_speciation.cpp
+  src/evolution/neat/genetic_algorithm.cpp
   src/robot/robot.cpp
   src/render/renderer.cpp
   src/simulation.cpp

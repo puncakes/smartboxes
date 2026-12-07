@@ -1,4 +1,4 @@
-#include "neat/genetic_algorithm.h"
+#include "evolution/neat/genetic_algorithm.h"
 #include "math.h"
 #include <algorithm>
 #include <cmath>

@@ -1,8 +1,8 @@
 #pragma once
 
-#include "neat/neat_genome.h"
-#include "neat/kmeans_speciation.h"
-#include "neat/roulette_wheel.h"
+#include "evolution/neat/neat_genome.h"
+#include "evolution/neat/kmeans_speciation.h"
+#include "evolution/neat/roulette_wheel.h"
 #include <vector>
 #include <algorithm>
 #include <functional> // for std::reference_wrapper

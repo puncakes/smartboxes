@@ -2,7 +2,7 @@
 
 #include "physics.h"
 #include "evolution/i_network.h"
-#include "neat/neat_genome.h"
+#include "evolution/neat/neat_genome.h"
 #include "evolution/fitness_config.h"
 #include <vector>
 #include <cstdint>

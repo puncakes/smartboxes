@@ -1,6 +1,6 @@
 #pragma once
 
-#include "neat/neat_genome.h"
+#include "evolution/neat/neat_genome.h"
 #include <vector>
 #include <cstdint>
 #include <cmath>

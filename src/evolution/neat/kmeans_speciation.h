@@ -1,6 +1,6 @@
 #pragma once
 
-#include "neat/specie.h"
+#include "evolution/neat/specie.h"
 #include <vector>
 
 namespace mech {
