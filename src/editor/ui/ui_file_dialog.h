@@ -8,7 +8,7 @@
 namespace mech {
 class Renderer;
 
-enum class FileDialogPurpose { Design, Fitness };
+enum class FileDialogPurpose { Design, Fitness, Network };
 
 // Modal file browser used for Save/Load of robot designs and fitness functions.
 // Folder, filename and recent files are remembered separately per purpose.
@@ -83,7 +83,7 @@ private:
     void onNameEdited();
     void autocomplete();
 
-    PurposeState _states[2];
+    PurposeState _states[3];
     bool _visible = false;
     bool _save = false;
     FileDialogPurpose _purpose = FileDialogPurpose::Design;

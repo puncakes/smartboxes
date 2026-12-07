@@ -1,6 +1,7 @@
 #include "util/mini_json.h"
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 
 namespace mech {
 namespace json {
@@ -119,6 +120,27 @@ void forEachArrayObject(const std::string& json, const std::string& key,
         cb(json.substr(pos, oe-pos+1));
         pos = oe+1;
     }
+}
+
+std::vector<double> parseNumberArray(const std::string& json, const std::string& key) {
+    std::vector<double> out;
+    size_t kp = findKey(json, key);
+    if (kp==std::string::npos) return out;
+    size_t lb = json.find('[', kp);
+    if (lb==std::string::npos) return out;
+    size_t rb = matchBracket(json, lb);
+    if (rb==std::string::npos) return out;
+    const char* p = json.c_str() + lb + 1;
+    const char* end = json.c_str() + rb;
+    while (p < end) {
+        if (isspace((unsigned char)*p) || *p == ',') { ++p; continue; }
+        char* next = nullptr;
+        double v = std::strtod(p, &next);
+        if (next == p) return {}; // not a number
+        out.push_back(v);
+        p = next;
+    }
+    return out;
 }
 
 std::string escape(const std::string& s) {

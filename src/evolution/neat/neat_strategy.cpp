@@ -7,14 +7,29 @@ void NeatStrategy::initialize(int inputCount, int outputCount, const EvolutionCo
     _in = inputCount;
     _out = outputCount;
     NEATGenome seed(inputCount, outputCount);
-    GeneticAlgorithmParams p;
-    p.populationSize = cfg.population;
-    p.mutationChance = cfg.neat.mutationChance;
-    p.percentBreeding = cfg.neat.percentBreeding;
-    p.breedingPoolPercentage = cfg.neat.breedingPoolPercentage;
-    p.elitism = cfg.neat.elitism;
-    _ga.initialize(seed, p);
+    _ga.initialize(seed, gaParams());
     syncAdaptersFromGA();
+}
+
+GeneticAlgorithmParams NeatStrategy::gaParams() const {
+    GeneticAlgorithmParams p;
+    p.populationSize = _cfg.population;
+    p.mutationChance = _cfg.neat.mutationChance;
+    p.percentBreeding = _cfg.neat.percentBreeding;
+    p.breedingPoolPercentage = _cfg.neat.breedingPoolPercentage;
+    p.elitism = _cfg.neat.elitism;
+    return p;
+}
+
+bool NeatStrategy::seedFrom(const INetwork& net) {
+    const auto* adapter = dynamic_cast<const NeatNetworkAdapter*>(&net);
+    if (!adapter || net.inputCount() != _in || net.outputCount() != _out) return false;
+    NEATGenome seed(adapter->genome());
+    seed.claimFreshInnovations();
+    seed.setFitness(0.0);
+    _ga.initialize(seed, gaParams(), /*randomizeSeed=*/false);
+    syncAdaptersFromGA();
+    return true;
 }
 
 void NeatStrategy::syncAdaptersFromGA() {

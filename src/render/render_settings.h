@@ -1,0 +1,86 @@
+#pragma once
+#include <string>
+
+namespace mech {
+
+// How world objects are drawn in the editor (Render tab). Pure data, no GL,
+// persisted as flat JSON (render_settings.json).
+
+struct LayerStyle {
+    bool visible = true;
+    double opacity = 1.0;
+};
+
+enum class RenderLayer {
+    Ground, GroundMarkers, Grid, Bodies, Joints, Thrusters, ThrusterFlames, Sensors, Count
+};
+constexpr int kRenderLayerCount = (int)RenderLayer::Count;
+
+const char* renderLayerName(RenderLayer l);   // UI label, e.g. "Thruster flames"
+const char* renderLayerKey(RenderLayer l);    // JSON key prefix, e.g. "flames"
+
+struct RenderSettings {
+    enum class PopulationMode { All, LeaderOnly, TopN };
+    enum class BodyColorMode { Default, Fitness, PerRobot };
+    enum class DeadMode { Show, Fade, Hide };
+
+    LayerStyle layers[kRenderLayerCount];
+
+    // Population
+    PopulationMode populationMode = PopulationMode::All;
+    int topN = 10;
+    double ghostOpacity = 0.18;   // alpha of non-leader robots
+
+    // Dead robots (fitness no longer updating: fell with "stop scoring on fall")
+    DeadMode deadMode = DeadMode::Show;
+    double deadOpacity = 0.08;      // alpha in Fade mode (replaces ghost opacity)
+    bool deadTint = false;          // desaturate + redden dead bodies
+    bool deadHideDetails = false;   // skip joints/thrusters/sensors/overlays of dead robots
+    bool fallenIsDead = false;      // treat any fallen robot as dead, even if still scoring
+
+    // Bodies
+    BodyColorMode colorMode = BodyColorMode::Default;
+    bool outlines = false;
+    double outlineThickness = 1.5;
+
+    // Overlays
+    bool leaderTrail = false;
+    double trailSeconds = 3.0;
+    bool velocityVectors = false;
+    bool jointMotorColor = false;
+    bool comMarkers = false;
+
+    // Scales
+    double flameScale = 1.0;
+    double jointThickness = 1.5;
+
+    LayerStyle& layer(RenderLayer l) { return layers[(int)l]; }
+    const LayerStyle& layer(RenderLayer l) const { return layers[(int)l]; }
+    bool visible(RenderLayer l) const { return layer(l).visible; }
+    // base alpha scaled by the layer's opacity (0 when hidden)
+    double alpha(RenderLayer l, double base = 1.0) const {
+        const auto& s = layer(l);
+        return s.visible ? base * s.opacity : 0.0;
+    }
+
+    void resetDefaults() { *this = RenderSettings(); }
+    void clamp();
+
+    std::string toJson() const;
+    bool fromJson(const std::string& json);
+    bool save(const std::string& path) const;
+    bool load(const std::string& path);
+
+    static const char* populationModeName(PopulationMode m);
+    static const char* colorModeName(BodyColorMode m);
+    static const char* deadModeName(DeadMode m);
+};
+
+// Colour helpers for the body colour modes. h,s,v in [0,1].
+void hsvToRgb(double h, double s, double v, double& r, double& g, double& b);
+// t in [0,1]: dark blue -> cyan -> yellow -> red
+void heatColor(double t, double& r, double& g, double& b);
+// t in [-1,1]: blue -> grey -> red
+void signedColor(double t, double& r, double& g, double& b);
+
+} // namespace mech

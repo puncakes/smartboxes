@@ -31,6 +31,10 @@ public:
     virtual int generationsSinceImprovement() const { return 0; }
     virtual double bestFitnessEver() const { return bestFitness(); }
 
+    // Re-seed the population around a previously saved network (call right after
+    // initialize()). Returns false if the network type/shape doesn't fit.
+    virtual bool seedFrom(const INetwork& /*net*/) { return false; }
+
     // Optional: expose strategy type
     virtual EvoStrategyType type() const = 0;
 };

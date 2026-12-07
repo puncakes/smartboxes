@@ -14,7 +14,7 @@ std::string PropertiesLayout::fmt(double v, int prec){
 PropertiesLayout::Layout PropertiesLayout::build(const LayoutMetrics& lm, Editor& editor) {
     Layout out;
     out.px = lm.rightPanelX0();
-    out.pyTop = lm.toolBarY0();
+    out.pyTop = lm.rightContentTop();
     double curY = out.pyTop - lm.gapXL();
     // Title "Properties" - static
     out.statics.push_back(StaticText{"Properties", out.px+lm.wPct(10), curY, lm.fontTitle(), 0.95,0.96,0.98});

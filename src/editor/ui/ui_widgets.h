@@ -24,6 +24,19 @@ bool drawButton(Renderer& renderer, const UIRect& r, const std::string& label,
 bool drawToggle(Renderer& renderer, const UIRect& r, const std::string& label,
                 bool on, double uiScale, int winH);
 
+// Checkbox: a small box (ticked when checked) followed by the label. Returns hover.
+bool drawCheckbox(Renderer& renderer, const UIRect& r, const std::string& label,
+                  bool checked, double uiScale, int winH);
+
+// Horizontal slider: track with filled portion and knob; valueText (if any) is
+// drawn right of the track inside r. `active` = currently being dragged.
+// Returns hover. sliderTrack() gives the draggable part of r.
+bool drawSlider(Renderer& renderer, const UIRect& r, double value, double minV, double maxV,
+                const std::string& valueText, bool active, double uiScale, int winH);
+UIRect sliderTrack(const UIRect& r, double uiScale);
+// Value under mouse x for a slider occupying r (clamped to [minV,maxV]).
+double sliderValueAt(const UIRect& r, double mx, double minV, double maxV, double uiScale);
+
 // Draw a label
 void drawLabel(Renderer& renderer, double x, double y, double scale,
                const std::string& text, double cr=0.9, double cg=0.9, double cb=0.9);

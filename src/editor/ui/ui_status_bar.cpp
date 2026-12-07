@@ -12,7 +12,8 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
     double px=layout.wPct(8);
     double y=layout.hPct(6);
     std::string mode;
-    if (editor.isSimRunning()) mode = "SIMULATING";
+    const SimulationRunner* runner = editor.getSimRunner();
+    if (editor.isSimRunning()) mode = runner->isPlayback() ? "PLAYBACK" : "SIMULATING";
     else {
         Tool t = editor.getTool();
         if (t==Tool::Select) mode="SELECT";
@@ -44,6 +45,12 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
         ui::drawLabel(renderer, px, y, layout.fontTiny(), "Multi-select "+std::to_string(editor.getMultiSelectedIds().size())+" parts", 0.95,0.92,0.55);
     } else {
         ui::drawLabel(renderer, px, y, layout.fontTiny(), "No selection", 0.55,0.56,0.62);
+    }
+    if (runner->hasSeedNetwork()){
+        std::string seed = runner->seedInfo().path;
+        auto slash = seed.find_last_of("/\\");
+        if (slash != std::string::npos) seed = seed.substr(slash + 1);
+        ui::drawLabel(renderer, px + layout.wPct(170), y, layout.fontTiny(), "Seed: " + seed, 0.55,0.85,0.55);
     }
     std::string fpsStr = std::to_string((int)(1.0/0.016))+" FPS";
     double tw=measureText(fpsStr,layout.fontTiny());

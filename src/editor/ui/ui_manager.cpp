@@ -58,6 +58,8 @@ void UIManager::confirmFileDialog(const std::string& fn, bool save){
     if (!_editor) return;
     if (_fileDialog.purpose() == FileDialogPurpose::Fitness) {
         if (save) _editor->saveFitness(fn); else _editor->loadFitness(fn);
+    } else if (_fileDialog.purpose() == FileDialogPurpose::Network) {
+        if (save) _editor->saveNetwork(fn); else _editor->loadNetwork(fn);
     } else {
         if (save) _editor->saveDesign(fn); else _editor->loadDesign(fn);
     }
@@ -124,6 +126,14 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
         if (!activeFieldRect(fr) || !fr.contains(mx, lm.winH - my)) applyEditBuffer();
     }
 
+    // A slider drag ends on release wherever the cursor is.
+    if (_renderPanel.isDragging() && action==GLFW_RELEASE && button==GLFW_MOUSE_BUTTON_LEFT){
+        bool changed = false;
+        _renderPanel.handleMouseButton(button, action, mx, my, lm, _editor->renderSettings(), changed);
+        if (changed) _editor->markRenderSettingsChanged();
+        return true;
+    }
+
     // Unsaved-changes prompt sits above everything else.
     if (_confirmDialog.isVisible()){
         auto choice = _confirmDialog.handleMouseButton(button, action, mx, my, lm);
@@ -173,6 +183,18 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
 
     // Right panel
     if (mx >= lm.rightPanelX0()){
+        double uiY = lm.winH - my;
+        if (isPress && button==GLFW_MOUSE_BUTTON_LEFT){
+            layoutRightTabs(lm);
+            if (_propsTabRect.contains(mx, uiY)) { _rightTab = RightTab::Properties; closeMenu(); return true; }
+            if (_renderTabRect.contains(mx, uiY)) { applyEditBuffer(); _rightTab = RightTab::Render; closeMenu(); return true; }
+        }
+        if (_rightTab == RightTab::Render){
+            bool changed = false;
+            if (_renderPanel.handleMouseButton(button, action, mx, my, lm, _editor->renderSettings(), changed)) closeMenu();
+            if (changed) _editor->markRenderSettingsChanged();
+            return true;
+        }
         if (isPress && button==GLFW_MOUSE_BUTTON_LEFT){
             bool handled = _propertiesPanel.handleMouseButton(*_editor, button,action,mods,mx,my,lm);
             if (handled) { closeMenu(); return true; }
@@ -271,8 +293,28 @@ bool UIManager::onScroll(double xoff,double yoff){
         if (_fileDialog.isVisible()) return _fileDialog.handleScroll(yoff, mx, my, layout());
         if (_fitnessEditor.isVisible() && _editor) return _fitnessEditor.handleScroll(*_editor, yoff, mx, my, layout());
         if (_libraryPanel.handleScroll(xoff,yoff,mx,my,layout())) return true;
+        LayoutMetrics lm = layout();
+        if (_rightTab == RightTab::Render && _editor && mx >= lm.rightPanelX0()
+            && lm.winH - my >= lm.statusH() && lm.winH - my < lm.rightContentTop())
+            return _renderPanel.handleScroll(yoff, lm, _editor->renderSettings());
     }
     return false;
+}
+
+bool UIManager::onCursorPos(double mx,double my){
+    (void)my;
+    if (!_editor || !_renderPanel.isDragging()) return false;
+    return _renderPanel.handleCursor(mx, layout(), _editor->renderSettings());
+}
+
+void UIManager::layoutRightTabs(const LayoutMetrics& lm){
+    double pad = lm.hPct(3);
+    double x = lm.rightPanelX0() + lm.wPct(8);
+    double w = (lm.rightPanelW() - lm.wPct(16) - pad) * 0.5;
+    double y = lm.rightContentTop() + pad;
+    double h = lm.rightTabH() - 2*pad;
+    _propsTabRect  = UIRect{ x, y, w, h };
+    _renderTabRect = UIRect{ x + w + pad, y, w, h };
 }
 
 bool UIManager::isPointOverUI(double mx,double my) const {
@@ -308,7 +350,12 @@ void UIManager::render(){
 
     drawUIRect(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.statusH(), 0.13,0.14,0.18,1.0);
     drawUIRectOutline(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.statusH(), 0.22,0.23,0.28,1,1);
-    _propertiesPanel.render(*_renderer, lm, *_editor);
+    layoutRightTabs(lm);
+    ui::drawToggle(*_renderer, _propsTabRect, "Properties", _rightTab == RightTab::Properties, lm.uiScale, lm.winH);
+    ui::drawToggle(*_renderer, _renderTabRect, "Render", _rightTab == RightTab::Render, lm.uiScale, lm.winH);
+    drawUILine(*_renderer, lm.rightPanelX0(), lm.rightContentTop(), lm.winW, lm.rightContentTop(), 0.22,0.23,0.28,1,1);
+    if (_rightTab == RightTab::Render) _renderPanel.render(*_renderer, lm, _editor->renderSettings());
+    else _propertiesPanel.render(*_renderer, lm, *_editor);
 
     drawUIRect(*_renderer, 0, 0, lm.winW, lm.statusH(), 0.11,0.12,0.15,1.0);
     _statusBar.render(*_renderer, lm, *_editor);

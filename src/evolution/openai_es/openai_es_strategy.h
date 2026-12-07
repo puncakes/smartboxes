@@ -11,6 +11,7 @@ public:
     void initialize(int inputCount, int outputCount, const EvolutionConfig& cfg) override;
     void setFitnesses(const std::vector<double>& fitnesses) override;
     void nextGeneration() override;
+    bool seedFrom(const INetwork& net) override;
 
     size_t populationSize() const override { return _population.size(); }
     INetwork& networkAt(size_t i) override { return *_population.at(i); }

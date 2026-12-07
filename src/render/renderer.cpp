@@ -182,10 +182,11 @@ void Renderer::drawLine(const Vec2& p1, const Vec2& p2,
     glEnd();
 }
 
-void Renderer::drawThruster(const Vec2& position, const Vec2& direction, double force) {
-    if (force <= 0.0) return;
+void Renderer::drawThruster(const Vec2& position, const Vec2& direction, double force,
+                            double scale, double alpha) {
+    if (force <= 0.0 || scale <= 0.0 || alpha <= 0.0) return;
     Vec2 dir = direction.normalized();
-    double len = std::min(force * 0.01, 1.0);
+    double len = std::min(force * 0.01, 1.0) * scale;
     Vec2 tip = position - dir * len * 0.5;
     double w = 0.12 * len;
     Vec2 side(-dir.y, dir.x);
@@ -193,11 +194,51 @@ void Renderer::drawThruster(const Vec2& position, const Vec2& direction, double 
     Vec2 p2 = tip + side * w;
     Vec2 p3 = tip - side * w;
 
-    glColor4d(1.0, 0.5, 0.0, 0.6);
+    glColor4d(1.0, 0.5, 0.0, alpha);
     glBegin(GL_TRIANGLES);
     glVertex2d(p1.x, p1.y);
     glVertex2d(p2.x, p2.y);
     glVertex2d(p3.x, p3.y);
+    glEnd();
+}
+
+void Renderer::drawBoxOutline(const Vec2& position, double angle, double w, double h,
+                              double r, double g, double b, double a, double thickness) {
+    double c = std::cos(angle), s = std::sin(angle);
+    const double hx = w * 0.5, hy = h * 0.5;
+    const double cx[4] = {-hx, hx, hx, -hx};
+    const double cy[4] = {-hy, -hy, hy, hy};
+    glLineWidth((float)thickness);
+    glColor4d(r, g, b, a);
+    glBegin(GL_LINE_LOOP);
+    for (int i = 0; i < 4; i++)
+        glVertex2d(position.x + cx[i] * c - cy[i] * s, position.y + cx[i] * s + cy[i] * c);
+    glEnd();
+}
+
+void Renderer::drawCircleOutline(const Vec2& position, double radius,
+                                 double r, double g, double b, double a, double thickness) {
+    const int segs = 24;
+    glLineWidth((float)thickness);
+    glColor4d(r, g, b, a);
+    glBegin(GL_LINE_LOOP);
+    for (int i = 0; i < segs; i++) {
+        double ang = 2.0 * 3.14159265 * i / segs;
+        glVertex2d(position.x + std::cos(ang) * radius, position.y + std::sin(ang) * radius);
+    }
+    glEnd();
+}
+
+void Renderer::drawPolyline(const std::vector<Vec2>& pts, double r, double g, double b,
+                            double aStart, double aEnd, double thickness) {
+    if (pts.size() < 2) return;
+    glLineWidth((float)thickness);
+    glBegin(GL_LINE_STRIP);
+    const double n = (double)(pts.size() - 1);
+    for (size_t i = 0; i < pts.size(); ++i) {
+        glColor4d(r, g, b, aStart + (aEnd - aStart) * (i / n));
+        glVertex2d(pts[i].x, pts[i].y);
+    }
     glEnd();
 }
 
@@ -243,7 +284,8 @@ void Renderer::beginFrameWithCamera(double left, double right, double bottom, do
     glLoadIdentity();
 }
 
-void Renderer::drawGroundMarkers(double groundTopY, double fromX, double toX) {
+void Renderer::drawGroundMarkers(double groundTopY, double fromX, double toX, double alpha) {
+    if (alpha <= 0.0) return;
     // Ensure fromX <= toX and snap to integer metre grid.
     if (fromX > toX) std::swap(fromX, toX);
     // Pad by one so ticks just outside the frustum still peek in.
@@ -262,11 +304,11 @@ void Renderer::drawGroundMarkers(double groundTopY, double fromX, double toX) {
         // Tick as a thin box sitting on top of the ground.
         Vec2 centre(x, groundTopY + tickH * 0.5);
         if (isOrigin) {
-            drawBox(centre, 0.0, tickW, tickH, 1.0, 0.85, 0.2, 1.0);
+            drawBox(centre, 0.0, tickW, tickH, 1.0, 0.85, 0.2, alpha);
         } else if (isMajor) {
-            drawBox(centre, 0.0, tickW, tickH, 0.92, 0.92, 0.96, 1.0);
+            drawBox(centre, 0.0, tickW, tickH, 0.92, 0.92, 0.96, alpha);
         } else {
-            drawBox(centre, 0.0, tickW, tickH, 0.55, 0.60, 0.65, 1.0);
+            drawBox(centre, 0.0, tickW, tickH, 0.55, 0.60, 0.65, alpha);
         }
     }
 }

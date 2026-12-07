@@ -7,7 +7,8 @@
 namespace mech {
 
 void GeneticAlgorithm::initialize(const NEATGenome& seedNetwork,
-                                   const GeneticAlgorithmParams& params) {
+                                   const GeneticAlgorithmParams& params,
+                                   bool randomizeSeed) {
     _populationSize = params.populationSize;
     _mutationChance = params.mutationChance;
     _percentToMate = params.percentBreeding;
@@ -25,7 +26,8 @@ void GeneticAlgorithm::initialize(const NEATGenome& seedNetwork,
     seedBatch.reserve(_populationSize);
     for (int i = 0; i < _populationSize; i++) {
         NEATGenome ng(seedNetwork);
-        ng.randomize();
+        if (randomizeSeed) ng.randomize();
+        else if (i > 0) ng.mutate(_mutationChance);
         seedBatch.push_back(std::move(ng));
     }
 

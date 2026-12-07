@@ -1,0 +1,31 @@
+#pragma once
+#include "evolution/i_network.h"
+#include "evolution/evolution_strategy_type.h"
+#include <memory>
+#include <string>
+
+namespace mech {
+
+// Metadata stored alongside a saved network ("neuralmech-network" JSON file).
+struct NetworkFileInfo {
+    EvoStrategyType strategy = EvoStrategyType::NEAT;
+    int inputs = 0;
+    int outputs = 0;
+    int hidden = 0;          // OpenAI-ES MLP hidden size (0 for NEAT)
+    double fitness = 0.0;
+    int generation = -1;
+    std::string design;      // informational: design file the network was trained on
+    std::string path;        // set by loadNetwork: file it was read from
+};
+
+// Writes a NEAT genome (NeatNetworkAdapter) or MLP (MlpNetwork) to JSON.
+// meta.strategy/inputs/outputs/hidden are taken from the network itself.
+// Adding a strategy: add its network type here as well.
+bool saveNetwork(const std::string& path, const INetwork& net, const NetworkFileInfo& meta,
+                 std::string* err = nullptr);
+
+// Reads a file written by saveNetwork. Returns nullptr (and sets err) on failure.
+std::unique_ptr<INetwork> loadNetwork(const std::string& path, NetworkFileInfo* meta,
+                                      std::string* err = nullptr);
+
+} // namespace mech

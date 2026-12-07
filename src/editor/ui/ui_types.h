@@ -93,6 +93,9 @@ struct LayoutMetrics {
     double leftPanelX1() const { return leftPanelW(); }
     double topBarY0() const { return winH - topBarH(); }
     double toolBarY0() const { return winH - topBarH(); } // no toolbar gap
+    // Right panel: tab strip ([Properties] [Render]) then the active tab's content
+    double rightTabH() const { return hPct(22); }
+    double rightContentTop() const { return toolBarY0() - rightTabH(); }
 };
 
 // ---------------------------------------------------------------------------
@@ -101,6 +104,7 @@ struct LayoutMetrics {
 enum class SelType { None, Part, Joint, Thruster, Sensor, MultiPart };
 enum class Tool { Select, AddBox, AddCircle, AddJoint, AddThruster, AddSensor };
 enum class OpenMenu { None, File, Edit, Simulate, View, Add };
+enum class RightTab { Properties, Render };
 
 struct SimParams {
     int population = 50;

@@ -2,6 +2,7 @@
 #include "editor/editor.h"
 #include "util/thread_pool.h"
 #include <iostream>
+#include <algorithm>
 
 using namespace mech;
 
@@ -9,7 +10,7 @@ int main(int argc, char** argv) {
     bool headless = false;
     int generations = 100, width = 1000, height = 700;
     std::string strategyArg = "neat";
-    std::string designPath;
+    std::string designPath, loadNetworkPath, saveNetworkPath;
     EvolutionConfig headlessConfig;
     headlessConfig.population = 150;
     headlessConfig.duration = 7.0;
@@ -34,6 +35,8 @@ int main(int argc, char** argv) {
         else if (arg == "--sigma" && i + 1 < argc) headlessConfig.es.sigma = std::stod(argv[++i]);
         else if (arg == "--hidden" && i + 1 < argc) headlessConfig.es.hiddenSize = std::stoi(argv[++i]);
         else if (arg == "--design" && i + 1 < argc) designPath = argv[++i];
+        else if (arg == "--load-network" && i + 1 < argc) loadNetworkPath = argv[++i];
+        else if (arg == "--save-network" && i + 1 < argc) saveNetworkPath = argv[++i];
         else if (arg == "--threads" && i + 1 < argc) ThreadPool::setSharedThreadCount(std::stoi(argv[++i]));
         else if (arg == "--help" || arg == "-h") {
             std::cout << "NeuralMech CPP - NEAT Robot Evolution (OpenGL)\n"
@@ -47,6 +50,8 @@ int main(int argc, char** argv) {
                       << "  --hidden N       ES hidden size (default 32)\n"
                       << "  --threads N      Simulation threads (default: performance cores)\n"
                       << "  --design FILE    Robot design JSON for --headless (default: built-in walker)\n"
+                      << "  --load-network F Seed --headless training from a saved network JSON\n"
+                      << "  --save-network F Save the best network to F after --headless training\n"
                       << "  --width N        Window width\n"
                       << "  --height N       Window height\n";
             return 0;
@@ -66,6 +71,25 @@ int main(int argc, char** argv) {
             designPtr = &design;
         }
         Simulation sim;
+        if (!loadNetworkPath.empty()) {
+            std::string err;
+            NetworkFileInfo info;
+            auto net = loadNetwork(loadNetworkPath, &info, &err);
+            if (!net) {
+                std::cerr << "Failed to load network: " << err << "\n";
+                return 1;
+            }
+            const RobotDesign& d = designPtr ? *designPtr : RobotDesign();
+            int needIn = std::max(4, d.inputCountNeeded());
+            int needOut = std::max(1, d.outputCountNeeded());
+            if (info.inputs != needIn || info.outputs != needOut) {
+                std::cerr << "Network " << loadNetworkPath << " has " << info.inputs << " inputs/"
+                          << info.outputs << " outputs, but the design needs " << needIn << "/" << needOut << "\n";
+                return 1;
+            }
+            headlessConfig.strategy = info.strategy; // seeding switches strategy to the file's
+            sim.runner().setSeedNetwork(std::move(net), info);
+        }
         // If strategy was selected via CLI, use that config; else sim.init will create default neat
         if (headlessConfig.strategy == EvoStrategyType::OpenAI_ES) {
             if (!sim.init(width, height, headless, &headlessConfig, designPtr)) {
@@ -84,6 +108,15 @@ int main(int argc, char** argv) {
         if (sim.runner().strategy()) best = sim.runner().strategy()->bestFitness();
         else if (sim.ga().bestGenome()) best = sim.ga().bestGenome()->fitness;
         std::cout << "Training complete. Best fitness: " << best << "\n";
+        if (!saveNetworkPath.empty()) {
+            std::string err;
+            if (!sim.runner().saveChampion(saveNetworkPath, &err)) {
+                std::cerr << "Failed to save network: " << err << "\n";
+                return 1;
+            }
+            std::cout << "Saved best network (fitness " << sim.runner().championFitness()
+                      << ") to " << saveNetworkPath << "\n";
+        }
         return 0;
     }
 

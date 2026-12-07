@@ -34,6 +34,69 @@ bool drawToggle(Renderer& renderer, const UIRect& r, const std::string& label,
     return drawButton(renderer, r, label, on, uiScale, winH);
 }
 
+bool drawCheckbox(Renderer& renderer, const UIRect& r, const std::string& label,
+                  bool checked, double uiScale, int winH) {
+    double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
+    bool hover = pointInRect(mx, winH - my, r);
+    double box = std::min(r.h - 2.0, 12.0 * uiScale);
+    double bx = r.x + 2.0, by = r.y + (r.h - box) * 0.5;
+    if (hover) drawUIRect(renderer, r.x, r.y, r.w, r.h, 0.17,0.18,0.23,1.0);
+    if (checked) drawUIRect(renderer, bx, by, box, box, Theme::BtnActiveR,Theme::BtnActiveG,Theme::BtnActiveB,1.0);
+    else drawUIRect(renderer, bx, by, box, box, Theme::FieldBgR,Theme::FieldBgG,Theme::FieldBgB,1.0);
+    drawUIRectOutline(renderer, bx, by, box, box, Theme::BtnBorderR,Theme::BtnBorderG,Theme::BtnBorderB,1.0,1.0);
+    if (checked) {
+        // tick mark
+        drawUILine(renderer, bx + box*0.22, by + box*0.52, bx + box*0.42, by + box*0.28, 0.95,0.97,0.95,1.0, 2.0);
+        drawUILine(renderer, bx + box*0.42, by + box*0.28, bx + box*0.80, by + box*0.76, 0.95,0.97,0.95,1.0, 2.0);
+    }
+    double ts = Style::FontSmall * uiScale;
+    drawText(renderer, bx + box + 6.0, r.y + (r.h - 7*ts)*0.5, ts,
+             fitText(label, ts, r.w - box - 10.0), checked ? 0.90 : 0.68, checked ? 0.92 : 0.69, checked ? 0.95 : 0.74, 1.0);
+    return hover;
+}
+
+namespace {
+double sliderTextW(const UIRect& r, double uiScale) {
+    return std::min(r.w * 0.35, 38.0 * uiScale);
+}
+} // namespace
+
+UIRect sliderTrack(const UIRect& r, double uiScale) {
+    double tw = sliderTextW(r, uiScale);
+    double knob = std::max(4.0, r.h * 0.35);
+    return UIRect{ r.x + knob, r.y, std::max(1.0, r.w - tw - 2*knob), r.h };
+}
+
+double sliderValueAt(const UIRect& r, double mx, double minV, double maxV, double uiScale) {
+    UIRect t = sliderTrack(r, uiScale);
+    double f = std::clamp((mx - t.x) / t.w, 0.0, 1.0);
+    return minV + (maxV - minV) * f;
+}
+
+bool drawSlider(Renderer& renderer, const UIRect& r, double value, double minV, double maxV,
+                const std::string& valueText, bool active, double uiScale, int winH) {
+    double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
+    bool hover = pointInRect(mx, winH - my, r);
+    UIRect t = sliderTrack(r, uiScale);
+    double f = (maxV > minV) ? std::clamp((value - minV) / (maxV - minV), 0.0, 1.0) : 0.0;
+    double cy = t.y + t.h * 0.5;
+    double trackH = std::max(3.0, r.h * 0.22);
+    drawUIRect(renderer, t.x, cy - trackH*0.5, t.w, trackH, Theme::FieldBgR,Theme::FieldBgG,Theme::FieldBgB,1.0);
+    drawUIRectOutline(renderer, t.x, cy - trackH*0.5, t.w, trackH, Theme::FieldBorderR,Theme::FieldBorderG,Theme::FieldBorderB,1.0,1.0);
+    drawUIRect(renderer, t.x, cy - trackH*0.5, t.w * f, trackH, 0.30,0.52,0.80,1.0);
+    double knob = std::max(4.0, r.h * 0.35);
+    double kx = t.x + t.w * f;
+    double kr = (active || hover) ? 0.95 : 0.80;
+    drawUIRect(renderer, kx - knob, cy - knob, knob*2, knob*2, kr, kr, kr + 0.03, 1.0);
+    drawUIRectOutline(renderer, kx - knob, cy - knob, knob*2, knob*2, 0.25,0.27,0.33,1.0,1.0);
+    if (!valueText.empty()) {
+        double ts = Style::FontTiny * uiScale;
+        double tw = measureText(valueText, ts);
+        drawText(renderer, r.x + r.w - tw, r.y + (r.h - 7*ts)*0.5, ts, valueText, 0.78,0.80,0.86,1.0);
+    }
+    return hover;
+}
+
 void drawLabel(Renderer& renderer, double x, double y, double scale,
                const std::string& text, double cr, double cg, double cb) {
     drawText(renderer, x,y,scale,text,cr,cg,cb,1.0);

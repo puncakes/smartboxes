@@ -7,6 +7,7 @@
 #include "editor/ui/ui_file_dialog.h"
 #include "editor/ui/ui_confirm_dialog.h"
 #include "editor/ui/ui_fitness_editor.h"
+#include "editor/ui/ui_render_panel.h"
 #include "editor/ui/text_edit.h"
 #include <string>
 #include <GLFW/glfw3.h>
@@ -36,6 +37,8 @@ public:
     void showLoadDialog();
     void showFitnessSaveDialog() { _fileDialog.show(true, FileDialogPurpose::Fitness); }
     void showFitnessLoadDialog() { _fileDialog.show(false, FileDialogPurpose::Fitness); }
+    void showNetworkSaveDialog() { _openMenu = OpenMenu::None; _fileDialog.show(true, FileDialogPurpose::Network); }
+    void showNetworkLoadDialog() { _openMenu = OpenMenu::None; _fileDialog.show(false, FileDialogPurpose::Network); }
     void showFitnessEditor() { _openMenu = OpenMenu::None; applyEditBuffer(); _fitnessEditor.show(); }
     bool isFitnessEditorVisible() const { return _fitnessEditor.isVisible(); }
     bool isDialogVisible() const { return _fileDialog.isVisible(); }
@@ -54,6 +57,11 @@ public:
     void cancelEdit();
     void applyEditBuffer(); // delegates to Editor
 
+    // Right panel tabs
+    RightTab rightTab() const { return _rightTab; }
+    void showRenderTab() { _openMenu = OpenMenu::None; applyEditBuffer(); _rightTab = RightTab::Render; }
+    void showPropertiesTab() { _rightTab = RightTab::Properties; }
+
     // Menu
     OpenMenu getOpenMenu() const { return _openMenu; }
     void setOpenMenu(OpenMenu m) { _openMenu = m; }
@@ -64,6 +72,7 @@ public:
     bool onKey(int key,int scancode,int action,int mods);
     bool onChar(unsigned int codepoint);
     bool onScroll(double xoff,double yoff); // not consumed by UI, passed through
+    bool onCursorPos(double mx,double my);  // true while a UI drag (slider) is active
 
     // Rendering – pushes UI and renders all panels. Caller must have not pushed UI yet.
     void render();
@@ -93,6 +102,10 @@ private:
     LibraryPanel _libraryPanel;
     PropertiesPanel _propertiesPanel;
     StatusBar _statusBar;
+    RenderPanel _renderPanel;
+    RightTab _rightTab = RightTab::Properties;
+    UIRect _propsTabRect{}, _renderTabRect{};
+    void layoutRightTabs(const LayoutMetrics& lm);
 
     void closeDialogs();
     bool activeFieldRect(UIRect& out) const;   // rect of the field being edited

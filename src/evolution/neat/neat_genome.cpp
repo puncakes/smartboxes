@@ -104,6 +104,34 @@ void NEATGenome::initialize() {
     createNetworkLayers();
 }
 
+void NEATGenome::claimFreshInnovations() {
+    std::vector<int> ids;
+    ids.reserve(nodeList.size() + connectionList.size());
+    for (const auto& n : nodeList) ids.push_back(n.innovationIndex);
+    for (const auto& c : connectionList) ids.push_back(c.innovationIndex);
+    std::sort(ids.begin(), ids.end());
+    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+
+    // Monotonic old -> new mapping keeps both lists sorted and indices stable,
+    // so networkLayers stays valid.
+    std::unordered_map<int, int> remap;
+    remap.reserve(ids.size());
+    for (int id : ids) remap[id] = CurrentInnovation++;
+
+    for (auto& n : nodeList) {
+        n.innovationIndex = remap[n.innovationIndex];
+        for (int& c : n.inputConnections) c = remap[c];
+        for (int& c : n.outputConnections) c = remap[c];
+    }
+    for (auto& c : connectionList) {
+        c.innovationIndex = remap[c.innovationIndex];
+        c.srcInnovationIndex = remap[c.srcInnovationIndex];
+        c.destInnovationIndex = remap[c.destInnovationIndex];
+        ConnectionHistory[ConnectionKey{c.srcInnovationIndex, c.destInnovationIndex}] = c.innovationIndex;
+    }
+    _compiledDirty = true;
+}
+
 NodeGene NEATGenome::createNodeGene(int innovationIndex, NodeType type) {
     NodeGene n;
     n.innovationIndex = innovationIndex;

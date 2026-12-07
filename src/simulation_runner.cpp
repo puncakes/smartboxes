@@ -72,8 +72,30 @@ void SimulationRunner::computeCountsFromDesign() {
 void SimulationRunner::createPopulation() {
     computeCountsFromDesign();
 
+    bool seeded = false;
+    if (_seed) {
+        if (_seed->inputCount() != _inputCount || _seed->outputCount() != _outputCount) {
+            std::cerr << "Seed network has " << _seed->inputCount() << " inputs/" << _seed->outputCount()
+                      << " outputs but the design needs " << _inputCount << "/" << _outputCount
+                      << "; starting from random networks.\n";
+        } else {
+            // The saved network decides the strategy (and MLP size).
+            _config.strategy = _seedInfo.strategy;
+            if (_seedInfo.strategy == EvoStrategyType::OpenAI_ES) _config.es.hiddenSize = _seedInfo.hidden;
+            seeded = true;
+        }
+    }
+
     _strategy = makeStrategy(_config.strategy);
     _strategy->initialize(_inputCount, _outputCount, _config);
+    if (seeded) {
+        if (_strategy->seedFrom(*_seed))
+            std::cout << "Seeded population from " << (_seedInfo.path.empty() ? "saved network" : _seedInfo.path)
+                      << " (saved fitness " << _seedInfo.fitness << ")\n";
+        else
+            std::cerr << "Seed network does not fit the " << _strategy->name()
+                      << " strategy; starting from random networks.\n";
+    }
     // Allow strategy to adjust population (e.g., mirrored ES needs even)
     _config.population = (int)_strategy->populationSize();
     rebuildFromGa();
@@ -101,7 +123,26 @@ void SimulationRunner::rebuildFromGa() {
     }
 }
 
+void SimulationRunner::rebuildPlayback() {
+    resetWorlds(1);
+    _worldBegin = {0, 1};
+    _population.clear();
+    Robot r(_inputCount, _outputCount);
+    r.setNetwork(_playbackNet->clone());
+    r.buildFromDesignOffset(*_worlds[0], _design, Vec2(0, 0), 0);
+    _population.push_back(std::move(r));
+}
+
 void SimulationRunner::evolvePopulation() {
+    if (_playback) {
+        // No evolution: report the run's score and loop.
+        _population[0].finalizeScore(_config.fitness);
+        std::cout << "Playback loop " << (_generation + 1) << " fitness " << _population[0].fitness() << "\n";
+        rebuildPlayback();
+        _genTime = 0.0;
+        _generation++;
+        return;
+    }
     for (auto& r : _population) r.finalizeScore(_config.fitness);
     std::vector<double> fits;
     fits.reserve(_population.size());
@@ -140,12 +181,56 @@ void SimulationRunner::startPopulation(const RobotDesign& design, const Evolutio
     _totalTime = 0.0;
     _genTime = 0.0;
     _generation = 0;
+    _playback = false;
+    _champion.reset();
+    _championFitness = -1e100;
+    _championGen = -1;
+    ++_championVersion;
 
     createPopulation();
     std::cout << "Population simulation started: pop=" << _config.population
               << " strategy=" << strategyName(_config.strategy)
               << " inputs=" << _inputCount << " outputs=" << _outputCount
               << " worlds=" << _worlds.size() << "\n";
+}
+
+void SimulationRunner::startPlayback(const RobotDesign& design, const EvolutionConfig& cfg,
+                                     std::unique_ptr<INetwork> net) {
+    if (_running) stop();
+    if (!net) return;
+    _config = cfg;
+    _config.generations = 0; // loop until stopped
+    _design = design;
+    computeCountsFromDesign();
+    if (net->inputCount() != _inputCount || net->outputCount() != _outputCount) {
+        std::cerr << "Network has " << net->inputCount() << " inputs/" << net->outputCount()
+                  << " outputs but the design needs " << _inputCount << "/" << _outputCount << "\n";
+        return;
+    }
+    _playbackNet = std::move(net);
+    _playback = true;
+    _running = true;
+    _totalTime = 0.0;
+    _genTime = 0.0;
+    _generation = 0;
+    rebuildPlayback();
+    std::cout << "Playback started (no evolution).\n";
+}
+
+void SimulationRunner::setSeedNetwork(std::unique_ptr<INetwork> net, const NetworkFileInfo& info) {
+    _seed = std::move(net);
+    _seedInfo = info;
+}
+
+bool SimulationRunner::saveChampion(const std::string& path, std::string* err) const {
+    if (!_champion) {
+        if (err) *err = "no champion yet (run at least one generation)";
+        return false;
+    }
+    NetworkFileInfo info;
+    info.fitness = _championFitness;
+    info.generation = _championGen;
+    return saveNetwork(path, *_champion, info, err);
 }
 
 void SimulationRunner::stop() {
@@ -156,9 +241,8 @@ void SimulationRunner::stop() {
     _worlds.clear();
     _worldBegin.clear();
     _strategy.reset();
-    _champion.reset();
-    _championFitness = -1e100;
-    _championGen = -1;
+    _playback = false;
+    _playbackNet.reset();
     ++_championVersion;
     _genTime = 0.0;
     std::cout << "Simulation stopped, back to editing.\n";
@@ -168,6 +252,12 @@ void SimulationRunner::reset() {
     if (!_running) return;
     EvolutionConfig savedCfg = _config;
     RobotDesign savedDesign = _design;
+    if (_playback) {
+        auto net = _playbackNet->clone();
+        stop();
+        startPlayback(savedDesign, savedCfg, std::move(net));
+        return;
+    }
     stop();
     startPopulation(savedDesign, savedCfg);
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mech_math.h"
+#include <vector>
 #include <GLFW/glfw3.h>
 #if defined(__APPLE__)
 #include <OpenGL/gl.h>
@@ -33,13 +34,24 @@ public:
     void drawLine(const Vec2& p1, const Vec2& p2,
                   double r, double g, double b, double a = 1.0, double thickness = 1.0);
 
-    // Draw a small thruster flame
-    void drawThruster(const Vec2& position, const Vec2& direction, double force);
+    // Outline versions of drawBox / drawCircle (line loop, thickness in pixels)
+    void drawBoxOutline(const Vec2& position, double angle, double w, double h,
+                        double r, double g, double b, double a = 1.0, double thickness = 1.0);
+    void drawCircleOutline(const Vec2& position, double radius,
+                           double r, double g, double b, double a = 1.0, double thickness = 1.0);
+
+    // Connected line strip whose alpha fades linearly from aStart to aEnd
+    void drawPolyline(const std::vector<Vec2>& pts, double r, double g, double b,
+                      double aStart, double aEnd, double thickness = 1.0);
+
+    // Draw a small thruster flame (scale multiplies its length/width)
+    void drawThruster(const Vec2& position, const Vec2& direction, double force,
+                      double scale = 1.0, double alpha = 0.6);
 
     // Draw measurement ticks on top of the ground so motion is readable.
     // groundTopY is the world Y of the top face of the ground, fromX/toX is
     // the world X range to cover.
-    void drawGroundMarkers(double groundTopY, double fromX, double toX);
+    void drawGroundMarkers(double groundTopY, double fromX, double toX, double alpha = 1.0);
 
     GLFWwindow* window() const { return _window; }
 

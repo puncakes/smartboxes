@@ -43,6 +43,21 @@ void OpenAI_ES_Strategy::initialize(int inputCount, int outputCount, const Evolu
     resamplePopulation();
 }
 
+bool OpenAI_ES_Strategy::seedFrom(const INetwork& net) {
+    const auto* mlp = dynamic_cast<const MlpNetwork*>(&net);
+    if (!mlp || mlp->inputCount() != _in || mlp->outputCount() != _out ||
+        mlp->hiddenSize() != _hidden || mlp->paramCount() != _paramDim)
+        return false;
+    _theta = mlp->getFlatParams();
+    _bestTheta = _theta;
+    _bestFitnessEver = -1e100;
+    _m.assign(_paramDim, 0.0);
+    _v.assign(_paramDim, 0.0);
+    _adamStep = 0;
+    resamplePopulation();
+    return true;
+}
+
 void OpenAI_ES_Strategy::resamplePopulation() {
     int pop = _cfg.population;
     double sigma = _cfg.es.sigma;

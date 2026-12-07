@@ -63,6 +63,13 @@ public:
 
     void buildCompiledNetwork();
 
+    // Re-numbers every node/connection id of a genome that came from outside the
+    // current innovation history (e.g. loaded from a file) to fresh ids, keeping
+    // their relative order, and records its connections in ConnectionHistory.
+    // Without this, ids from another session could collide with ids already
+    // handed out in this one.
+    void claimFreshInnovations();
+
     // Mutation & crossover
     NEATGenome createOffspring() const;
     NEATGenome createOffspring(const NEATGenome& parent) const;

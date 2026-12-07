@@ -6,11 +6,13 @@
 #include "editor/design_history.h"
 #include "simulation_runner.h"
 #include "champion_replay.h"
+#include "render/render_settings.h"
 #include "editor/ui/ui_types.h"
 #include "editor/ui/ui_manager.h"
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <deque>
 
 namespace mech {
 
@@ -54,6 +56,14 @@ public:
     void showFitnessLoadDialog();
     void saveFitness(const std::string& filename);
     void loadFitness(const std::string& filename);
+    // Saved networks: save the run's champion, load one to seed the next Run,
+    // or watch it drive the robot without evolution.
+    void showNetworkSaveDialog();
+    void showNetworkLoadDialog();
+    void saveNetwork(const std::string& filename);
+    void loadNetwork(const std::string& filename);
+    void watchNetwork();
+    void clearNetwork();
     void setTool(Tool t);
     void toggleSimulation();
     void resetSimulation();
@@ -72,6 +82,16 @@ public:
     }
     bool isPreviewVisible() const { return _previewVisible; }
     PreviewMode previewMode() const { return _previewMode; }
+
+    // Render tab settings (persisted to render_settings.json)
+    RenderSettings& renderSettings() { return _render; }
+    const RenderSettings& renderSettings() const { return _render; }
+    void markRenderSettingsChanged() { _renderDirty = true; }
+    void showRenderOptions() { _uiManager.showRenderTab(); }
+    // Robot no longer updating fitness (or fallen, if the render settings say so).
+    bool isRobotDead(const Robot& r) const {
+        return r.scoringStopped() || (_render.fallenIsDead && r.fallen());
+    }
 
     // Accessors for UI manager
     Renderer* renderer() { return &_renderer; }
@@ -169,6 +189,13 @@ private:
     UIRect _previewRect{}, _previewLiveTab{}, _previewReplayTab{}, _previewCloseBtn{};
     bool _previewDrawn = false;
 
+    // Render settings + overlay state
+    RenderSettings _render;
+    bool _renderDirty = false;
+    std::deque<Vec2> _trail;       // leader chest positions, newest at back
+    int _trailGeneration = -1;
+    const Robot* _trailRobot = nullptr;
+
     // GLFW callbacks
     static void glfwMouseButtonCb(GLFWwindow* w, int button, int action, int mods);
     static void glfwCursorPosCb(GLFWwindow* w, double x, double y);
@@ -210,10 +237,17 @@ private:
     void drawDesignPart(const DesignPart& p, double r, double g, double bb, double a);
     void drawJoint(Vec2 anchorA, Vec2 anchorB, double r, double g, double bb, double a,
                    double thickness = 1.0);
-    void drawThruster(Vec2 pos, Vec2 dir, double force, bool selected = false);
+    void drawThruster(Vec2 pos, Vec2 dir, double force, bool selected = false, double alphaMul = 1.0);
     void drawSensor(Vec2 pos, double radius, double r, double g, double bb, double a);
     // Joints, thrusters and contact sensors (green while touching) of a simulated robot.
-    void drawRobotSimDetails(const Robot& robot);
+    // alphaMul fades the whole robot (non-leader "ghosts").
+    void drawRobotSimDetails(const Robot& robot, double alphaMul = 1.0);
+    // Bodies of a simulated robot, coloured per RenderSettings::colorMode.
+    void drawRobotBodies(const Robot& robot, bool highlight, double alphaMul,
+                         double fitNorm, int index, bool replayTint = false, bool dead = false);
+    // Velocity / centre-of-mass overlays for one robot.
+    void drawRobotOverlays(const Robot& robot, double alphaMul);
+    void updateTrail();
 
     // Rendering
     void render();

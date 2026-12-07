@@ -26,7 +26,7 @@ void ChampionReplay::rebuild(const SimulationRunner& runner) {
 }
 
 void ChampionReplay::update(const SimulationRunner& runner, double dt) {
-    if (!runner.isRunning() || !runner.champion()) {
+    if (!runner.isRunning() || runner.isPlayback() || !runner.champion()) {
         clear();
         return;
     }

@@ -244,6 +244,8 @@ void Robot::updateScore(const FitnessConfig& cfg) {
 
     cfg.accumulate(_stats, in);
     setFitness(cfg.evaluate(_stats));
+    _fallen = _stats.fallen;
+    _scoringStopped = cfg.stopScoringOnFall && _stats.fallen;
 }
 
 void Robot::finalizeScore(const FitnessConfig& cfg) { setFitness(cfg.evaluate(_stats)); }

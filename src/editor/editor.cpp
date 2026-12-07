@@ -19,6 +19,7 @@ inline void refreshJointLocals(DesignJoint& j, const DesignPart* a, const Design
     j.localAnchorB = toLocalSpace(j.anchor - b->pos, b->angle);
     j.hasLocalAnchors = true;
 }
+const char* kRenderSettingsFile = "render_settings.json";
 }
 
 Editor::Editor() = default;
@@ -86,6 +87,8 @@ bool Editor::init(int width, int height, const char* title){
     _uiManager.setWindowSize(_winW,_winH);
     _uiManager.updateUIScale();
 
+    if (_render.load(kRenderSettingsFile)) std::cout<<"Loaded render settings from "<<kRenderSettingsFile<<"\n";
+
     std::cout<<"Robot Editor initialized. Controls:\n";
     std::cout<<"  Left click: select / place part\n";
     std::cout<<"  Drag: move part or joint anchor\n";
@@ -98,6 +101,7 @@ bool Editor::init(int width, int height, const char* title){
 }
 
 void Editor::shutdown(){
+    if (_renderDirty){ _render.save(kRenderSettingsFile); _renderDirty = false; }
     if (_renderer.window()){
         glfwSetWindowUserPointer(_renderer.window(), nullptr);
         _renderer.shutdown();
@@ -366,6 +370,44 @@ void Editor::saveFitness(const std::string& filename){
 void Editor::loadFitness(const std::string& filename){
     if (_simParams.fitness.loadFromFile(filename)) std::cout<<"Loaded fitness function from "<<filename<<"\n";
     else std::cerr<<"Failed to load fitness function "<<filename<<" (missing file, or unknown term type)\n";
+}
+
+void Editor::showNetworkSaveDialog(){ _uiManager.showNetworkSaveDialog(); }
+void Editor::showNetworkLoadDialog(){ _uiManager.showNetworkLoadDialog(); }
+void Editor::saveNetwork(const std::string& filename){
+    std::string err;
+    if (_simRunner.saveChampion(filename, &err))
+        std::cout<<"Saved best network (fitness "<<_simRunner.championFitness()<<") to "<<filename<<"\n";
+    else
+        std::cerr<<"Failed to save network: "<<err<<"\n";
+}
+void Editor::loadNetwork(const std::string& filename){
+    std::string err;
+    NetworkFileInfo info;
+    auto net = mech::loadNetwork(filename, &info, &err);
+    if (!net){ std::cerr<<"Failed to load network: "<<err<<"\n"; return; }
+    int needIn = std::max(4, _design.inputCountNeeded());
+    int needOut = std::max(1, _design.outputCountNeeded());
+    if (info.inputs != needIn || info.outputs != needOut){
+        std::cerr<<"Network "<<filename<<" has "<<info.inputs<<" inputs/"<<info.outputs
+                 <<" outputs, but this design needs "<<needIn<<"/"<<needOut<<" (sensors/motors differ)\n";
+        return;
+    }
+    _simRunner.setSeedNetwork(std::move(net), info);
+    std::cout<<"Loaded "<<strategyName(info.strategy)<<" network from "<<filename
+             <<" (fitness "<<info.fitness<<"). Run seeds from it; Watch plays it.\n";
+}
+void Editor::watchNetwork(){
+    if (!_simRunner.hasSeedNetwork()){ std::cerr<<"No network loaded (Simulate > Load Network...)\n"; return; }
+    _uiManager.applyEditBuffer();
+    EvolutionConfig cfg = _simParams.toEvolutionConfig();
+    cfg.gravity = Vec2(0, _simParams.gravityY);
+    _simRunner.startPlayback(_design, cfg, _simRunner.seedNetwork()->clone());
+}
+void Editor::clearNetwork(){
+    if (!_simRunner.hasSeedNetwork()) return;
+    _simRunner.clearSeedNetwork();
+    std::cout<<"Cleared loaded network; Run starts from random networks.\n";
 }
 
 void Editor::setTool(Tool t){
@@ -822,6 +864,7 @@ void Editor::handleCanvasClick(Vec2 worldPos, int mods){
 void Editor::onCursorPos(double x,double y){
     int w,h; glfwGetWindowSize(_renderer.window(), &w,&h); _winW=w; _winH=h;
     _uiManager.setWindowSize(w,h);
+    if (_uiManager.onCursorPos(x,y)) return;
     Vec2 worldPos = screenToWorld(x,y); _lastWorldPos = worldPos;
 
     if (_rightDown){
@@ -961,7 +1004,9 @@ void Editor::onChar(unsigned int cp){
 // Rendering
 
 void Editor::render(){
+    if (_renderDirty){ _render.save(kRenderSettingsFile); _renderDirty = false; }
     if (_simRunner.isRunning()) _simRunner.step(_simRunner.config().timeStep);
+    updateTrail();
     // Only simulate the champion replay when it's actually on screen.
     if (_previewVisible && _previewMode == PreviewMode::Replay)
         _replay.update(_simRunner, _simRunner.config().timeStep);
@@ -1015,112 +1060,259 @@ void Editor::drawJoint(Vec2 anchorA, Vec2 anchorB, double r, double g, double bb
     _renderer.drawLine(anchorA, anchorB, r,g,bb,a,thickness);
 }
 
-void Editor::drawThruster(Vec2 pos, Vec2 dir, double force, bool selected){
+void Editor::drawThruster(Vec2 pos, Vec2 dir, double force, bool selected, double alphaMul){
     Vec2 wDir = dir.normalized();
     // Actual thrust direction accounts for force sign (negative force = reverse thrust).
     Vec2 thrustDir = (force >= 0.0) ? wDir : -wDir;
     double magForce = std::fabs(force);
     // Draw the thruster flame when there's meaningful force. Renderer draws flame
     // opposite its direction arg, so pass -thrustDir to match the arrow below.
-    if (magForce > 0.05){
-        _renderer.drawThruster(pos, -thrustDir, magForce);
+    double flameA = _render.alpha(RenderLayer::ThrusterFlames, 0.6) * alphaMul;
+    if (magForce > 0.05 && flameA > 0.0){
+        _renderer.drawThruster(pos, -thrustDir, magForce, _render.flameScale, flameA);
     }
+    // Selected thrusters stay visible even when the layer is hidden.
+    double a = selected ? 1.0 : _render.alpha(RenderLayer::Thrusters) * alphaMul;
+    if (a <= 0.0) return;
     // Draw the thruster base + direction indicator (shared sim + editor style).
     double baseR = selected ? 0.12 : 0.09;
     double baseG = selected ? 1.0 : 0.9;
     double baseB = selected ? 0.4 : 0.35;
-    _renderer.drawCircle(pos, baseR, baseG, baseB, 0.15,1.0);
+    _renderer.drawCircle(pos, baseR, baseG, baseB, 0.15, a);
     // Scale the direction arrow by force magnitude so stronger thrusters draw longer.
     double arrowLen = 0.45 * std::min(magForce / 0.5, 1.0) + 0.15;
     Vec2 tip = pos + thrustDir * arrowLen;
-    _renderer.drawLine(pos, tip, selected ? 1.0 : 0.95, selected ? 0.4 : 0.32, 0.1, 1.0,
+    _renderer.drawLine(pos, tip, selected ? 1.0 : 0.95, selected ? 0.4 : 0.32, 0.1, a,
                        selected ? 3 : 2);
     Vec2 side(-thrustDir.y, thrustDir.x);
-    _renderer.drawLine(tip, tip - thrustDir * 0.14 + side * 0.07, 1, 0.5, 0.1, 1, 2);
-    _renderer.drawLine(tip, tip - thrustDir * 0.14 - side * 0.07, 1, 0.5, 0.1, 1, 2);
+    _renderer.drawLine(tip, tip - thrustDir * 0.14 + side * 0.07, 1, 0.5, 0.1, a, 2);
+    _renderer.drawLine(tip, tip - thrustDir * 0.14 - side * 0.07, 1, 0.5, 0.1, a, 2);
 }
 
-void Editor::drawRobotSimDetails(const Robot& robot){
-    for (uint32_t ji : robot.jointIndexList()){
-        auto* j = robot.jointByIndex(ji);
-        if (!j || !j->a || !j->b) continue;
-        Vec2 wa = j->a->getWorldPoint(j->localAnchorA);
-        drawJoint(wa, j->b->getWorldPoint(j->localAnchorB), 0.5,0.5,0.55,0.6,1.5);
-        _renderer.drawCircle(wa, 0.08, 1.0,0.85,0.2,1.0);
+void Editor::drawRobotSimDetails(const Robot& robot, double alphaMul){
+    double ja = _render.alpha(RenderLayer::Joints) * alphaMul;
+    if (ja > 0.0){
+        for (uint32_t ji : robot.jointIndexList()){
+            auto* j = robot.jointByIndex(ji);
+            if (!j || !j->a || !j->b) continue;
+            Vec2 wa = j->a->getWorldPoint(j->localAnchorA);
+            double lr=0.5, lg=0.5, lb=0.55, la=0.6;
+            if (_render.jointMotorColor && j->maxMotorSpeed > 1e-9){
+                signedColor(j->motorSpeed / j->maxMotorSpeed, lr, lg, lb);
+                la = 0.9;
+            }
+            drawJoint(wa, j->b->getWorldPoint(j->localAnchorB), lr,lg,lb, la*ja, _render.jointThickness);
+            if (_render.jointMotorColor) _renderer.drawCircle(wa, 0.08, lr,lg,lb, ja);
+            else _renderer.drawCircle(wa, 0.08, 1.0,0.85,0.2, ja);
+        }
     }
     for (uint32_t ti : robot.thrusterIndexList()){
         auto* t = robot.thrusterByIndex(ti);
         if (!t || !t->body) continue;
         drawThruster(t->body->getWorldPoint(t->localOffset),
-                     t->body->getWorldVector(t->localDirection), t->force, false);
+                     t->body->getWorldVector(t->localDirection), t->force, false, alphaMul);
     }
-    for (const Body* s : robot.sensorList()){
-        if (s->touching) drawSensor(s->position, s->radius, 0.25,0.95,0.35,1.0);
-        else             drawSensor(s->position, s->radius, 0.50,0.52,0.58,1.0);
+    double sa = _render.alpha(RenderLayer::Sensors) * alphaMul;
+    if (sa > 0.0){
+        for (const Body* s : robot.sensorList()){
+            if (s->touching) drawSensor(s->position, s->radius, 0.25,0.95,0.35, sa);
+            else             drawSensor(s->position, s->radius, 0.50,0.52,0.58, sa);
+        }
     }
+}
+
+void Editor::drawRobotBodies(const Robot& robot, bool highlight, double alphaMul,
+                             double fitNorm, int index, bool replayTint, bool dead){
+    double a = _render.alpha(RenderLayer::Bodies) * alphaMul;
+    if (a <= 0.0) return;
+    for (uint32_t bid : robot.bodyIdList()){
+        auto* b = robot.bodyById(bid);
+        if (!b) continue;
+        bool isChest = (bid == robot.chestId());
+        double r, g, bb;
+        switch (_render.colorMode){
+            case RenderSettings::BodyColorMode::Fitness:
+                heatColor(fitNorm, r, g, bb);
+                if (!isChest){ r = r*0.75 + 0.1; g = g*0.75 + 0.1; bb = bb*0.75 + 0.1; }
+                break;
+            case RenderSettings::BodyColorMode::PerRobot:
+                hsvToRgb(index * 0.618033988749895, isChest ? 0.75 : 0.45, isChest ? 1.0 : 0.80, r, g, bb);
+                break;
+            default:
+                if (isChest){
+                    if (replayTint){ r=0.35; g=0.85; bb=1.0; }
+                    else if (highlight){ r=1.0; g=0.85; bb=0.25; }
+                    else { r=0.6; g=0.5; bb=0.5; }
+                } else { r=0.5; g=0.5; bb=0.55; }
+                break;
+        }
+        if (dead && _render.deadTint){
+            // Desaturate and push toward a dull red so dead robots read at a glance.
+            double lum = 0.30*r + 0.59*g + 0.11*bb;
+            r = lum*0.55 + 0.30; g = lum*0.45 + 0.08; bb = lum*0.45 + 0.08;
+        }
+        drawBody(*b, r, g, bb, a);
+        if (_render.outlines){
+            double orr = std::min(1.0, r*0.5 + 0.5), og = std::min(1.0, g*0.5 + 0.5), ob = std::min(1.0, bb*0.5 + 0.5);
+            if (b->shape == Body::Box) _renderer.drawBoxOutline(b->position, b->angle, b->width, b->height, orr,og,ob, a, _render.outlineThickness);
+            else _renderer.drawCircleOutline(b->position, b->radius, orr,og,ob, a, _render.outlineThickness);
+        }
+    }
+}
+
+void Editor::drawRobotOverlays(const Robot& robot, double alphaMul){
+    if (_render.velocityVectors){
+        if (auto* chest = robot.bodyById(robot.chestId())){
+            Vec2 p = chest->position;
+            Vec2 tip = p + chest->velocity * 0.2;
+            Vec2 d = tip - p;
+            double len = std::sqrt(d.x*d.x + d.y*d.y);
+            double a = 0.9 * alphaMul;
+            _renderer.drawLine(p, tip, 0.3,0.9,1.0, a, 2.0);
+            if (len > 0.05){
+                Vec2 u = d * (1.0/len), side(-u.y, u.x);
+                double h = std::min(0.12, len*0.4);
+                _renderer.drawLine(tip, tip - u*h + side*h*0.5, 0.3,0.9,1.0, a, 2.0);
+                _renderer.drawLine(tip, tip - u*h - side*h*0.5, 0.3,0.9,1.0, a, 2.0);
+            }
+        }
+    }
+    if (_render.comMarkers){
+        double m = 0; Vec2 c(0,0);
+        for (uint32_t bid : robot.bodyIdList())
+            if (auto* b = robot.bodyById(bid)){ c = c + b->position * b->mass; m += b->mass; }
+        if (m > 1e-9){
+            c = c * (1.0/m);
+            double a = alphaMul, k = 0.14;
+            _renderer.drawCircleOutline(c, k*0.7, 1.0,0.4,0.9, a, 1.5);
+            _renderer.drawLine(c + Vec2(-k,0), c + Vec2(k,0), 1.0,0.4,0.9, a, 1.5);
+            _renderer.drawLine(c + Vec2(0,-k), c + Vec2(0,k), 1.0,0.4,0.9, a, 1.5);
+        }
+    }
+}
+
+void Editor::updateTrail(){
+    if (!_simRunner.isRunning() || !_render.leaderTrail){ _trail.clear(); _trailRobot = nullptr; return; }
+    const Robot* lead = liveLeader();
+    // Start over each generation and whenever the leader changes, so the trail
+    // never jumps between robots.
+    if (_simRunner.generation() != _trailGeneration || lead != _trailRobot){
+        _trail.clear();
+        _trailGeneration = _simRunner.generation();
+        _trailRobot = lead;
+    }
+    if (!lead) return;
+    if (auto* chest = lead->bodyById(lead->chestId())) _trail.push_back(chest->position);
+    double dt = std::max(1e-4, _simRunner.config().timeStep);
+    size_t maxN = (size_t)std::max(2.0, _render.trailSeconds / dt);
+    while (_trail.size() > maxN) _trail.pop_front();
 }
 
 void Editor::drawSensor(Vec2 pos, double radius, double r, double g, double bb, double a){
     _renderer.drawCircle(pos, radius, r,g,bb,a);
-    _renderer.drawCircle(pos, 0.05, 0.15,0.15,0.18,1.0);
+    _renderer.drawCircle(pos, 0.05, 0.15,0.15,0.18,a);
 }
 
 void Editor::renderWorld(){
-    _renderer.drawBox(Vec2(0,-0.6), 0.0, 40.0, 1.0, 0.22,0.25,0.30,1.0);
+    double groundA = _render.alpha(RenderLayer::Ground);
+    if (groundA > 0.0) _renderer.drawBox(Vec2(0,-0.6), 0.0, 40.0, 1.0, 0.22,0.25,0.30, groundA);
     double groundTopY = -0.6 + 0.5;
     auto lm = _uiManager.layout();
     double canvasW = lm.canvasW();
     double canvasH = lm.canvasH();
     double canvasAspect = canvasW/canvasH;
     double halfW = _camHalfH*canvasAspect;
-    _renderer.drawGroundMarkers(groundTopY, _camX-halfW, _camX+halfW);
-
-    // Simulated robots to render.
-    std::vector<const Robot*> robots;
-    if (_simRunner.isRunning())
-        for (auto& r : _simRunner.population()) robots.push_back(&r);
-
-    // Best robot by fitness.
-    const Robot* best = liveLeader();
-
-    // One shared loop renders every robot's bodies.
-    for (auto* robot : robots){
-        bool isBest = (robot == best);
-        double alpha = isBest ? 1.0 : 0.18;
-        for (uint32_t bid : robot->bodyIdList()){
-            if (auto* b = robot->bodyById(bid)){
-                bool isChest = (bid == robot->chestId());
-                double r = isChest ? (isBest ? 1.0 : 0.6) : 0.5;
-                double g = isChest ? (isBest ? 0.85 : 0.5) : 0.5;
-                double bb = isChest ? (isBest ? 0.25 : 0.5) : 0.5;
-                drawBody(*b, r, g, bb, alpha);
-            }
-        }
-    }
+    _renderer.drawGroundMarkers(groundTopY, _camX-halfW, _camX+halfW, _render.alpha(RenderLayer::GroundMarkers));
 
     if (_simRunner.isRunning()){
-        for (auto* robot : robots) drawRobotSimDetails(*robot);
-        _renderer.drawLine(Vec2(_camX-halfW, groundTopY+0.02), Vec2(_camX+halfW, groundTopY+0.02), 0.15,0.15,0.18,0.5,1.0);
+        const auto& pop = _simRunner.population();
+        const Robot* best = liveLeader();
+
+        auto dead = [&](int i){ return isRobotDead(pop[i]); };
+        const bool hideDead = _render.deadMode == RenderSettings::DeadMode::Hide;
+        // Candidates: hidden dead robots are dropped before the population mode
+        // picks, so "Top N" means the top N still alive. The leader always shows.
+        std::vector<int> cand;
+        for (size_t i = 0; i < pop.size(); ++i)
+            if (!hideDead || !dead((int)i) || &pop[i] == best) cand.push_back((int)i);
+
+        // Which robots to draw, per the population mode.
+        std::vector<int> shown;
+        switch (_render.populationMode){
+            case RenderSettings::PopulationMode::LeaderOnly:
+                if (best) shown.push_back((int)(best - pop.data()));
+                break;
+            case RenderSettings::PopulationMode::TopN: {
+                size_t n = std::min(cand.size(), (size_t)_render.topN);
+                std::partial_sort(cand.begin(), cand.begin() + n, cand.end(),
+                                  [&](int a, int b){ return pop[a].fitness() > pop[b].fitness(); });
+                shown.assign(cand.begin(), cand.begin() + n);
+                break;
+            }
+            default:
+                shown = cand;
+                break;
+        }
+        // Dead robots first, then living ghosts, leader last, so the leader draws on top.
+        std::stable_partition(shown.begin(), shown.end(), [&](int i){ return dead(i); });
+        if (best){
+            int bi = (int)(best - pop.data());
+            auto it = std::find(shown.begin(), shown.end(), bi);
+            if (it != shown.end()){ shown.erase(it); shown.push_back(bi); }
+        }
+
+        double fMin = 1e300, fMax = -1e300;
+        for (auto& r : pop){ fMin = std::min(fMin, r.fitness()); fMax = std::max(fMax, r.fitness()); }
+        auto fitNorm = [&](const Robot& r){ return (fMax - fMin) > 1e-9 ? (r.fitness() - fMin) / (fMax - fMin) : 1.0; };
+        auto alphaOf = [&](int i){
+            if (&pop[i] == best) return 1.0;
+            if (dead(i) && _render.deadMode == RenderSettings::DeadMode::Fade) return _render.deadOpacity;
+            return _render.ghostOpacity;
+        };
+        auto showDetails = [&](int i){ return !(_render.deadHideDetails && dead(i)); };
+
+        for (int i : shown) drawRobotBodies(pop[i], &pop[i] == best, alphaOf(i), fitNorm(pop[i]), i, false, dead(i));
+        for (int i : shown) if (showDetails(i)) drawRobotSimDetails(pop[i], alphaOf(i));
+        for (int i : shown) if (showDetails(i)) drawRobotOverlays(pop[i], alphaOf(i));
+
+        if (_trail.size() >= 2){
+            std::vector<Vec2> pts(_trail.begin(), _trail.end());
+            _renderer.drawPolyline(pts, 1.0,0.85,0.25, 0.0, 0.9, 2.0);
+        }
+        if (groundA > 0.0)
+            _renderer.drawLine(Vec2(_camX-halfW, groundTopY+0.02), Vec2(_camX+halfW, groundTopY+0.02), 0.15,0.15,0.18,0.5*groundA,1.0);
     } else {
         auto isSelectedPart=[&](int id){ if (_selType==SelType::Part && _selId==id) return true; if (_selType==SelType::MultiPart) return isPartMultiSelected(id); return false; };
         auto isSelectedJoint=[&](int id){ return _selType==SelType::Joint && _selId==id; };
         auto isSelectedThruster=[&](int id){ return _selType==SelType::Thruster && _selId==id; };
         auto isSelectedSensor=[&](int id){ return _selType==SelType::Sensor && _selId==id; };
+        // Selected items always draw (full alpha) so hiding a layer never hides the selection.
+        const double partA = _render.alpha(RenderLayer::Bodies);
         for (auto& p : _design.parts){
             bool sel = isSelectedPart(p.id);
+            double a = sel ? 1.0 : partA;
+            if (a <= 0.0) continue;
             double r=0.62,g=0.63,bb=0.68;
             if (sel){ r=1.0; g=0.92; bb=0.35; } else if (p.id==0){ r=0.75; g=0.65; bb=0.85; }
-            drawDesignPart(p, r, g, bb, 1.0);
-            _renderer.drawCircle(p.pos, 0.05, 0.15,0.15,0.18,1.0);
+            drawDesignPart(p, r, g, bb, a);
+            if (_render.outlines){
+                double orr=std::min(1.0,r*0.5+0.5), og=std::min(1.0,g*0.5+0.5), ob=std::min(1.0,bb*0.5+0.5);
+                if (p.shape==DesignPart::Box) _renderer.drawBoxOutline(p.pos, p.angle, p.width, p.height, orr,og,ob, a, _render.outlineThickness);
+                else _renderer.drawCircleOutline(p.pos, p.radius, orr,og,ob, a, _render.outlineThickness);
+            }
+            _renderer.drawCircle(p.pos, 0.05, 0.15,0.15,0.18,a);
         }
+        const double jointA = _render.alpha(RenderLayer::Joints);
         for (auto& j: _design.joints){
             bool sel = isSelectedJoint(j.id);
-            auto* a=_design.findPart(j.bodyA); auto* b=_design.findPart(j.bodyB); if (!a || !b) continue;
+            double a = sel ? 1.0 : jointA;
+            if (a <= 0.0) continue;
+            auto* pa=_design.findPart(j.bodyA); auto* pb=_design.findPart(j.bodyB); if (!pa || !pb) continue;
             double lr=0.55,lg=0.58,lb=0.65; if (sel){ lr=1.0; lg=0.85; lb=0.2; }
-            drawJoint(a->pos, b->pos, lr,lg,lb,0.7, sel?3.0:1.5);
-            _renderer.drawCircle(j.anchor, sel?0.14:0.10, sel?1.0:0.85, sel?0.88:0.85, sel?0.15:0.25,1.0);
-            _renderer.drawLine(j.anchor + Vec2(-0.08,-0.08), j.anchor + Vec2(0.08,0.08), 0.1,0.1,0.12,1,1);
-            _renderer.drawLine(j.anchor + Vec2(-0.08,0.08), j.anchor + Vec2(0.08,-0.08), 0.1,0.1,0.12,1,1);
+            drawJoint(pa->pos, pb->pos, lr,lg,lb,0.7*a, sel ? std::max(3.0, _render.jointThickness) : _render.jointThickness);
+            _renderer.drawCircle(j.anchor, sel?0.14:0.10, sel?1.0:0.85, sel?0.88:0.85, sel?0.15:0.25,a);
+            _renderer.drawLine(j.anchor + Vec2(-0.08,-0.08), j.anchor + Vec2(0.08,0.08), 0.1,0.1,0.12,a,1);
+            _renderer.drawLine(j.anchor + Vec2(-0.08,0.08), j.anchor + Vec2(0.08,-0.08), 0.1,0.1,0.12,a,1);
         }
         if (_tool==Tool::AddJoint && _jointFirstBody!=-1){
             auto* p=_design.findPart(_jointFirstBody);
@@ -1136,13 +1328,16 @@ void Editor::renderWorld(){
             // Pass the design maxForce so thruster size reflects its configured force.
             drawThruster(wPos, wDir, t.maxForce, sel);
         }
+        const double sensorA = _render.alpha(RenderLayer::Sensors);
         for (auto& s : _design.sensors){
+            bool sel = isSelectedSensor(s.id);
+            double a = sel ? 1.0 : sensorA;
+            if (a <= 0.0) continue;
             auto* part=_design.findPart(s.body); if (!part) continue;
             double c=std::cos(part->angle), s2=std::sin(part->angle);
             Vec2 wOff(s.localOffset.x*c - s.localOffset.y*s2, s.localOffset.x*s2 + s.localOffset.y*c);
             Vec2 wPos = part->pos + wOff;
-            bool sel = isSelectedSensor(s.id);
-            drawSensor(wPos, s.radius, sel?1.0:0.9, sel?0.4:0.65, 0.2,1.0);
+            drawSensor(wPos, s.radius, sel?1.0:0.9, sel?0.4:0.65, 0.2, a);
         }
         if (_selType==SelType::Part){
             auto* p=_design.findPart(_selId);
@@ -1167,20 +1362,16 @@ void Editor::renderWorld(){
             Vec2 center((minX+maxX)*0.5,(minY+maxY)*0.5);
             _renderer.drawBox(center,0, maxX-minX, maxY-minY, 0.2,0.5,0.9,0.08);
         }
-        {
-            auto lm2 = _uiManager.layout();
-            double canvasW2 = lm2.canvasW();
-            double canvasH2 = lm2.canvasH();
-            double canvasAspect2 = canvasW2/canvasH2;
-            double halfW2 = _camHalfH*canvasAspect2;
-            double left2 = _camX - halfW2; double right2 = _camX + halfW2;
+        const double gridA = _render.alpha(RenderLayer::Grid);
+        if (gridA > 0.0){
+            double left2 = _camX - halfW; double right2 = _camX + halfW;
             double bottom2 = _camY - _camHalfH; double top2 = _camY + _camHalfH;
             double startX = std::floor(left2), endX = std::ceil(right2);
-            for (double gx=startX; gx<=endX; gx+=1.0){ if (std::fabs(gx)<0.01) continue; _renderer.drawLine(Vec2(gx,bottom2), Vec2(gx,top2), 1,1,1,0.04,1); }
+            for (double gx=startX; gx<=endX; gx+=1.0){ if (std::fabs(gx)<0.01) continue; _renderer.drawLine(Vec2(gx,bottom2), Vec2(gx,top2), 1,1,1,0.04*gridA,1); }
             double startY = std::floor(bottom2), endY = std::ceil(top2);
-            for (double gy=startY; gy<=endY; gy+=1.0) _renderer.drawLine(Vec2(left2,gy), Vec2(right2,gy), 1,1,1,0.04,1);
-            _renderer.drawLine(Vec2(0,bottom2), Vec2(0,top2), 0.9,0.3,0.3,0.25,1);
-            _renderer.drawLine(Vec2(left2,0), Vec2(right2,0), 0.3,0.9,0.4,0.25,1);
+            for (double gy=startY; gy<=endY; gy+=1.0) _renderer.drawLine(Vec2(left2,gy), Vec2(right2,gy), 1,1,1,0.04*gridA,1);
+            _renderer.drawLine(Vec2(0,bottom2), Vec2(0,top2), 0.9,0.3,0.3,0.25*gridA,1);
+            _renderer.drawLine(Vec2(left2,0), Vec2(right2,0), 0.3,0.9,0.4,0.25*gridA,1);
         }
     }
 }
@@ -1237,18 +1428,20 @@ void Editor::renderPreview(){
     _renderer.pushSubViewport((int)r.x, (int)r.y, (int)r.w, (int)viewH, left, right, bottom, top);
     _renderer.drawBox(Vec2(cx, cy), 0.0, halfW * 2.0, halfH * 2.0, 0.07, 0.08, 0.10, 1.0);
     const double groundTopY = -0.6 + 0.5;
-    _renderer.drawBox(Vec2(0,-0.6), 0.0, 40.0, 1.0, 0.22,0.25,0.30,1.0);
-    _renderer.drawGroundMarkers(groundTopY, left, right);
+    const double groundA = _render.alpha(RenderLayer::Ground);
+    if (groundA > 0.0) _renderer.drawBox(Vec2(0,-0.6), 0.0, 40.0, 1.0, 0.22,0.25,0.30, groundA);
+    _renderer.drawGroundMarkers(groundTopY, left, right, _render.alpha(RenderLayer::GroundMarkers));
 
     if (robot){
-        for (uint32_t bid : robot->bodyIdList()){
-            if (auto* b = robot->bodyById(bid)){
-                bool isChest = (bid == robot->chestId());
-                if (isChest) drawBody(*b, replay ? 0.35 : 1.0, replay ? 0.85 : 0.85, replay ? 1.0 : 0.25, 1.0);
-                else drawBody(*b, 0.55, 0.56, 0.60, 1.0);
-            }
+        // Index only matters for the per-robot colour mode; the replay has none.
+        const auto& pop = _simRunner.population();
+        int index = (!replay && !pop.empty()) ? (int)(robot - pop.data()) : 0;
+        bool isDead = isRobotDead(*robot);
+        drawRobotBodies(*robot, true, 1.0, 1.0, index, replay, isDead);
+        if (!(_render.deadHideDetails && isDead)){
+            drawRobotSimDetails(*robot);
+            drawRobotOverlays(*robot, 1.0);
         }
-        drawRobotSimDetails(*robot);
     }
     _renderer.popSubViewport();
 }

@@ -14,6 +14,7 @@ cmake -S . -B build && cmake --build build -j
 ./build/neuralmech                   # real-time (G = fast-forward, E = editor, ESC = quit)
 ./build/neuralmech --editor          # editor directly
 ./build/neuralmech --headless --generations 100
+./build/neuralmech --headless --generations 100 --save-network n.json   # then --load-network n.json to continue
 ```
 - Dependencies: **GLFW**, **Box2D** (`find_package(box2d CONFIG)`), system OpenGL. Nothing else — keep it that way.
 - Note: README still claims a custom physics engine; `src/physics.*` is actually a thin **Box2D wrapper**.
@@ -32,8 +33,10 @@ cmake -S . -B build && cmake --build build -j
 | `evolution/neat/` | NEAT genome, k-means speciation, roulette wheel, GA, plus strategy adapter |
 | `evolution/openai_es/` | OpenAI-ES strategy with `mlp_network` |
 | `render/renderer.*` | Immediate-mode GL drawing helpers (unified draw helpers live here) |
+| `render/render_settings.*` | GL-free `RenderSettings` (per-layer visible/opacity, population/color modes, overlays), JSON persisted to `render_settings.json` |
 | `editor/` | Editor app, `robot_design` (JSON serialization), `ui_text` |
-| `editor/ui/` | Hand-rolled UI: widgets, menu bar, toolbar, properties/library panels, file dialog, fitness editor, status bar; `*_layout` files compute geometry |
+| `editor/ui/` | Hand-rolled UI: widgets, menu bar, toolbar, properties/library panels, render panel (Render tab of the right panel), file dialog, fitness editor, status bar; `*_layout` files compute geometry |
+| `evolution/network_io.*` | Save/load a single network (NEAT genome or ES MLP) as `neuralmech-network` JSON |
 | `util/mini_json.*` | Self-written JSON parser/writer |
 
 Root JSON files: `robot.json` / `example_robot.json` (robot designs), `fitness_*.json` (fitness configs).
@@ -43,4 +46,7 @@ Root JSON files: `robot.json` / `example_robot.json` (robot designs), `fitness_*
 - Rendering is OpenGL immediate mode (`glBegin/glEnd`); UI is custom, DPI-scaled via `uiScale`.
 - Adding an evolution algorithm: implement `IEvolutionStrategy` (+ `INetwork`), add enum value in
   `evolution_strategy_type.h` (name + string parsing), register in `strategy_factory.cpp`, add to CMake.
+  To support saved networks, also add the network type to `network_io.cpp` and override `seedFrom()`.
+- Loaded NEAT genomes must go through `NEATGenome::claimFreshInnovations()` before joining a population
+  (innovation IDs are global statics and would otherwise collide).
 - Prefer self-written code over new libraries.

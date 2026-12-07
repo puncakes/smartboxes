@@ -2,4 +2,4 @@
 build/
 cmake-build-debug/
 .neuralmech_tmp/
-*.tmp_patch.py
+*.tmp_patch.pyrender_settings.json

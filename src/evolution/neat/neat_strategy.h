@@ -10,6 +10,7 @@ public:
     void initialize(int inputCount, int outputCount, const EvolutionConfig& cfg) override;
     void setFitnesses(const std::vector<double>& fitnesses) override;
     void nextGeneration() override;
+    bool seedFrom(const INetwork& net) override;
 
     size_t populationSize() const override;
     INetwork& networkAt(size_t i) override;
@@ -26,6 +27,7 @@ public:
 
 private:
     void syncAdaptersFromGA();
+    GeneticAlgorithmParams gaParams() const;
     GeneticAlgorithm _ga;
     std::vector<std::unique_ptr<NeatNetworkAdapter>> _adapters;
     EvolutionConfig _cfg;

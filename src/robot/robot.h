@@ -34,6 +34,10 @@ public:
 
     double fitness() const { return _network ? _network->fitness() : 0.0; }
     void setFitness(double f) { if (_network) _network->setFitness(f); }
+    // Chest dropped below the fitness fall height at some point this episode.
+    bool fallen() const { return _fallen; }
+    // Fallen with "stop scoring on fall" on: fitness is frozen ("dead").
+    bool scoringStopped() const { return _scoringStopped; }
 
     INetwork& network() { return *_network; }
     const INetwork& network() const { return *_network; }
@@ -60,6 +64,8 @@ private:
     std::unique_ptr<INetwork> _network;
     double _currentFitness = 0.0;
     FitnessStats _stats;
+    bool _fallen = false;
+    bool _scoringStopped = false;
 
     PhysicsWorld* world = nullptr;
     uint32_t chestBodyId = 0;

@@ -22,6 +22,7 @@ set(SOURCES
   src/evolution/neat/genetic_algorithm.cpp
   src/robot/robot.cpp
   src/render/renderer.cpp
+  src/render/render_settings.cpp
   src/simulation.cpp
   src/simulation_runner.cpp
   src/champion_replay.cpp
@@ -46,7 +47,10 @@ set(SOURCES
   src/evolution/openai_es/openai_es_strategy.cpp
   src/evolution/strategy_factory.cpp
   src/evolution/fitness_config.cpp
+  src/evolution/network_io.cpp
   src/editor/ui/ui_fitness_editor.cpp
+  src/editor/ui/render_panel_layout.cpp
+  src/editor/ui/ui_render_panel.cpp
 )
 
 add_executable(neuralmech ${SOURCES})

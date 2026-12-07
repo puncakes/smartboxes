@@ -22,7 +22,10 @@ public:
     GeneticAlgorithm() = default;
 
     // seedNetwork: genome to clone & randomize for initial population
-    void initialize(const NEATGenome& seedNetwork, const GeneticAlgorithmParams& params);
+    // randomizeSeed = false: keep the seed's weights (genome 0 is an exact copy,
+    // the rest are mutated copies) — used to continue from a saved network.
+    void initialize(const NEATGenome& seedNetwork, const GeneticAlgorithmParams& params,
+                    bool randomizeSeed = true);
 
     void nextGeneration();
 

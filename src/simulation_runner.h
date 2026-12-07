@@ -6,6 +6,7 @@
 #include "evolution/evolution_config.h"
 #include "evolution/i_evolution_strategy.h"
 #include "evolution/neat/genetic_algorithm.h"
+#include "evolution/network_io.h"
 #include "mech_math.h"
 #include <vector>
 #include <memory>
@@ -25,6 +26,23 @@ public:
     // Start evolving a population of the given design. The runner owns its
     // physics worlds (a population is spread over several).
     void startPopulation(const RobotDesign& design, const EvolutionConfig& cfg);
+
+    // Watch a single network drive the design with no evolution. Loops every
+    // cfg.duration seconds. isRunning() is true; stop() ends it.
+    void startPlayback(const RobotDesign& design, const EvolutionConfig& cfg,
+                       std::unique_ptr<INetwork> net);
+    bool isPlayback() const { return _playback; }
+
+    // Saved network used to seed the next startPopulation() (kept across
+    // stop/reset until cleared). The strategy is switched to match the file.
+    void setSeedNetwork(std::unique_ptr<INetwork> net, const NetworkFileInfo& info);
+    void clearSeedNetwork() { _seed.reset(); _seedInfo = NetworkFileInfo(); }
+    bool hasSeedNetwork() const { return (bool)_seed; }
+    const INetwork* seedNetwork() const { return _seed.get(); }
+    const NetworkFileInfo& seedInfo() const { return _seedInfo; }
+
+    // Writes the best-ever network of the current/last run (kept after stop()).
+    bool saveChampion(const std::string& path, std::string* err = nullptr) const;
 
     void stop();
     void reset(); // restart with same design/config
@@ -56,7 +74,8 @@ public:
     std::vector<Robot>& population() { return _population; }
     const std::vector<Robot>& population() const { return _population; }
 
-    // Best-ever network captured at the end of each generation.
+    // Best-ever network captured at the end of each generation. Kept after stop()
+    // so it can still be saved; cleared when a new run starts.
     const INetwork* champion() const { return _champion.get(); }
     double championFitness() const { return _championFitness; }
     int championGeneration() const { return _championGen; }
@@ -86,6 +105,11 @@ private:
     double _genTime = 0.0;
     int _generation = 0;
 
+    std::unique_ptr<INetwork> _seed;
+    NetworkFileInfo _seedInfo;
+    std::unique_ptr<INetwork> _playbackNet;
+    bool _playback = false;
+
     std::unique_ptr<INetwork> _champion;
     double _championFitness = -1e100;
     int _championGen = -1;
@@ -96,6 +120,7 @@ private:
     void evolvePopulation();
     void rebuildFromGa();
     void computeCountsFromDesign();
+    void rebuildPlayback();
     // controllers + physics step for every world, worlds in parallel.
     void stepWorlds();
 };

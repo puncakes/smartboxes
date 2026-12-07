@@ -15,7 +15,7 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
     // Title and line already in layout statics, but we need to draw panel-specific simRunning vs normal
     if (editor.isSimRunning()) {
         // Replicate original simRunning rendering (still uses direct draws)
-        double pyTop = layout.toolBarY0();
+        double pyTop = layout.rightContentTop();
         double curY = pyTop - layout.gapXL();
         drawText(renderer, px+layout.wPct(10), curY, layout.fontTitle(), "Properties", 0.95,0.96,0.98,1);
         curY -= layout.gapXS();
@@ -23,7 +23,7 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
         curY -= layout.gapL();
         auto* runner = editor.getSimRunner();
         if (runner){
-            std::string stratName = runner->strategy() ? runner->strategy()->name() : "NEAT";
+            std::string stratName = runner->isPlayback() ? "Playback" : runner->strategy() ? runner->strategy()->name() : "NEAT";
             drawText(renderer, px+layout.wPct(10), curY, layout.fontMedium(), stratName + " Gen "+std::to_string(runner->generation()), 0.65,0.85,0.55,1);
             curY -= layout.gapL();
             double bestFit = 0;
@@ -34,6 +34,10 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
             auto* sp = editor.getSimParams();
             int pop = sp? sp->population : 0;
             drawText(renderer, px+layout.wPct(10), curY, layout.fontBody(), "Pop: "+std::to_string(pop)+" Time:"+std::to_string(runner->genTime()).substr(0,4), 0.7,0.7,0.75,1);
+            int dead = 0;
+            for (auto& r : runner->population()) if (editor.isRobotDead(r)) ++dead;
+            curY -= layout.gapL();
+            drawText(renderer, px+layout.wPct(10), curY, layout.fontBody(), "Dead: "+std::to_string(dead)+" / "+std::to_string(runner->population().size()), 0.75,0.55,0.52,1);
         }
         curY -= layout.gapXL();
         drawText(renderer, px+layout.wPct(10), curY, layout.fontBody(), "R=reset  Space=stop", 0.6,0.62,0.68,1);
