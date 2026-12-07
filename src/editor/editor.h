@@ -4,6 +4,7 @@
 #include "robot/robot.h"
 #include "editor/robot_design.h"
 #include "simulation_runner.h"
+#include "champion_replay.h"
 #include "editor/ui/ui_types.h"
 #include "editor/ui/ui_manager.h"
 #include <string>
@@ -11,6 +12,9 @@
 #include <unordered_map>
 
 namespace mech {
+
+// Which robot the best-robot preview window shows while simulating.
+enum class PreviewMode { Live, Replay };
 
 class Editor {
 public:
@@ -46,6 +50,14 @@ public:
     void commitPropertyEdit(const std::string& fieldName, const std::string& value, int partId);
     void beginEditField(const std::string& fieldName, const std::string& currentValue, int partId);
     void togglePartShape(int partId);
+
+    // Best-robot preview window
+    void togglePreview() { _previewVisible = !_previewVisible; }
+    void cyclePreviewMode() {
+        _previewMode = (_previewMode == PreviewMode::Live) ? PreviewMode::Replay : PreviewMode::Live;
+    }
+    bool isPreviewVisible() const { return _previewVisible; }
+    PreviewMode previewMode() const { return _previewMode; }
 
     // Accessors for UI manager
     Renderer* renderer() { return &_renderer; }
@@ -122,6 +134,16 @@ private:
     // Simulation params
     SimParams _simParams;
 
+    // Best-robot preview window
+    bool _previewVisible = true;
+    PreviewMode _previewMode = PreviewMode::Live;
+    ChampionReplay _replay;
+    Vec2 _previewCam;
+    bool _previewCamValid = false;
+    // Clickable chrome rects (UI pixel space, origin bottom-left), refreshed each frame.
+    UIRect _previewRect{}, _previewLiveTab{}, _previewReplayTab{}, _previewCloseBtn{};
+    bool _previewDrawn = false;
+
     // GLFW callbacks
     static void glfwMouseButtonCb(GLFWwindow* w, int button, int action, int mods);
     static void glfwCursorPosCb(GLFWwindow* w, double x, double y);
@@ -170,6 +192,11 @@ private:
     // Rendering
     void render();
     void renderWorld();
+    const Robot* liveLeader() const;
+    UIRect previewRect() const;
+    void renderPreview();
+    void renderPreviewChrome();
+    bool handlePreviewClick(double mx, double uiY);
 };
 
 } // namespace mech

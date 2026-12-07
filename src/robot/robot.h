@@ -51,6 +51,9 @@ public:
     // Body accessors for rendering (public)
     const std::vector<uint32_t>& bodyIdList() const { return bodyIds; }
     const std::vector<uint32_t>& thrusterIndexList() const { return thrusterIndices; }
+    const std::vector<uint32_t>& jointIndexList() const { return hingeJointIndices; }
+    Joint* jointByIndex(uint32_t idx) const;
+    Thruster* thrusterByIndex(uint32_t idx) const;
     uint32_t chestId() const { return chestBodyId; }
     PhysicsWorld* worldPtr() const { return world; }
     Body* bodyById(uint32_t id) const;
@@ -68,8 +71,6 @@ private:
     std::vector<uint32_t> sensorIndices; // Box2D body ids of contact sensors
 
     // helpers to look up current objects
-    Joint* jointByIndex(uint32_t idx) const;
-    Thruster* thrusterByIndex(uint32_t idx) const;
     Body* sensorBodyByIndex(uint32_t idx) const;
 };
 

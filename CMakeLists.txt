@@ -22,6 +22,7 @@ set(SOURCES
   src/render/renderer.cpp
   src/simulation.cpp
   src/simulation_runner.cpp
+  src/champion_replay.cpp
   src/editor/robot_design.cpp
   src/editor/ui_text.cpp
   src/editor/editor.cpp

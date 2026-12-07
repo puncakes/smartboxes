@@ -1,5 +1,6 @@
 #include "editor/editor.h"
 #include "editor/ui_text.h"
+#include "editor/ui/ui_widgets.h"
 #include "physics.h"
 #include <GLFW/glfw3.h>
 #include <iostream>
@@ -435,6 +436,7 @@ void Editor::onMouseButton(int button, int action, int mods){
     _uiManager.setWindowSize(w,h);
 
     if (_uiManager.onMouseButton(button,action,mods,mx,my)) return;
+    if (button==GLFW_MOUSE_BUTTON_LEFT && action==GLFW_PRESS && handlePreviewClick(mx, _winH - my)) return;
 
     auto lm = _uiManager.layout();
     bool inCanvas = (mx >= lm.canvasX() && mx < lm.canvasX()+lm.canvasW() && (lm.winH - my) >= lm.canvasY() && (lm.winH - my) <= lm.canvasY()+lm.canvasH());
@@ -819,6 +821,8 @@ void Editor::onKey(int key, int scancode, int action, int mods){
     if (key==GLFW_KEY_T) { _tool=Tool::AddThruster; }
     if (key==GLFW_KEY_X) { _tool=Tool::AddSensor; }
     if (key==GLFW_KEY_H) { resetCamera(); }
+    if (key==GLFW_KEY_P && action==GLFW_PRESS) { togglePreview(); }
+    if (key==GLFW_KEY_L && action==GLFW_PRESS) { cyclePreviewMode(); }
     if ((mods & GLFW_MOD_CONTROL) && key==GLFW_KEY_D){
         if (_selType==SelType::Part){
             auto* p=_design.findPart(_selId); if (p){ Vec2 newPos = p->pos + Vec2(0.5,0.5); int nid=-1; if (p->shape==DesignPart::Box) nid=_design.addBox(newPos,p->width,p->height,p->mass); else nid=_design.addCircle(newPos,p->radius,p->mass); auto* np=_design.findPart(nid); if (np){ np->angle=p->angle; np->friction=p->friction; np->restitution=p->restitution; np->name=p->name+"_copy"; } select(SelType::Part,nid); }
@@ -845,6 +849,11 @@ void Editor::render(){
         bool wPressed = (glfwGetKey(_renderer.window(), GLFW_KEY_UP)==GLFW_PRESS || glfwGetKey(_renderer.window(), GLFW_KEY_W)==GLFW_PRESS);
         _simRunner.stepWithInput(_simWorld, _simWorld.timeStep, wPressed);
     }
+    // Only simulate the champion replay when it's actually on screen.
+    if (_previewVisible && _previewMode == PreviewMode::Replay)
+        _replay.update(_simRunner, _simWorld.timeStep);
+    else if (!_simRunner.isRunning())
+        _replay.clear();
     int fbW,fbH; glfwGetFramebufferSize(_renderer.window(), &fbW,&fbH);
     glfwGetWindowSize(_renderer.window(), &_winW,&_winH);
     _renderer.setSize(_winW, _winH);
@@ -868,7 +877,9 @@ void Editor::render(){
     _renderer.pushSubViewport((int)canvasX,(int)canvasY,(int)canvasW,(int)canvasH, left,right,bottom,top);
     renderWorld();
     _renderer.popSubViewport();
+    renderPreview();
     _renderer.pushUI();
+    renderPreviewChrome();
     _uiManager.render();
     _renderer.popUI();
     _renderer.endFrame();
@@ -940,10 +951,8 @@ void Editor::renderWorld(){
         robots.push_back(_simRunner.singleRobot());
     }
 
-    // Find the best robot by fitness (a single robot is trivially the best).
-    const Robot* best = nullptr;
-    double bestFit = -1e9;
-    for (auto* r : robots) if (r->fitness() > bestFit){ bestFit = r->fitness(); best = r; }
+    // Best robot by fitness (a single robot is trivially the best).
+    const Robot* best = liveLeader();
 
     // One shared loop renders every robot's bodies.
     for (auto* robot : robots){
@@ -1059,6 +1068,146 @@ void Editor::renderWorld(){
             _renderer.drawLine(Vec2(left2,0), Vec2(right2,0), 0.3,0.9,0.4,0.25,1);
         }
     }
+}
+
+// Best-robot preview window ----------------------------------------------
+
+const Robot* Editor::liveLeader() const {
+    if (!_simRunner.isRunning()) return nullptr;
+    if (!_simRunner.isPopulationMode()) return _simRunner.singleRobot();
+    const Robot* best = nullptr;
+    double bestFit = -1e300;
+    for (auto& r : _simRunner.population())
+        if (r.fitness() > bestFit){ bestFit = r.fitness(); best = &r; }
+    return best;
+}
+
+UIRect Editor::previewRect() const {
+    auto lm = _uiManager.layout();
+    const double margin = 10.0;
+    double w = lm.canvasW() * 0.32;
+    double h = w * 0.62;
+    double maxH = lm.canvasH() * 0.45;
+    if (h > maxH){ h = maxH; w = h / 0.62; }
+    return UIRect{ lm.canvasX() + lm.canvasW() - w - margin, lm.canvasY() + margin, w, h };
+}
+
+void Editor::renderPreview(){
+    _previewDrawn = false;
+    if (!_previewVisible || !_simRunner.isRunning()) { _previewCamValid = false; return; }
+
+    // Replay only exists for population runs; single-robot mode falls back to live.
+    const bool replay = (_previewMode == PreviewMode::Replay) && _simRunner.isPopulationMode();
+    const Robot* robot = replay ? _replay.robot() : liveLeader();
+
+    _previewRect = previewRect();
+    const UIRect& r = _previewRect;
+    const double titleH = std::max(18.0, _uiManager.layout().rowH());
+    const double viewH = r.h - titleH;
+    if (r.w < 40 || viewH < 30) return;
+    _previewDrawn = true;
+
+    // Smooth follow camera so leader switches glide instead of snapping.
+    if (robot){
+        if (auto* chest = robot->bodyById(robot->chestId())){
+            if (!_previewCamValid){ _previewCam = chest->position; _previewCamValid = true; }
+            else _previewCam = _previewCam + (chest->position - _previewCam) * 0.15;
+        }
+    }
+
+    const double halfH = 2.5;
+    const double halfW = halfH * (r.w / viewH);
+    const double cx = _previewCam.x, cy = std::max(_previewCam.y, halfH - 1.0);
+    const double left = cx - halfW, right = cx + halfW;
+    const double bottom = cy - halfH, top = cy + halfH;
+
+    _renderer.pushSubViewport((int)r.x, (int)r.y, (int)r.w, (int)viewH, left, right, bottom, top);
+    _renderer.drawBox(Vec2(cx, cy), 0.0, halfW * 2.0, halfH * 2.0, 0.07, 0.08, 0.10, 1.0);
+    const double groundTopY = -0.6 + 0.5;
+    _renderer.drawBox(Vec2(0,-0.6), 0.0, 40.0, 1.0, 0.22,0.25,0.30,1.0);
+    _renderer.drawGroundMarkers(groundTopY, left, right);
+
+    if (robot){
+        for (uint32_t bid : robot->bodyIdList()){
+            if (auto* b = robot->bodyById(bid)){
+                bool isChest = (bid == robot->chestId());
+                if (isChest) drawBody(*b, replay ? 0.35 : 1.0, replay ? 0.85 : 0.85, replay ? 1.0 : 0.25, 1.0);
+                else drawBody(*b, 0.55, 0.56, 0.60, 1.0);
+            }
+        }
+        for (uint32_t ji : robot->jointIndexList()){
+            auto* j = robot->jointByIndex(ji);
+            if (!j || !j->a || !j->b) continue;
+            Vec2 wa = j->a->getWorldPoint(j->localAnchorA);
+            drawJoint(wa, j->b->getWorldPoint(j->localAnchorB), 0.5,0.5,0.55,0.6,1.5);
+            _renderer.drawCircle(wa, 0.08, 1.0,0.85,0.2,1.0);
+        }
+        for (uint32_t ti : robot->thrusterIndexList()){
+            auto* t = robot->thrusterByIndex(ti);
+            if (!t || !t->body) continue;
+            drawThruster(t->body->getWorldPoint(t->localOffset),
+                         t->body->getWorldVector(t->localDirection), t->force, false);
+        }
+    }
+    _renderer.popSubViewport();
+}
+
+void Editor::renderPreviewChrome(){
+    if (!_previewDrawn) return;
+    auto lm = _uiManager.layout();
+    const UIRect& r = _previewRect;
+    const double titleH = std::max(18.0, lm.rowH());
+    const double ts = lm.fontTiny();
+    const bool canReplay = _simRunner.isPopulationMode();
+    const bool replay = (_previewMode == PreviewMode::Replay) && canReplay;
+
+    UIRect title{ r.x, r.y + r.h - titleH, r.w, titleH };
+    ui::fillRect(_renderer, title, 0.11,0.12,0.16,1.0);
+    ui::outlineRect(_renderer, r, 0.35,0.38,0.48,1.0, 1.0);
+
+    // Live | Replay tabs on the left, close button on the right.
+    const double pad = 3.0;
+    const double tabH = titleH - 2*pad;
+    const double tabW = std::max(measureText("Replay", lm.fontSmall()) + 12.0, 46.0);
+    _previewLiveTab   = UIRect{ title.x + pad, title.y + pad, tabW, tabH };
+    _previewReplayTab = UIRect{ _previewLiveTab.x + tabW + pad, title.y + pad, tabW, tabH };
+    _previewCloseBtn  = UIRect{ title.x + title.w - tabH - pad, title.y + pad, tabH, tabH };
+    ui::drawToggle(_renderer, _previewLiveTab, "Live", !replay, lm.uiScale, _winH);
+    if (canReplay) ui::drawToggle(_renderer, _previewReplayTab, "Replay", replay, lm.uiScale, _winH);
+    else _previewReplayTab = UIRect{};
+    ui::drawButton(_renderer, _previewCloseBtn, "x", false, lm.uiScale, _winH);
+
+    // Info line: right of the tabs in the title strip.
+    std::ostringstream oss;
+    oss << std::fixed << std::setprecision(2);
+    if (replay){
+        if (_simRunner.champion() && _replay.active())
+            oss << "Best gen " << _simRunner.championGeneration()
+                << " | fit " << _simRunner.championFitness()
+                << " | t " << std::setprecision(1) << _replay.time()
+                << "/" << _simRunner.config().duration << "s";
+        else
+            oss << "Waiting for gen " << _simRunner.generation() << " to finish...";
+    } else {
+        const Robot* lead = liveLeader();
+        if (_simRunner.isPopulationMode()) oss << "Gen " << _simRunner.generation() << " | ";
+        oss << "fit " << (lead ? lead->fitness() : 0.0);
+    }
+    double infoX = (canReplay ? _previewReplayTab.x + tabW : _previewLiveTab.x + tabW) + 2*pad;
+    double infoMaxW = _previewCloseBtn.x - pad - infoX;
+    if (infoMaxW > 10){
+        ui::drawLabel(_renderer, infoX, title.y + (titleH - 7*ts)*0.5, ts,
+                      ui::fitText(oss.str(), ts, infoMaxW), 0.78,0.80,0.88);
+    }
+}
+
+bool Editor::handlePreviewClick(double mx, double uiY){
+    if (!_previewDrawn) return false;
+    if (_previewCloseBtn.contains(mx, uiY)) { _previewVisible = false; return true; }
+    if (_previewLiveTab.contains(mx, uiY)) { _previewMode = PreviewMode::Live; return true; }
+    if (_previewReplayTab.w > 0 && _previewReplayTab.contains(mx, uiY)) { _previewMode = PreviewMode::Replay; return true; }
+    // Swallow clicks inside the window so they don't hit the canvas beneath.
+    return _previewRect.contains(mx, uiY);
 }
 
 void Editor::run(){

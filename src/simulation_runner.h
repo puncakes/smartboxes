@@ -63,6 +63,16 @@ public:
     Robot* singleRobot() { return _singleRobot.get(); }
     const Robot* singleRobot() const { return _singleRobot.get(); }
 
+    // Best-ever network captured at the end of each generation (population mode).
+    const INetwork* champion() const { return _champion.get(); }
+    double championFitness() const { return _championFitness; }
+    int championGeneration() const { return _championGen; }
+    int championVersion() const { return _championVersion; }
+
+    const RobotDesign& design() const { return _design; }
+    int inputCount() const { return _inputCount; }
+    int outputCount() const { return _outputCount; }
+
     // Ground helper - shared by both callers
     static void ensureGround(PhysicsWorld& world);
 
@@ -81,6 +91,11 @@ private:
     double _totalTime = 0.0;
     double _genTime = 0.0;
     int _generation = 0;
+
+    std::unique_ptr<INetwork> _champion;
+    double _championFitness = -1e100;
+    int _championGen = -1;
+    int _championVersion = 0;
 
     void clearWorldDynamics(PhysicsWorld& world);
     void createSingle(PhysicsWorld& world);

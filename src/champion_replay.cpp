@@ -1,0 +1,44 @@
+#include "champion_replay.h"
+#include "simulation_runner.h"
+
+namespace mech {
+
+void ChampionReplay::clear() {
+    if (!_robot && _seenVersion == -1) return;
+    _robot.reset();
+    _world.clearDynamic();
+    _seenVersion = -1;
+    _t = 0.0;
+}
+
+void ChampionReplay::rebuild(const SimulationRunner& runner) {
+    _robot.reset();
+    _world.clearDynamic();
+    _world.gravity = runner.config().gravity;
+    _world.timeStep = runner.config().timeStep;
+    SimulationRunner::ensureGround(_world);
+
+    _robot = std::make_unique<Robot>(runner.inputCount(), runner.outputCount());
+    _robot->setNetwork(runner.champion()->clone());
+    _robot->buildFromDesignOffset(_world, runner.design(), Vec2(0, 0), 0);
+    _seenVersion = runner.championVersion();
+    _t = 0.0;
+}
+
+void ChampionReplay::update(const SimulationRunner& runner, double dt) {
+    if (!runner.isRunning() || !runner.isPopulationMode() || !runner.champion()) {
+        clear();
+        return;
+    }
+    if (!_robot || runner.championVersion() != _seenVersion ||
+        _t >= runner.config().duration) {
+        rebuild(runner);
+    }
+
+    auto outputs = _robot->network().compute(_robot->getInputs());
+    _robot->applyOutputs(outputs);
+    _world.step();
+    _t += dt;
+}
+
+} // namespace mech

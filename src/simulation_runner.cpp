@@ -78,6 +78,18 @@ void SimulationRunner::evolvePopulation(PhysicsWorld& world) {
     std::vector<double> fits;
     fits.reserve(_population.size());
     for (auto& r : _population) fits.push_back(r.fitness());
+    // Capture the best-ever network before the strategy replaces the population.
+    // _championGen uses the same numbering as generation() (the gen being evaluated).
+    bool newChampion = false;
+    for (auto& r : _population) {
+        if (r.hasNetwork() && r.fitness() > _championFitness) {
+            _championFitness = r.fitness();
+            _champion = r.network().clone();
+            _championGen = _generation;
+            newChampion = true;
+        }
+    }
+    if (newChampion) ++_championVersion;
     if (_strategy) _strategy->setFitnesses(fits);
     if (_strategy) _strategy->nextGeneration();
     rebuildFromGa(world);
@@ -145,6 +157,10 @@ void SimulationRunner::stop(PhysicsWorld& world) {
     _singleRobot.reset();
     _population.clear();
     _strategy.reset();
+    _champion.reset();
+    _championFitness = -1e100;
+    _championGen = -1;
+    ++_championVersion;
     _genTime = 0.0;
     std::cout << "Simulation stopped, back to editing.\n";
 }
