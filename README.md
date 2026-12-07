@@ -10,12 +10,12 @@ evolving neural networks that control 2D physics-based robots.
 | Window / input | GLFW | glfw (1) |
 | Rendering | OpenGL immediate mode (glBegin/glEnd) | none (system OpenGL) |
 | Math | Custom Vec2/Mat3/Mat4/Rng | none |
-| Physics | Custom 2D rigid-body engine (contacts, joints, thrusters) | none |
+| Physics | Thin wrapper over Box2D 3.x (bodies, hinge motors, thrusters, terrain chains, ray casts) | box2d |
 | Neural networks | Custom NEAT genome + feed-forward net | none |
 | Genetic algorithm | Custom NEAT speciation (k-means), crossover, mutation | none |
 
-Only **GLFW** is an external dependency (for window creation and input). Everything else —
-physics, rendering, neural networks, evolution — is self-written.
+External dependencies are **GLFW** (window/input) and **Box2D** (physics). Everything else —
+rendering, terrain, neural networks, evolution, JSON, UI — is self-written.
 
 ## Build
 
@@ -23,7 +23,7 @@ Requires CMake and GLFW:
 
 ```bash
 # macOS (Homebrew)
-brew install cmake glfw
+brew install cmake glfw box2d
 
 # Linux (Ubuntu/Debian)
 sudo apt-get install cmake libglfw3-dev libgl1-mesa-dev
@@ -59,7 +59,52 @@ Save the best network and continue from it later:
 for NEAT, or the saved weights as the mean for OpenAI-ES. The strategy switches to the one stored in the file.
 The network's input/output counts must match the design (`--design`); if they don't, it exits with an error.
 
-Other flags: `--width N`, `--height N`, `--help`.
+Other flags: `--fitness FILE`, `--duration S`, `--population N`, `--width N`, `--height N`, `--help`.
+
+## Terrain and vision
+
+Robots can train on more than flat ground. The default is the legacy flat 40 m ground.
+
+```bash
+# Generated terrain: flat | hills | stairs | gaps | rubble | slope | mixed
+./neuralmech --headless --generations 100 --terrain-gen stairs,seed=3,difficulty=0.5,length=40 \
+             --design example_robot_vision.json --fitness fitness_terrain_walk.json
+# A saved terrain file (see terrain_*.json), or write a generated one out:
+./neuralmech --terrain terrain_gaps.json
+./neuralmech --terrain-gen hills,seed=9 --save-terrain my_hills.json
+# Generalization: a new terrain every generation, difficulty ramping 0 -> 0.8 over 150
+# generations; the champion is chosen on fixed validation terrains
+./neuralmech --headless --generations 200 --terrain-random --terrain-gen mixed,length=30 \
+             --curriculum 0:0.8:150 --validate-every 5 --design example_robot_vision.json \
+             --fitness fitness_terrain_walk.json --save-network terrain_walker.json
+```
+
+- **Terrain** (`neuralmech-terrain` JSON): ground polylines (solid below, Box2D one-sided chains),
+  static box obstacles, a spawn point, an optional finish line, and `killY` (falling below it,
+  e.g. into a gap, counts as a fall). Generated terrains store their generator params and are
+  rebuilt from them; hand-edited ones store the geometry.
+- **Ray sensor** (editor: *Sensors → Ray Sensor*, key **Y**): a fan of rays from a point on a part.
+  Each ray is one network input, `1 - distance/range` (1 = touching, 0 = nothing in range). Rays
+  see terrain only, never other robots. *Gimballed* (default) keeps the fan level; *Body* rotates
+  it with the part. The *Vision rays* render layer shows the leader's rays and hit points.
+- **Network inputs** are robot-relative and normalized (layout v2): joint angles/speeds, part
+  poses and velocities in the chest frame, chest tilt as sin/cos, thrusters, contact sensors, ray
+  sensors, and chest height above the terrain. Networks saved by older builds (layout v1) are
+  rejected on load and need retraining.
+- **Fitness on terrain**: height terms and the fall test are measured relative to the ground
+  under the chest. Terrain terms: *Course Progress* (fraction of spawn→finish covered), *Finish
+  Bonus*, *Stuck* (time without progress), *Chest Contact*. Use the *Terrain* preset or
+  `fitness_terrain_walk.json`. With *Stop scoring on fall*, a generation ends early once every robot
+  has fallen (scores are unaffected).
+- **Robot options**: per-joint angle limits (*Limits* in joint properties) and design-level
+  *Self-collision* (a robot's own parts collide; hinged pairs excepted).
+- **Editor**: the *Terrain* menu picks a generator type (New Seed, Harder/Easier, Load/Save). The
+  properties panel has seed/difficulty/length and *Training: new seed each gen*. **Tab** (or
+  *Terrain → Edit Terrain*) switches the canvas to terrain editing: drag vertices, obstacles and the
+  spawn/finish markers, Shift+click a surface to add a vertex, Del to remove. Terrain edits have
+  their own undo history.
+- `--screenshot FILE [--screenshot-frames N] [--screenshot-run]` renders the editor and saves a PNG
+  (handy for checking terrain/sensor setups without interacting).
 
 ## Robot Editor
 
@@ -83,6 +128,7 @@ A visual editor to design custom robot morphologies and test them with physics:
     **Watch Loaded Network** (plays it on the robot with no evolution, looping every generation duration),
     **Clear Loaded Network**
   - *View*: Home (reset camera), Zoom In/Out, Toggle Preview, Render Options... (opens the Render tab)
+- **Right panel tabs**: **Robot** (selection editor; with nothing selected, robot settings plus collapsible *Parts* / *Attachments* lists), **Train** (simulation, NEAT/ES and fitness settings; switches here automatically to show live stats while a run is active), **Terrain** (generator, course markers, geometry editing; selected automatically by **Tab**), **Render**. Section headers collapse on click; the mouse wheel scrolls a tab when it overflows.
 - **Right properties panel (hierarchical, context-sensitive)**: shows a text-based tree for the currently selected part. When nothing is selected it lists all parts/joints/thrusters (click to select) and a **Simulation Params** section (population, duration, time step, generations, mutation chance, strategy). When a part is selected it shows collapsible sections (`Transform`, `Physics`, `Size`) with editable numeric fields (click a value to type a new number, **Enter** to commit, **Esc** to cancel). When multiple parts are selected it shows bulk-edit fields (mass/friction for all) and group delete/move. Joints show anchor, motor `Max Force`/`Max Speed` and `Enabled`; thrusters show local offset/direction and `Max Force`. All edits are applied live.
 - **Render tab** (right panel, next to *Properties*): live drawing options, usable while the sim runs. Every layer (ground, ground markers, grid/axes, bodies, joints, thrusters, thruster flames, sensors) has a **Visible** checkbox and an **Opacity** slider. *Population*: show all / leader only / top N robots, plus a ghost-opacity slider for non-leaders. *Dead robots* (fitness no longer updating: the robot fell with *Stop scoring on fall* on in the fitness editor): Show / Fade (own opacity slider) / Hide; optional grey-red tint; hide their joints/thrusters/sensors/overlays; *Count fallen as dead* also treats fallen robots as dead when scoring continues. Hidden dead robots don't count toward Top N, and the leader is always shown. While running, the Properties tab shows a `Dead: n / N` count. *Bodies*: color by default / fitness (heatmap) / per robot, plus optional outlines. *Overlays*: leader trail, velocity vectors, joint motor-speed coloring (blue = reverse, red = forward), center-of-mass markers. *Scale*: thruster flame length and joint line width. Settings are saved to `render_settings.json` in the working directory and restored on the next launch; **Reset to defaults** restores the original look. Selected design items are always drawn, even when their layer is hidden.
 - **Save / Load**: designs are serialized to JSON (`robot.json` by default, any path via the dialog). Example: `File → Save As...` then type `mybot.json`, `File → Load...`. The JSON contains parts, joints, thrusters, gravity and is human-readable.

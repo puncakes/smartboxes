@@ -64,6 +64,8 @@ FileDialog::FileDialog() {
     state(FileDialogPurpose::Fitness).filename = "fitness.json";
     state(FileDialogPurpose::Network).lastPath = "network.json";
     state(FileDialogPurpose::Network).filename = "network.json";
+    state(FileDialogPurpose::Terrain).lastPath = "terrain.json";
+    state(FileDialogPurpose::Terrain).filename = "terrain.json";
 }
 
 // ---------------------------------------------------------------------------
@@ -334,7 +336,8 @@ void FileDialog::render(Renderer& r, const LayoutMetrics& lm) {
     drawUIRectOutline(r, d.x, d.y, d.w, d.h, 0.30, 0.31, 0.38, 1, 1);
 
     const char* what = (_purpose == FileDialogPurpose::Fitness) ? "Fitness Function"
-                     : (_purpose == FileDialogPurpose::Network) ? "Network" : "Robot Design";
+                     : (_purpose == FileDialogPurpose::Network) ? "Network"
+                     : (_purpose == FileDialogPurpose::Terrain) ? "Terrain" : "Robot Design";
     drawText(r, d.x + pad, g.titleY, lm.fontTitle(), std::string(_save ? "Save " : "Load ") + what, 0.95, 0.96, 0.98, 1);
     double sepY = g.titleY - lm.hPct(8);
     drawUILine(r, d.x + lm.wPct(12), sepY, d.x + d.w - lm.wPct(12), sepY, 0.25, 0.26, 0.32, 1, 1);

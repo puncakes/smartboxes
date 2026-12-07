@@ -2,8 +2,35 @@
 #include "mech_math.h"
 #include "evolution/evolution_strategy_type.h"
 #include "evolution/fitness_config.h"
+#include "terrain/terrain.h"
+#include <cmath>
+#include <cstdint>
 
 namespace mech {
+
+// Training environment. With `procedural` on, the terrain is regenerated from
+// `gen` at every generation (the whole population shares one terrain per
+// generation so it is compared fairly); the champion is then chosen on a fixed
+// validation set because raw fitness is not comparable across terrains.
+struct EnvironmentConfig {
+    bool procedural = false;
+    GeneratorParams gen;            // type/length/difficulty; gen.seed is unused (see seed)
+    uint64_t seed = 1;              // terrain seed for generation g = mix(seed, g)
+    struct Curriculum {
+        bool enabled = false;
+        double start = 0.0, end = 1.0;  // difficulty ramps linearly start -> end
+        int generations = 100;          // ... over this many generations, then holds
+    } curriculum;
+    int validateEvery = 5;          // generations between validation runs
+    int validationTerrains = 3;     // fixed seeds, at the final difficulty
+
+    double difficultyAt(int generation) const {
+        if (!curriculum.enabled) return gen.difficulty;
+        const double t = curriculum.generations > 0 ? std::min(1.0, (double)generation / curriculum.generations) : 1.0;
+        return curriculum.start + (curriculum.end - curriculum.start) * t;
+    }
+    double finalDifficulty() const { return curriculum.enabled ? curriculum.end : gen.difficulty; }
+};
 
 struct EvolutionConfig {
     EvoStrategyType strategy = EvoStrategyType::NEAT;
@@ -15,6 +42,7 @@ struct EvolutionConfig {
     int generations = 0;        // 0 = run forever
 
     FitnessConfig fitness;      // weighted-sum fitness (default: legacy max height x10)
+    EnvironmentConfig env;      // terrain randomization / curriculum
 
     // NEAT-specific
     struct NeatParams {

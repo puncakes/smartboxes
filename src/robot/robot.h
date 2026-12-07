@@ -4,11 +4,15 @@
 #include "evolution/i_network.h"
 #include "evolution/neat/neat_genome.h"
 #include "evolution/fitness_config.h"
+#include "robot/input_layout.h"
+#include "editor/robot_design.h"
 #include <vector>
 #include <cstdint>
 #include <memory>
 
 namespace mech {
+
+struct TerrainDesign;
 
 class Robot {
 public:
@@ -23,14 +27,21 @@ public:
     // Build from an editable design. ownerId is used for collision filtering:
     // robots with different ownerIds do not collide.
     void buildFromDesign(PhysicsWorld& world, const class RobotDesign& design, double startX = 0.0, double startY = 0.0, int ownerId = -1);
-    void buildFromDesignOffset(PhysicsWorld& world, const class RobotDesign& design, Vec2 offset, int ownerId = -1);
+    // collisionSlot: distinct per robot within a world; used when the design
+    // enables self-collision (see Body::collisionSlot).
+    void buildFromDesignOffset(PhysicsWorld& world, const class RobotDesign& design, Vec2 offset, int ownerId = -1,
+                               int collisionSlot = 0);
 
+    // Fills inputs in buildInputLayout() order (padded/truncated to inputCount).
     std::vector<double> getInputs() const;
+    const std::vector<InputChannel>& inputLayout() const { return _layout; }
     void applyOutputs(const std::vector<double>& outputs);
 
     // Accumulate one step of fitness stats and refresh fitness().
-    void updateScore(const FitnessConfig& cfg);
-    void finalizeScore(const FitnessConfig& cfg);
+    // terrain may be null (flat legacy ground assumed).
+    void updateScore(const FitnessConfig& cfg, const TerrainDesign* terrain = nullptr);
+    // duration > 0: pad an early-ended episode to full length first.
+    void finalizeScore(const FitnessConfig& cfg, double duration = 0.0);
 
     double fitness() const { return _network ? _network->fitness() : 0.0; }
     void setFitness(double f) { if (_network) _network->setFitness(f); }
@@ -54,6 +65,10 @@ public:
     const std::vector<uint32_t>& thrusterIndexList() const { return thrusterIndices; }
     const std::vector<uint32_t>& jointIndexList() const { return hingeJointIndices; }
     const std::vector<Body*>& sensorList() const { return _sensors; }
+
+    // Ray sensor results from the last getInputs() call, for drawing.
+    struct RayVis { Vec2 from, to; bool hit = false; double proximity = 0.0; };
+    const std::vector<RayVis>& rayVis() const { return _rayVis; }
     Joint* jointByIndex(uint32_t idx) const;
     Thruster* thrusterByIndex(uint32_t idx) const;
     uint32_t chestId() const { return chestBodyId; }
@@ -79,6 +94,17 @@ private:
     std::vector<Body*> _bodies;
     std::vector<Body*> _sensors;
     Body* _chest = nullptr;
+
+    // Network input channels (see input_layout.h), built from the design.
+    std::vector<InputChannel> _layout;
+
+    struct RaySensorRt {
+        Body* host = nullptr;
+        DesignRaySensor cfg;
+        int visBase = 0; // first index into _rayVis
+    };
+    std::vector<RaySensorRt> _raySensors;
+    mutable std::vector<RayVis> _rayVis;
 
     void clearParts();
     void addPart(Body* b);

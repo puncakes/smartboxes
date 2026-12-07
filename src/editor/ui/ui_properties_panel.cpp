@@ -6,102 +6,77 @@
 #include "editor/robot_design.h"
 #include <sstream>
 #include <iomanip>
+#include <algorithm>
 #include <GLFW/glfw3.h>
 
 namespace mech {
 
-void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Editor& editor) {
-    double px = layout.rightPanelX0();
-    // Title and line already in layout statics, but we need to draw panel-specific simRunning vs normal
-    if (editor.isSimRunning()) {
-        // Replicate original simRunning rendering (still uses direct draws)
-        double pyTop = layout.rightContentTop();
-        double curY = pyTop - layout.gapXL();
-        drawText(renderer, px+layout.wPct(10), curY, layout.fontTitle(), "Properties", 0.95,0.96,0.98,1);
-        curY -= layout.gapXS();
-        drawUILine(renderer, px+layout.wPct(10), curY, px+layout.rightPanelW()-layout.wPct(10), curY, 0.24,0.25,0.30,1,1);
-        curY -= layout.gapL();
-        auto* runner = editor.getSimRunner();
-        if (runner){
-            std::string stratName = runner->isPlayback() ? "Playback" : runner->strategy() ? runner->strategy()->name() : "NEAT";
-            drawText(renderer, px+layout.wPct(10), curY, layout.fontMedium(), stratName + " Gen "+std::to_string(runner->generation()), 0.65,0.85,0.55,1);
-            curY -= layout.gapL();
-            double bestFit = 0;
-            if (runner->strategy()) bestFit = runner->strategy()->bestFitness();
-            else if (runner->ga().bestGenome()) bestFit = runner->ga().bestGenome()->fitness;
-            drawText(renderer, px+layout.wPct(10), curY, layout.fontBody(), "Best: "+std::to_string(bestFit).substr(0,6), 0.85,0.85,0.9,1);
-            curY -= layout.gapL();
-            auto* sp = editor.getSimParams();
-            int pop = sp? sp->population : 0;
-            drawText(renderer, px+layout.wPct(10), curY, layout.fontBody(), "Pop: "+std::to_string(pop)+" Time:"+std::to_string(runner->genTime()).substr(0,4), 0.7,0.7,0.75,1);
-            int dead = 0;
-            for (auto& r : runner->population()) if (editor.isRobotDead(r)) ++dead;
-            curY -= layout.gapL();
-            drawText(renderer, px+layout.wPct(10), curY, layout.fontBody(), "Dead: "+std::to_string(dead)+" / "+std::to_string(runner->population().size()), 0.75,0.55,0.52,1);
-        }
-        curY -= layout.gapXL();
-        drawText(renderer, px+layout.wPct(10), curY, layout.fontBody(), "R=reset  Space=stop", 0.6,0.62,0.68,1);
-        curY -= layout.gapL();
-        auto* design = editor.getDesign();
-        std::ostringstream oss;
-        oss<<"Parts: "<<(design?design->parts.size():0)<<"  Joints: "<<(design?design->joints.size():0)<<"  Thrusters: "<<(design?design->thrusters.size():0);
-        drawText(renderer, px+layout.wPct(10), curY, layout.fontSmall(), oss.str(), 0.55,0.56,0.62,1);
-        return;
+PropertiesLayout::Layout PropertiesPanel::layout(const LayoutMetrics& lm, Editor& editor, RightTab tab) {
+    double& scroll = _scroll[tabIndex(tab)];
+    auto lyt = PropertiesLayout::build(lm, editor, tab, scroll, _collapsed);
+    const double maxScroll = std::max(0.0, lyt.contentH - lyt.clip.h);
+    if (scroll > maxScroll) {           // content shrank (collapse, resize, selection change)
+        scroll = maxScroll;
+        lyt = PropertiesLayout::build(lm, editor, tab, scroll, _collapsed);
     }
+    return lyt;
+}
 
-    // Build single source layout for all interactive geometry
-    auto lyt = PropertiesLayout::build(layout, editor);
+bool PropertiesPanel::handleScroll(double yoff, const LayoutMetrics& lm, Editor& editor, RightTab tab) {
+    _scroll[tabIndex(tab)] = std::max(0.0, _scroll[tabIndex(tab)] - yoff * lm.rowH() * 2.0);
+    layout(lm, editor, tab); // clamps
+    return true;
+}
 
-    // Draw headers (background + text)
+static void rowIcon(const Editor& editor, SelType t, int id, double& r, double& g, double& b) {
+    switch (t) {
+    case SelType::Part: {
+        auto* p = editor.getDesign() ? editor.getDesign()->findPart(id) : nullptr;
+        bool box = !p || p->shape == DesignPart::Box;
+        r = box ? 0.45 : 0.88; g = box ? 0.7 : 0.58; b = box ? 0.88 : 0.42; break;
+    }
+    case SelType::Joint:     r = 0.88; g = 0.82; b = 0.22; break;
+    case SelType::Thruster:  r = 0.88; g = 0.35; b = 0.16; break;
+    case SelType::Sensor:    r = 0.9;  g = 0.7;  b = 0.3;  break;
+    case SelType::RaySensor: r = 0.3;  g = 0.85; b = 0.95; break;
+    default:                 r = g = b = 0.6; break;
+    }
+}
+
+void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Editor& editor, RightTab tab) {
+    double px = layout.rightPanelX0();
+    auto lyt = this->layout(layout, editor, tab);
+    double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
+    const double uiY = layout.winH - my;
+
     for (auto& h : lyt.headers) {
-        drawUIRect(renderer, h.bgRect.x, h.bgRect.y, h.bgRect.w, h.bgRect.h, 0.19,0.20,0.27,1);
+        const bool hov = !h.id.empty() && h.bgRect.contains(mx, uiY);
+        drawUIRect(renderer, h.bgRect.x, h.bgRect.y, h.bgRect.w, h.bgRect.h, hov?0.23:0.19, hov?0.24:0.20, hov?0.32:0.27, 1);
         ui::drawLabel(renderer, h.textX, h.textY, layout.fontMedium(), h.text, 0.9,0.92,0.98);
     }
-    // Draw static texts (labels, section titles, values)
     for (auto& s : lyt.statics) {
         double sc = s.fontScale != 0 ? s.fontScale : layout.fontBody();
-        // Map fontScale already set
-        ui::drawLabel(renderer, s.x, s.y, sc, s.text, s.r, s.g, s.b);
+        ui::drawLabel(renderer, s.x, s.y, sc, ui::fitText(s.text, sc, px + layout.rightPanelW() - s.x - layout.wPct(6)), s.r, s.g, s.b);
     }
-    // Draw lines
     for (auto& ln : lyt.lines) {
         drawUILine(renderer, ln.x0, ln.y0, ln.x1, ln.y1, ln.r, ln.g, ln.b, ln.a, 1);
     }
-
-    // Draw fields
     for (auto& f : lyt.fields) {
         bool active = editor.isEditingField() && editor.getEditFieldName()==f.name && editor.getEditPartId()==f.partId;
         ui::drawTextField(renderer, f.rect, f.value, active ? editor.fieldEdit() : nullptr, layout.winH, layout.uiScale);
-        // Special hint for multiMass
         if (f.name=="multiMass") {
             drawText(renderer, px+layout.wPct(100)+layout.wPct(4), f.labelY+layout.hPct(2), layout.fontTiny(), "(set all)", 0.5,0.51,0.55,1);
         }
     }
-
-    // Draw list rows
     for (auto& r : lyt.rows) {
-        double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
-        double uiY = layout.winH - my;
-        bool sel = false;
-        if (r.type==SelType::Part && editor.getSelType()==SelType::Part && editor.getSelId()==r.id) sel=true;
-        else if (r.type==SelType::Joint && editor.getSelType()==SelType::Joint && editor.getSelId()==r.id) sel=true;
-        else if (r.type==SelType::Thruster && editor.getSelType()==SelType::Thruster && editor.getSelId()==r.id) sel=true;
-        else if (r.type==SelType::Sensor && editor.getSelType()==SelType::Sensor && editor.getSelId()==r.id) sel=true;
-        bool hov = r.rect.contains(mx, uiY) || sel;
+        const bool sel = editor.getSelType()==r.type && editor.getSelId()==r.id;
+        const bool hov = r.rect.contains(mx, uiY) || sel;
         if (hov) drawUIRect(renderer, r.rect.x, r.rect.y, r.rect.w, r.rect.h, sel?0.28:0.20, sel?0.35:0.21, sel?0.45:0.28,1);
-        std::string label = r.displayLabel;
-        // For parts, also draw icon
-        if (r.type==SelType::Part) {
-            auto* p = editor.getDesign()? editor.getDesign()->findPart(r.id) : nullptr;
-            if (p) drawUIRect(renderer, r.rect.x+layout.wPct(2), r.rect.y+layout.hPct(3), layout.wPct(8), layout.hPct(8), p->shape==DesignPart::Box?0.4:0.8, 0.6,0.7,1);
-            drawText(renderer, r.rect.x+layout.wPct(14), r.rect.y+layout.hPct(4), layout.fontBody(), label, hov?0.95:0.78,0.78,0.80,1);
-        } else {
-            drawText(renderer, r.rect.x+layout.wPct(4), r.rect.y+layout.hPct(4), layout.fontSmall(), label, hov?0.95:0.78,0.78,0.80,1);
-            if (r.type==SelType::Sensor) {
-                drawUIRect(renderer, r.rect.x+layout.wPct(2), r.rect.y+layout.hPct(3), layout.wPct(8), layout.hPct(8), 0.9,0.7,0.3,1);
-                drawText(renderer, r.rect.x+layout.wPct(14), r.rect.y+layout.hPct(4), layout.fontBody(), label, hov?0.95:0.78,0.78,0.80,1);
-            }
-        }
+        double ir, ig, ib; rowIcon(editor, r.type, r.id, ir, ig, ib);
+        drawUIRect(renderer, r.rect.x+layout.wPct(2), r.rect.y+layout.hPct(3), layout.wPct(8), layout.hPct(8), ir, ig, ib, 1);
+        const double fs = layout.fontSmall();
+        drawText(renderer, r.rect.x+layout.wPct(14), r.rect.y+layout.hPct(4), fs,
+                 ui::fitText(r.displayLabel, fs, r.rect.w - layout.wPct(16)), hov?0.95:0.78,0.78,0.80,1);
     }
 
     // Draw buttons
@@ -110,6 +85,18 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
         if (b.id=="jointMotorToggle") {
             auto* j = editor.getDesign()? editor.getDesign()->findJoint(editor.getSelId()) : nullptr;
             highlighted = j ? j->motorEnabled : false;
+        } else if (b.id=="jointLimitToggle") {
+            auto* j = editor.getDesign()? editor.getDesign()->findJoint(editor.getSelId()) : nullptr;
+            highlighted = j ? j->limitEnabled : false;
+        } else if (b.id=="selfCollisionToggle") {
+            highlighted = editor.getDesign() && editor.getDesign()->selfCollision;
+        } else if (b.id=="terrainRandomToggle") {
+            highlighted = editor.terrainRandomize();
+        } else if (b.id=="rayWorldToggle") {
+            auto* rs = editor.getDesign()? editor.getDesign()->findRaySensor(editor.getSelId()) : nullptr;
+            highlighted = rs ? rs->worldAligned : false;
+        } else if (b.id=="terrainEditToggle") {
+            highlighted = editor.terrainEditMode();
         } else if (b.id=="strategyToggle") {
             auto* sp = editor.getSimParams();
             highlighted = sp && sp->strategy == EvoStrategyType::OpenAI_ES;
@@ -129,20 +116,24 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
         ui::drawButton(renderer, b.rect, b.label, highlighted, layout.uiScale, layout.winH);
     }
 
-    // Bottom tip
-    drawUILine(renderer, px+layout.wPct(8), layout.hPct(52), px+layout.rightPanelW()-layout.wPct(8), layout.hPct(52), 0.20,0.21,0.27,1,1);
-    ui::drawLabel(renderer, px+layout.wPct(10), layout.hPct(38), layout.fontTiny(), "Tip: drag parts in canvas", 0.45,0.46,0.52);
-    ui::drawLabel(renderer, px+layout.wPct(10), layout.hPct(26), layout.fontTiny(), "Scroll to zoom, right-drag to pan", 0.45,0.46,0.52);
 }
 
-bool PropertiesPanel::handleMouseButton(Editor& editor, int button,int action,int mods,double mx,double my, const LayoutMetrics& layout){
+bool PropertiesPanel::handleMouseButton(Editor& editor, int button,int action,int mods,double mx,double my,
+                                        const LayoutMetrics& layout, RightTab tab){
     if (button!=GLFW_MOUSE_BUTTON_LEFT || action!=GLFW_PRESS) return false;
-    if (editor.isSimRunning()) return false;
     double uiY = layout.winH - my;
     double px = layout.rightPanelX0();
     if (mx < px) return false;
 
-    auto lyt = PropertiesLayout::build(layout, editor);
+    auto lyt = this->layout(layout, editor, tab);
+    for (auto& h : lyt.headers) {
+        if (!h.id.empty() && h.bgRect.contains(mx, uiY)) {
+            _collapsed[h.id] = h.open;   // toggle
+            this->layout(layout, editor, tab); // re-clamp scroll
+            return true;
+        }
+    }
+    if (editor.isSimRunning()) return false;
 
     for (auto& f : lyt.fields) {
         if (f.rect.contains(mx, uiY)) {
@@ -179,6 +170,43 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button,int action,in
             } else if (b.id=="esRankNormToggle") {
                 auto* sp = editor.getSimParams();
                 if (sp) sp->esRankNorm = !sp->esRankNorm;
+                return true;
+            } else if (b.id=="jointLimitToggle") {
+                auto* j = editor.getDesign()? editor.getDesign()->findJoint(editor.getSelId()) : nullptr;
+                if (j) j->limitEnabled = !j->limitEnabled;
+                return true;
+            } else if (b.id=="selfCollisionToggle") {
+                if (auto* d = editor.getDesign()) d->selfCollision = !d->selfCollision;
+                return true;
+            } else if (b.id=="rayWorldToggle") {
+                auto* s = editor.getDesign() ? editor.getDesign()->findRaySensor(editor.getSelId()) : nullptr;
+                if (s) s->worldAligned = !s->worldAligned;
+                return true;
+            } else if (b.id=="terrainTypeCycle") {
+                const TerrainDesign& t = editor.terrain();
+                int cur = t.generator.enabled ? (int)t.generator.type : (int)TerrainGenType::Flat;
+                editor.setTerrainType((TerrainGenType)((cur + 1) % kTerrainGenTypeCount));
+                return true;
+            } else if (b.id=="openFitness") {
+                editor.showFitnessEditor();
+                return true;
+            } else if (b.id=="clearSeed") {
+                editor.clearNetwork();
+                return true;
+            } else if (b.id=="terrainEditToggle") {
+                editor.toggleTerrainEdit();
+                return true;
+            } else if (b.id=="addObstacle") {
+                editor.addTerrainObstacle();
+                return true;
+            } else if (b.id=="addFinish") {
+                editor.addTerrainFinish();
+                return true;
+            } else if (b.id=="terrainRandomToggle") {
+                editor.toggleTerrainRandomize();
+                return true;
+            } else if (b.id=="terrainNewSeed") {
+                editor.newTerrainSeed();
                 return true;
             } else if (b.id=="toggleShape") {
                 editor.togglePartShape(editor.getSelId());

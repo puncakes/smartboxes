@@ -43,6 +43,9 @@ struct DesignJoint {
     double maxMotorSpeed = 8.0;
     bool motorEnabled = true;
     double initialAngle = 0.0;
+    // Angle limits (rad) relative to the design pose.
+    bool limitEnabled = false;
+    double lowerAngle = -1.2, upperAngle = 1.2;
 };
 
 struct DesignThruster {
@@ -60,20 +63,45 @@ struct DesignSensor {
     double radius = 0.25; // sensor circle radius
 };
 
+// Ray-cast "vision" sensor: a fan of `count` rays from a point on the host part.
+// Each ray gives one network input: proximity = 1 - hitDistance/range
+// (1 = touching, 0 = nothing within range). Rays see static terrain only.
+struct DesignRaySensor {
+    int id = -1;
+    int body = -1;                 // host part id
+    Vec2 localOffset = Vec2(0,0);  // origin, host-local
+    double angle = -0.5;           // fan centre direction (rad, 0 = +x/forward, negative = down)
+    double fov = 1.0;              // fan spread (rad); ignored when count == 1
+    int count = 5;                 // number of rays (= network inputs)
+    double range = 3.0;            // metres
+    bool worldAligned = true;      // true: gimballed (angle is in world frame); false: rotates with host
+
+    // World direction angle of ray i given the host's world angle.
+    double rayAngle(int i, double hostAngle) const {
+        double a = worldAligned ? angle : angle + hostAngle;
+        if (count > 1) a += fov * ((double)i / (count - 1) - 0.5);
+        return a;
+    }
+};
+
 class RobotDesign {
 public:
     std::vector<DesignPart> parts;
     std::vector<DesignJoint> joints;
     std::vector<DesignThruster> thrusters;
     std::vector<DesignSensor> sensors;
+    std::vector<DesignRaySensor> raySensors;
 
     int nextPartId = 0;
     int nextJointId = 0;
     int nextThrusterId = 0;
     int nextSensorId = 0;
+    int nextRaySensorId = 0;
 
     std::string name = "CustomRobot";
     Vec2 gravity = Vec2(0, -9.81);
+    // Parts of the same robot collide with each other (hinged pairs excepted).
+    bool selfCollision = false;
 
     RobotDesign() { buildDefault(); }
 
@@ -106,16 +134,19 @@ public:
     DesignSensor* findSensor(int id);
     const DesignSensor* findSensor(int id) const;
 
-    // Helpers
-    int inputCountNeeded() const; // 2*H + 6*B + T + S (+9 padding removed)
-    int outputCountNeeded() const;
+    // Axis-aligned bounds of all parts; false if there are none.
+    bool bounds(Vec2& mn, Vec2& mx) const;
 
-    // World instantiation
-    void instantiate(PhysicsWorld& world, int ownerId,
-                     std::vector<uint32_t>& outBodyIds,
-                     uint32_t& outChestId,
-                     std::vector<uint32_t>& outJointIndices,
-                     std::vector<uint32_t>& outThrusterIndices) const;
+    // Ray sensor operations
+    int addRaySensor(int bodyId, Vec2 localOffset);
+    bool removeRaySensor(int id);
+    DesignRaySensor* findRaySensor(int id);
+    const DesignRaySensor* findRaySensor(int id) const;
+    int pickRaySensor(Vec2 worldPos, double radius=0.3) const;
+
+    // Helpers
+    int inputCountNeeded() const; // size of buildInputLayout(*this) (robot/input_layout.h)
+    int outputCountNeeded() const;
 
     // Serialization
     bool saveToFile(const std::string& path) const;

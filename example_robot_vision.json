@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "name": "VisionWalker",
+  "gravity": [0, -9.81],
+  "parts": [
+    {"id":0, "name":"Chest", "shape":"box", "x":-0.0104327, "y":1.42421, "angle":0, "w":0.6, "h":0.4, "mass":1, "friction":0.6, "restitution":0.1},
+    {"id":1, "name":"LeftLeg", "shape":"box", "x":-0.260433, "y":1.02421, "angle":0, "w":0.15, "h":0.5, "mass":0.5, "friction":0.6, "restitution":0.1},
+    {"id":2, "name":"RightLeg", "shape":"box", "x":0.232141, "y":1.01392, "angle":0, "w":0.15, "h":0.5, "mass":0.5, "friction":0.6, "restitution":0.1},
+    {"id":3, "name":"LeftShin", "shape":"box", "x":-0.265532, "y":0.491288, "angle":0, "w":0.15, "h":0.5, "mass":1, "friction":0.6, "restitution":0.1},
+    {"id":4, "name":"RightShin", "shape":"box", "x":0.220301, "y":0.442385, "angle":0, "w":0.15, "h":0.5, "mass":1, "friction":0.6, "restitution":0.1}
+  ],
+  "joints": [
+    {"id":0, "bodyA":0, "bodyB":1, "ax":-0.260433, "ay":1.27421, "laAx":-0.25, "laAy":-0.15, "laBx":0, "laBy":0.25, "hasLocal":1, "maxForce":60, "maxSpeed":12, "enabled":1},
+    {"id":1, "bodyA":0, "bodyB":2, "ax":0.232141, "ay":1.26392, "laAx":0.242574, "laAy":-0.160285, "laBx":0, "laBy":0.25, "hasLocal":1, "maxForce":60, "maxSpeed":12, "enabled":1},
+    {"id":2, "bodyA":4, "bodyB":2, "ax":0.238348, "ay":0.799221, "laAx":0.0180478, "laAy":0.356836, "laBx":0.00620763, "laBy":-0.2147, "hasLocal":1, "maxForce":60, "maxSpeed":8, "enabled":1},
+    {"id":4, "bodyA":3, "bodyB":1, "ax":-0.26102, "ay":0.784621, "laAx":0.00451195, "laAy":0.293333, "laBx":-0.000587575, "laBy":-0.239586, "hasLocal":1, "maxForce":60, "maxSpeed":8, "enabled":1}
+  ],
+  "thrusters": [
+  ],
+  "sensors": [
+    {"type":"ray", "id":0, "body":0, "offX":0.3, "offY":0, "angle":-0.6, "fov":1, "count":5, "range":3, "world":1}
+  ]
+}

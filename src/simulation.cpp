@@ -16,17 +16,16 @@ bool Simulation::init(int width, int height, bool headless, const EvolutionConfi
         return false;
 
     // Unified start via SimulationRunner
-    if (cfg) _config = *cfg;
-    else _config = EvolutionConfig();
-    _config.population = 150;
-    _config.duration = 7.0;
-    _config.timeStep = 1.0 / 60.0;
-    _config.gravity = Vec2(0, -9.81);
-    _config.neat.mutationChance = 0.15;
-    _config.neat.percentBreeding = 0.3;
-    _config.neat.breedingPoolPercentage = 0.5;
-    _config.neat.elitism = true;
-    _config.generations = 0;
+    if (cfg) {
+        _config = *cfg;
+    } else {
+        _config = EvolutionConfig();
+        _config.population = 150;
+        _config.duration = 7.0;
+        _config.timeStep = 1.0 / 60.0;
+        _config.gravity = Vec2(0, -9.81);
+        _config.generations = 0;
+    }
 
     _runner.startPopulation(design ? *design : RobotDesign(), _config);
     return true;
@@ -42,11 +41,30 @@ void Simulation::stepRealTime(double dt) {
 }
 
 void Simulation::renderRealTime() {
-    _renderer.beginFrame();
-    _renderer.drawBox(Vec2(0, -0.6), 0.0, 40.0, 1.0, 0.3, 0.4, 0.5, 1.0);
-    _renderer.drawGroundMarkers(-0.6 + 0.5, -20.0, 20.0);
-
+    const TerrainDesign& terrain = _runner.terrain();
     const auto& robots = _runner.population();
+
+    const Robot* bestRobot = nullptr;
+    double bestFit = -1e300;
+    for (auto& r : robots)
+        if (r.fitness() > bestFit) { bestFit = r.fitness(); bestRobot = &r; }
+
+    // Main camera follows the leader along the course, keeping the framing
+    // relative to the terrain under it.
+    if (bestRobot) {
+        if (auto* chest = bestRobot->bodyById(bestRobot->chestId())) {
+            _camX += (chest->position.x - _camX) * 0.05;
+            const double ground = terrain.heightAt(_camX);
+            const double targetY = (ground > terrain.killY ? ground : kLegacyGroundTop) - kLegacyGroundTop + 1.0;
+            _camY += (targetY - _camY) * 0.05;
+        }
+    }
+    constexpr double kHalfH = 7.0;
+    const double aspect = _renderer.height() > 0 ? (double)_renderer.width() / _renderer.height() : 1.0;
+    _renderer.beginFrameCentered(_camX, _camY, kHalfH);
+    _renderer.drawTerrain(terrain, _camY - kHalfH, 0.3, 0.4, 0.5, 1.0);
+    _renderer.drawGroundMarkers(terrain, _camX - kHalfH * aspect, _camX + kHalfH * aspect);
+
     for (auto& robot : robots) {
         const double intensity = 0.4 + std::min(robot.fitness() * 0.01, 0.6);
         for (uint32_t id : robot.bodyIdList()) {
@@ -61,11 +79,6 @@ void Simulation::renderRealTime() {
     }
 
     // Follow-camera inset on the best robot.
-    const Robot* bestRobot = nullptr;
-    double bestFit = -1.0;
-    for (auto& r : robots)
-        if (r.fitness() > bestFit) { bestFit = r.fitness(); bestRobot = &r; }
-
     if (bestRobot) {
         if (auto* chest = bestRobot->bodyById(bestRobot->chestId())) {
             const int vpW = _renderer.width() * 3 / 10;
@@ -78,8 +91,8 @@ void Simulation::renderRealTime() {
             _renderer.pushSubViewport(vpX, vpY, vpW, vpH,
                                       cx - halfSize, cx + halfSize,
                                       cy - halfSize, cy + halfSize);
-            _renderer.drawBox(Vec2(0, -0.6), 0.0, 40.0, 1.0, 0.2, 0.25, 0.35, 1.0);
-            _renderer.drawGroundMarkers(-0.6 + 0.5, cx - halfSize, cx + halfSize);
+            _renderer.drawTerrain(terrain, cy - halfSize, 0.2, 0.25, 0.35, 1.0);
+            _renderer.drawGroundMarkers(terrain, cx - halfSize, cx + halfSize);
 
             const double intensity = 0.4 + std::min(bestFit * 0.01, 0.6);
             for (uint32_t id : bestRobot->bodyIdList()) {

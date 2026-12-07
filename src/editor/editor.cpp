@@ -1,4 +1,7 @@
 #include "editor/editor.h"
+#include "terrain/terrain_generator.h"
+#include "util/png_writer.h"
+#include <cctype>
 #include "editor/ui_text.h"
 #include "editor/ui/ui_widgets.h"
 #include "editor/ui/properties_layout.h"
@@ -168,6 +171,9 @@ void Editor::deleteSelected(){
     } else if (_selType==SelType::Sensor){
         _design.removeSensor(_selId);
         select(SelType::None,-1);
+    } else if (_selType==SelType::RaySensor){
+        _design.removeRaySensor(_selId);
+        select(SelType::None,-1);
     } else if (_selType==SelType::MultiPart){
         deleteSelectedMulti();
     }
@@ -252,6 +258,7 @@ void Editor::saveDesign(const std::string& filename){
 void Editor::loadDesign(const std::string& filename){
     if (_design.loadFromFile(filename)){
         std::cout<<"Loaded design from "<<filename<<"\n";
+        _uiManager.setDesignFilename(filename);
         select(SelType::None,-1);
         _simParams.gravityY = _design.gravity.y;
         resetHistory();
@@ -274,6 +281,9 @@ void Editor::checkpoint(){
     std::string json = _design.toJsonString();
     _history.checkpoint(json);
     _dirty = (json != _savedJson);
+    std::string tj = _terrain.toJson();
+    if (_terrainHistory.current().empty()) _terrainHistory.reset(tj);
+    else _terrainHistory.checkpoint(tj);
 }
 void Editor::refreshDirty(){ _dirty = (_design.toJsonString() != _savedJson); }
 void Editor::resetHistory(){
@@ -338,6 +348,7 @@ void Editor::restoreSnapshot(const std::string& json){
         case SelType::Joint:    exists = _design.findJoint(_selId) != nullptr; break;
         case SelType::Thruster: exists = _design.findThruster(_selId) != nullptr; break;
         case SelType::Sensor:   exists = _design.findSensor(_selId) != nullptr; break;
+        case SelType::RaySensor: exists = _design.findRaySensor(_selId) != nullptr; break;
         default: break;
     }
     if (!exists) select(SelType::None,-1);
@@ -347,6 +358,7 @@ void Editor::undo(){
     _uiManager.applyEditBuffer();
     checkpoint();
     std::string json;
+    if (_terrainEdit){ if (_terrainHistory.undo(json)) restoreTerrainSnapshot(json); return; }
     if (_history.undo(json)) restoreSnapshot(json);
 }
 void Editor::redo(){
@@ -354,7 +366,215 @@ void Editor::redo(){
     _uiManager.applyEditBuffer();
     checkpoint();
     std::string json;
+    if (_terrainEdit){ if (_terrainHistory.redo(json)) restoreTerrainSnapshot(json); return; }
     if (_history.redo(json)) restoreSnapshot(json);
+}
+
+// ---------------------------------------------------------------------------
+// Terrain edit mode
+// ---------------------------------------------------------------------------
+
+void Editor::restoreTerrainSnapshot(const std::string& json){
+    TerrainDesign t;
+    if (!t.fromJson(json)) return;
+    _terrain = std::move(t);
+    _terrainHistory.replaceCurrent(_terrain.toJson());
+    // Drop selections that no longer exist.
+    if (_tsel==TerrainSel::Obstacle && (_tselA<0 || _tselA>=(int)_terrain.obstacles.size())) terrainSelect(TerrainSel::None);
+    if (_tsel==TerrainSel::Vertex && (_tselA<0 || _tselA>=(int)_terrain.surfaces.size() ||
+                                      _tselB<0 || _tselB>=(int)_terrain.surfaces[_tselA].points.size())) terrainSelect(TerrainSel::None);
+    if (_tsel==TerrainSel::Finish && !_terrain.hasFinish()) terrainSelect(TerrainSel::None);
+}
+void Editor::toggleTerrainEdit(){
+    if (_simRunner.isRunning()) return;
+    _terrainEdit = !_terrainEdit;
+    terrainSelect(TerrainSel::None);
+    _tdragging = false;
+    if (_terrainEdit) { select(SelType::None,-1); _uiManager.showTerrainTab(); }
+    else _uiManager.showRobotTabIfTerrain();
+    std::cout<<(_terrainEdit ? "Terrain edit mode: drag vertices/obstacles/markers, Shift+click a surface to add a vertex, Del removes, Tab returns.\n"
+                             : "Robot edit mode.\n");
+}
+void Editor::terrainHandEdited(){
+    if (_terrain.generator.enabled){
+        _terrain.generator.enabled = false;
+        _terrain.name += " (edited)";
+    }
+    _terrainFile.clear();
+}
+void Editor::addTerrainObstacle(){
+    if (_simRunner.isRunning()) return;
+    if (!_terrainEdit) toggleTerrainEdit();
+    TerrainObstacle o;
+    o.w = 0.4; o.h = 0.3;
+    double g = _terrain.heightAt(_camX);
+    if (g <= _terrain.killY) g = kLegacyGroundTop;
+    o.pos = Vec2(_camX, g + o.h*0.5 - 0.01);
+    _terrain.obstacles.push_back(o);
+    terrainHandEdited();
+    terrainSelect(TerrainSel::Obstacle, (int)_terrain.obstacles.size()-1);
+}
+void Editor::addTerrainFinish(){
+    if (_simRunner.isRunning()) return;
+    if (!_terrainEdit) toggleTerrainEdit();
+    if (!_terrain.hasFinish()){
+        double mn, mx; _terrain.extentX(mn, mx);
+        _terrain.finishX = std::max(_terrain.spawnX + 1.0, mx - 2.0);
+        terrainHandEdited();
+    }
+    terrainSelect(TerrainSel::Finish);
+}
+static bool obstacleContains(const TerrainObstacle& o, Vec2 p){
+    Vec2 l = (p - o.pos).rotated(-o.angle);
+    return std::fabs(l.x) <= o.w*0.5 && std::fabs(l.y) <= o.h*0.5;
+}
+void Editor::terrainMouseDown(Vec2 wp, int mods){
+    const double r = terrainPickRadius();
+    _tdragging = false;
+    // Markers
+    {
+        const double sy = _terrain.heightAt(_terrain.spawnX);
+        if ((wp - Vec2(_terrain.spawnX, sy)).length() < r*2.0){
+            terrainSelect(TerrainSel::Spawn); _tdragging = true; _tdragOffset = Vec2(wp.x - _terrain.spawnX, 0); return;
+        }
+        if (_terrain.hasFinish()){
+            const double fy = _terrain.heightAt(_terrain.finishX);
+            if (std::fabs(wp.x - _terrain.finishX) < r && wp.y > fy - r && wp.y < fy + 2.0){
+                terrainSelect(TerrainSel::Finish); _tdragging = true; _tdragOffset = Vec2(wp.x - _terrain.finishX, 0); return;
+            }
+        }
+    }
+    // Vertices (closest within radius)
+    int bs=-1, bv=-1; double bd = r;
+    for (int s=0; s<(int)_terrain.surfaces.size(); ++s)
+        for (int v=0; v<(int)_terrain.surfaces[s].points.size(); ++v){
+            double d = (_terrain.surfaces[s].points[v] - wp).length();
+            if (d < bd){ bd = d; bs = s; bv = v; }
+        }
+    if (bs != -1){
+        terrainSelect(TerrainSel::Vertex, bs, bv);
+        _tdragging = true; _tdragOffset = wp - _terrain.surfaces[bs].points[bv];
+        return;
+    }
+    // Obstacles (topmost = last)
+    for (int i=(int)_terrain.obstacles.size()-1; i>=0; --i){
+        if (obstacleContains(_terrain.obstacles[i], wp)){
+            terrainSelect(TerrainSel::Obstacle, i);
+            _tdragging = true; _tdragOffset = wp - _terrain.obstacles[i].pos;
+            return;
+        }
+    }
+    // Shift+click near a segment inserts a vertex.
+    if (mods & GLFW_MOD_SHIFT){
+        for (int s=0; s<(int)_terrain.surfaces.size(); ++s){
+            auto& pts = _terrain.surfaces[s].points;
+            for (int i=0; i+1<(int)pts.size(); ++i){
+                Vec2 a = pts[i], b = pts[i+1], ab = b - a;
+                double len2 = ab.lengthSq(); if (len2 < 1e-12) continue;
+                double t = std::clamp(Vec2::dot(wp - a, ab) / len2, 0.0, 1.0);
+                Vec2 q = a + ab * t;
+                if ((q - wp).length() < r*1.5 && t > 0.02 && t < 0.98){
+                    pts.insert(pts.begin() + i + 1, q);
+                    terrainHandEdited();
+                    terrainSelect(TerrainSel::Vertex, s, i+1);
+                    _tdragging = true; _tdragOffset = wp - q;
+                    return;
+                }
+            }
+        }
+    }
+    terrainSelect(TerrainSel::None);
+}
+void Editor::terrainMouseDrag(Vec2 wp){
+    if (!_tdragging) return;
+    Vec2 p = wp - _tdragOffset;
+    switch (_tsel){
+    case TerrainSel::Spawn:  _terrain.spawnX = p.x; break;
+    case TerrainSel::Finish: _terrain.finishX = p.x; terrainHandEdited(); break;
+    case TerrainSel::Obstacle:
+        if (_tselA>=0 && _tselA<(int)_terrain.obstacles.size()){ _terrain.obstacles[_tselA].pos = p; terrainHandEdited(); }
+        break;
+    case TerrainSel::Vertex:
+        if (_tselA>=0 && _tselA<(int)_terrain.surfaces.size()){
+            auto& pts = _terrain.surfaces[_tselA].points;
+            if (_tselB>=0 && _tselB<(int)pts.size()){
+                // Keep x non-decreasing along the surface (equal x = vertical cliff).
+                double lo = _tselB>0 ? pts[_tselB-1].x : -1e9;
+                double hi = _tselB+1<(int)pts.size() ? pts[_tselB+1].x : 1e9;
+                pts[_tselB] = Vec2(std::clamp(p.x, lo, hi), p.y);
+                terrainHandEdited();
+            }
+        }
+        break;
+    default: break;
+    }
+}
+void Editor::terrainDeleteSelected(){
+    switch (_tsel){
+    case TerrainSel::Obstacle:
+        if (_tselA>=0 && _tselA<(int)_terrain.obstacles.size()){
+            _terrain.obstacles.erase(_terrain.obstacles.begin()+_tselA); terrainHandEdited();
+        }
+        break;
+    case TerrainSel::Vertex:
+        if (_tselA>=0 && _tselA<(int)_terrain.surfaces.size()){
+            auto& pts = _terrain.surfaces[_tselA].points;
+            if (pts.size() > 2 && _tselB>=0 && _tselB<(int)pts.size()) pts.erase(pts.begin()+_tselB);
+            else if (_terrain.surfaces.size() > 1) _terrain.surfaces.erase(_terrain.surfaces.begin()+_tselA);
+            terrainHandEdited();
+        }
+        break;
+    case TerrainSel::Finish: _terrain.finishX = NAN; terrainHandEdited(); break;
+    default: return;
+    }
+    terrainSelect(TerrainSel::None);
+}
+void Editor::applyEditForTerrain(const std::string& f, double d){
+    if (f=="tSpawnX") { _terrain.spawnX = d; return; }
+    if (f=="tFinishX") { _terrain.finishX = d; terrainHandEdited(); return; }
+    if (f=="tKillY") { _terrain.killY = d; return; }
+    if (_tsel==TerrainSel::Obstacle && _tselA>=0 && _tselA<(int)_terrain.obstacles.size()){
+        auto& o = _terrain.obstacles[_tselA];
+        if (f=="tObsX") o.pos.x = d;
+        else if (f=="tObsY") o.pos.y = d;
+        else if (f=="tObsW") o.w = std::clamp(d, 0.02, 50.0);
+        else if (f=="tObsH") o.h = std::clamp(d, 0.02, 50.0);
+        else if (f=="tObsAngle") o.angle = d * M_PI / 180.0;
+        else if (f=="tObsFriction") o.friction = std::clamp(d, 0.0, 2.0);
+        terrainHandEdited();
+    } else if (_tsel==TerrainSel::Vertex && _tselA>=0 && _tselA<(int)_terrain.surfaces.size()){
+        auto& s = _terrain.surfaces[_tselA];
+        if (_tselB<0 || _tselB>=(int)s.points.size()) return;
+        if (f=="tVertX"){
+            double lo = _tselB>0 ? s.points[_tselB-1].x : -1e9;
+            double hi = _tselB+1<(int)s.points.size() ? s.points[_tselB+1].x : 1e9;
+            s.points[_tselB].x = std::clamp(d, lo, hi);
+        }
+        else if (f=="tVertY") s.points[_tselB].y = d;
+        else if (f=="tSurfFriction") s.friction = std::clamp(d, 0.0, 2.0);
+        terrainHandEdited();
+    }
+}
+void Editor::drawTerrainEditOverlay(){
+    const double r = terrainPickRadius() * 0.5;
+    for (int s=0; s<(int)_terrain.surfaces.size(); ++s)
+        for (int v=0; v<(int)_terrain.surfaces[s].points.size(); ++v){
+            bool sel = _tsel==TerrainSel::Vertex && _tselA==s && _tselB==v;
+            const Vec2& p = _terrain.surfaces[s].points[v];
+            _renderer.drawBox(p, 0.0, r*2.4, r*2.4, 0.07,0.08,0.10, 1.0);
+            _renderer.drawBoxOutline(p, 0.0, r*2.4, r*2.4, sel?1.0:0.3, sel?0.85:0.85, sel?0.2:0.95, 1.0, sel?2.5:1.5);
+        }
+    for (int i=0; i<(int)_terrain.obstacles.size(); ++i){
+        const auto& o = _terrain.obstacles[i];
+        bool sel = _tsel==TerrainSel::Obstacle && _tselA==i;
+        _renderer.drawBoxOutline(o.pos, o.angle, o.w, o.h, sel?1.0:0.7, sel?0.85:0.75, sel?0.2:0.85, 1.0, sel?2.5:1.0);
+    }
+    const double sy = _terrain.heightAt(_terrain.spawnX);
+    if (_tsel==TerrainSel::Spawn) _renderer.drawCircleOutline(Vec2(_terrain.spawnX, sy), r*4.0, 1.0,0.85,0.2,1.0,2.0);
+    if (_terrain.hasFinish() && _tsel==TerrainSel::Finish){
+        const double fy = _terrain.heightAt(_terrain.finishX);
+        _renderer.drawBoxOutline(Vec2(_terrain.finishX, fy+1.0), 0.0, 0.2, 2.0, 1.0,0.85,0.2,1.0,2.0);
+    }
 }
 void Editor::showSaveDialog(){ _uiManager.showSaveDialog(); }
 void Editor::showLoadDialog(){ _uiManager.showLoadDialog(); }
@@ -397,11 +617,61 @@ void Editor::loadNetwork(const std::string& filename){
     std::cout<<"Loaded "<<strategyName(info.strategy)<<" network from "<<filename
              <<" (fitness "<<info.fitness<<"). Run seeds from it; Watch plays it.\n";
 }
+void Editor::terrainChanged(){
+    std::cout<<"Terrain: "<<_terrain.name;
+    if (_terrain.generator.enabled)
+        std::cout<<" (seed "<<_terrain.generator.seed<<", difficulty "<<_terrain.generator.difficulty
+                 <<", length "<<_terrain.generator.length<<" m)";
+    if (_simRunner.isRunning()) std::cout<<" - applies from the next run";
+    std::cout<<"\n";
+}
+void Editor::setTerrainType(TerrainGenType type){
+    GeneratorParams gp = _terrain.generator;
+    if (type == TerrainGenType::Flat){
+        _terrain = TerrainDesign::flatDefault();
+        gp.enabled = false;
+        _terrain.generator = gp; // remember params for switching back
+    } else {
+        gp.type = type;
+        gp.enabled = true;
+        _terrain = generateTerrain(gp);
+    }
+    _terrainFile.clear();
+    terrainChanged();
+}
+void Editor::newTerrainSeed(){
+    if (!_terrain.generator.enabled) return;
+    GeneratorParams gp = _terrain.generator;
+    gp.seed = gp.seed + 1;
+    _terrain = generateTerrain(gp);
+    terrainChanged();
+}
+void Editor::adjustTerrainDifficulty(double delta){
+    if (!_terrain.generator.enabled) return;
+    GeneratorParams gp = _terrain.generator;
+    gp.difficulty = std::clamp(std::round((gp.difficulty + delta) * 100.0) / 100.0, 0.0, 1.0);
+    _terrain = generateTerrain(gp);
+    terrainChanged();
+}
+void Editor::saveTerrain(const std::string& filename){
+    std::string err;
+    if (_terrain.saveToFile(filename, &err)){ _terrainFile = filename; std::cout<<"Saved terrain to "<<filename<<"\n"; }
+    else std::cerr<<"Failed to save terrain: "<<err<<"\n";
+}
+void Editor::loadTerrain(const std::string& filename){
+    TerrainDesign t;
+    std::string err;
+    if (!t.loadFromFile(filename, &err)){ std::cerr<<"Failed to load terrain: "<<err<<"\n"; return; }
+    _terrain = std::move(t);
+    _terrainFile = filename;
+    terrainChanged();
+}
 void Editor::watchNetwork(){
     if (!_simRunner.hasSeedNetwork()){ std::cerr<<"No network loaded (Simulate > Load Network...)\n"; return; }
     _uiManager.applyEditBuffer();
     EvolutionConfig cfg = _simParams.toEvolutionConfig();
     cfg.gravity = Vec2(0, _simParams.gravityY);
+    _simRunner.setTerrain(_terrain);
     _simRunner.startPlayback(_design, cfg, _simRunner.seedNetwork()->clone());
 }
 void Editor::clearNetwork(){
@@ -428,6 +698,12 @@ void Editor::startSimulation(){
     if (_simRunner.isRunning()) return;
     EvolutionConfig cfg = _simParams.toEvolutionConfig();
     cfg.gravity = Vec2(0, _simParams.gravityY);
+    if (_terrainRandomize && _terrain.generator.enabled){
+        cfg.env.procedural = true;
+        cfg.env.gen = _terrain.generator;
+        cfg.env.seed = _terrain.generator.seed;
+    }
+    _simRunner.setTerrain(_terrain);
     _simRunner.startPopulation(_design, cfg);
 }
 void Editor::stopSimulation(){ _simRunner.stop(); }
@@ -481,6 +757,8 @@ void Editor::applyEditForJoint(DesignJoint* j, const std::string& f, double d){
     else if (f=="jointAy") j->anchor.y=d;
     else if (f=="jointMaxForce") j->maxForce=std::max(0.0,d);
     else if (f=="jointMaxSpeed") j->maxMotorSpeed=std::max(0.0,d);
+    else if (f=="jointLowerDeg") j->lowerAngle = std::clamp(d, -170.0, 170.0) * M_PI / 180.0;
+    else if (f=="jointUpperDeg") j->upperAngle = std::clamp(d, -170.0, 170.0) * M_PI / 180.0;
     if (f=="jointAx"||f=="jointAy") refreshJointLocals(*j, _design.findPart(j->bodyA), _design.findPart(j->bodyB));
 }
 void Editor::applyEditForThruster(DesignThruster* t, const std::string& f, double d){
@@ -499,6 +777,15 @@ void Editor::applyEditForSensor(DesignSensor* s, const std::string& f, double d)
     if (f=="sensorOffX") s->localOffset.x=d;
     else if (f=="sensorOffY") s->localOffset.y=d;
     else if (f=="sensorRadius") { if (d<0.05) d=0.05; s->radius=d; }
+}
+
+void Editor::applyEditForRaySensor(DesignRaySensor* s, const std::string& f, double d){
+    if (f=="rayOffX") s->localOffset.x=d;
+    else if (f=="rayOffY") s->localOffset.y=d;
+    else if (f=="rayAngleDeg") s->angle = d * M_PI / 180.0;
+    else if (f=="rayFovDeg") s->fov = std::clamp(d, 0.0, 360.0) * M_PI / 180.0;
+    else if (f=="rayCount") s->count = std::clamp((int)std::lround(d), 1, 64);
+    else if (f=="rayRange") s->range = std::clamp(d, 0.1, 50.0);
 }
 
 void Editor::syncLiveThruster(int designThrusterId){
@@ -543,6 +830,16 @@ void Editor::applyEditForGlobal(const std::string& f, double d){
     else if (f=="esSigma") _simParams.esSigma = std::clamp(d, 0.001, 0.5);
     else if (f=="esWeightDecay") _simParams.esWeightDecay = std::clamp(d, 0.0, 0.1);
     else if (f=="esHiddenSize") _simParams.esHiddenSize = std::clamp((int)d, 4, 256);
+    // Terrain generator
+    else if (f=="terrainSeed" || f=="terrainDifficulty" || f=="terrainLength"){
+        if (!_terrain.generator.enabled) return;
+        GeneratorParams gp = _terrain.generator;
+        if (f=="terrainSeed") gp.seed = (uint64_t)std::max(0.0, std::round(d));
+        else if (f=="terrainDifficulty") gp.difficulty = std::clamp(d, 0.0, 1.0);
+        else gp.length = std::clamp(d, 2.0, 500.0);
+        _terrain = generateTerrain(gp);
+        terrainChanged();
+    }
 }
 
 void Editor::commitPropertyEdit(const std::string& fieldName, const std::string& value, int partId){
@@ -553,6 +850,10 @@ void Editor::commitPropertyEdit(const std::string& fieldName, const std::string&
     }
     double d=0;
     if (!evalNumber(value, d)) return;
+    if (fieldName.size()>1 && fieldName[0]=='t' && std::isupper((unsigned char)fieldName[1])){ applyEditForTerrain(fieldName, d); return; }
+    // Train/Terrain tab fields apply regardless of the current selection.
+    auto startsWith = [&](const char* p){ return fieldName.rfind(p, 0) == 0; };
+    if (fieldName=="gravityY" || startsWith("sim") || startsWith("es") || startsWith("terrain")){ applyEditForGlobal(fieldName, d); return; }
     if (_selType==SelType::Part){
         auto* p=_design.findPart(partId);
         if (!p) return;
@@ -569,6 +870,10 @@ void Editor::commitPropertyEdit(const std::string& fieldName, const std::string&
         auto* s=_design.findSensor(partId);
         if (!s) return;
         applyEditForSensor(s, fieldName, d);
+    } else if (_selType==SelType::RaySensor){
+        auto* s=_design.findRaySensor(partId);
+        if (!s) return;
+        applyEditForRaySensor(s, fieldName, d);
     } else if (_selType==SelType::None){
         applyEditForGlobal(fieldName, d);
     } else if (_selType==SelType::MultiPart){
@@ -598,6 +903,13 @@ void Editor::onMouseButton(int button, int action, int mods){
     Vec2 worldPos = screenToWorld(mx, my);
     _lastWorldPos = worldPos;
     bool isPress = (action==GLFW_PRESS);
+
+    if (_terrainEdit && button==GLFW_MOUSE_BUTTON_LEFT){
+        _leftDown = isPress;
+        if (isPress && !_simRunner.isRunning()) terrainMouseDown(worldPos, mods);
+        if (!isPress) _tdragging = false;
+        return;
+    }
 
     if (button==GLFW_MOUSE_BUTTON_LEFT){
         if (isPress){
@@ -711,6 +1023,17 @@ void Editor::onMouseButton(int button, int action, int mods){
                         }
                     }
                 }
+            } else if (_selType==SelType::RaySensor){
+                auto* s=_design.findRaySensor(_selId);
+                auto* part = s ? _design.findPart(s->body) : nullptr;
+                if (s && part){
+                    Vec2 wPos = part->pos + s->localOffset.rotated(part->angle);
+                    if ((wPos - worldPos).length() < 0.35){
+                        _draggingPart=true;
+                        _dragStartWorld=worldPos;
+                        _dragStartPartPos=wPos;
+                    }
+                }
             } else if (_selType==SelType::Sensor){
                 auto* s=_design.findSensor(_selId);
                 if (s){
@@ -812,6 +1135,8 @@ void Editor::handleCanvasClick(Vec2 worldPos, int mods){
         if (tid!=-1){ select(SelType::Thruster, tid); return; }
         int sid = _design.pickSensor(worldPos, 0.35);
         if (sid!=-1){ select(SelType::Sensor, sid); return; }
+        int rid = _design.pickRaySensor(worldPos, 0.3);
+        if (rid!=-1){ select(SelType::RaySensor, rid); return; }
         if (!multiMod) select(SelType::None,-1);
     } else if (_tool==Tool::AddBox){
         int id = _design.addBox(worldPos, 0.6, 0.4, 1.0);
@@ -858,6 +1183,14 @@ void Editor::handleCanvasClick(Vec2 worldPos, int mods){
         int sid = _design.addSensor(pid, local, 0.25);
         if (sid!=-1){ select(SelType::Part, pid); std::cout<<"Added contact sensor "<<sid<<" to body "<<pid<<"\n"; }
         _tool=Tool::Select;
+    } else if (_tool==Tool::AddRaySensor){
+        int pid = _design.pickPart(worldPos, 0.12);
+        if (pid==-1) return;
+        auto* part=_design.findPart(pid); if (!part) return;
+        Vec2 local = toLocalSpace(worldPos - part->pos, part->angle);
+        int rid = _design.addRaySensor(pid, local);
+        if (rid!=-1){ select(SelType::RaySensor, rid); std::cout<<"Added ray sensor "<<rid<<" to body "<<pid<<"\n"; }
+        _tool=Tool::Select;
     }
 }
 
@@ -882,6 +1215,7 @@ void Editor::onCursorPos(double x,double y){
         _camY = _panStartCamY + dy * worldPerPixelY;
         updateProjection(); return;
     }
+    if (_terrainEdit && _leftDown && _tdragging && !_simRunner.isRunning()) { terrainMouseDrag(worldPos); return; }
     if (_dragSelecting && _leftDown) { _selectEndScreen = Vec2(x, y); return; }
     if (_leftDown && _draggingPart && !_simRunner.isRunning()) {
         if (_pendingMultiClickId != -1 && _selType == SelType::MultiPart) {
@@ -937,6 +1271,11 @@ void Editor::updateDrag(Vec2 worldPos){
         auto* part=_design.findPart(s->body); if (!part) return;
         Vec2 newWorldPos = _dragStartPartPos + delta;
         s->localOffset = toLocalSpace(newWorldPos - part->pos, part->angle);
+    } else if (_selType==SelType::RaySensor){
+        auto* s=_design.findRaySensor(_selId); if (!s) return;
+        auto* part=_design.findPart(s->body); if (!part) return;
+        Vec2 newWorldPos = _dragStartPartPos + delta;
+        s->localOffset = toLocalSpace(newWorldPos - part->pos, part->angle);
     }
 }
 
@@ -963,7 +1302,12 @@ void Editor::onKey(int key, int scancode, int action, int mods){
     }
     if ((mods & GLFW_MOD_CONTROL) && key==GLFW_KEY_S){ showSaveDialog(); return; }
     if ((mods & GLFW_MOD_CONTROL) && key==GLFW_KEY_O){ requestLoad(); return; }
-    if (key==GLFW_KEY_DELETE || key==GLFW_KEY_BACKSPACE){ if (!_uiManager.isEditingAny()) deleteSelected(); return; }
+    if (key==GLFW_KEY_DELETE || key==GLFW_KEY_BACKSPACE){
+        if (_uiManager.isEditingAny()) return;
+        if (_terrainEdit) terrainDeleteSelected(); else deleteSelected();
+        return;
+    }
+    if (key==GLFW_KEY_TAB && !_uiManager.isEditingAny()){ toggleTerrainEdit(); return; }
     if (key==GLFW_KEY_SPACE){
         toggleSimulation(); return;
     }
@@ -979,6 +1323,7 @@ void Editor::onKey(int key, int scancode, int action, int mods){
     if (key==GLFW_KEY_J) { _tool=Tool::AddJoint; _jointFirstBody=-1; }
     if (key==GLFW_KEY_T) { _tool=Tool::AddThruster; }
     if (key==GLFW_KEY_X) { _tool=Tool::AddSensor; }
+    if (key==GLFW_KEY_Y) { _tool=Tool::AddRaySensor; }
     if (key==GLFW_KEY_H) { resetCamera(); }
     if (key==GLFW_KEY_P && action==GLFW_PRESS) { togglePreview(); }
     if (key==GLFW_KEY_L && action==GLFW_PRESS) { cyclePreviewMode(); }
@@ -1040,6 +1385,12 @@ void Editor::render(){
     renderPreviewChrome();
     _uiManager.render();
     _renderer.popUI();
+    if (_shotCapture){
+        saveScreenshot(_shotPath);
+        _shotCapture = false;
+        _shotPath.clear();
+        glfwSetWindowShouldClose(_renderer.window(), GLFW_TRUE);
+    }
     _renderer.endFrame();
 }
 
@@ -1208,21 +1559,46 @@ void Editor::updateTrail(){
     while (_trail.size() > maxN) _trail.pop_front();
 }
 
+void Editor::drawRaySensorGizmo(const DesignRaySensor& s, bool selected, double alpha){
+    auto* part = _design.findPart(s.body);
+    if (!part || alpha <= 0.0) return;
+    Vec2 origin = part->pos + s.localOffset.rotated(part->angle);
+    for (int i = 0; i < s.count; ++i){
+        double a = s.rayAngle(i, part->angle);
+        Vec2 end = origin + Vec2(std::cos(a), std::sin(a)) * s.range;
+        _renderer.drawLine(origin, end, 0.3, 0.85, 0.95, (selected ? 0.9 : 0.45) * alpha, selected ? 1.5 : 1.0);
+        _renderer.drawCircle(end, 0.03, 0.3, 0.85, 0.95, (selected ? 0.9 : 0.5) * alpha);
+    }
+    _renderer.drawCircle(origin, 0.07, selected?1.0:0.3, selected?0.45:0.85, selected?0.2:0.95, alpha);
+    _renderer.drawCircle(origin, 0.03, 0.1, 0.1, 0.12, alpha);
+}
+
+void Editor::drawRobotRays(const Robot& robot, double alphaMul){
+    double ra = _render.alpha(RenderLayer::VisionRays) * alphaMul;
+    if (ra <= 0.0) return;
+    for (const auto& v : robot.rayVis()){
+        // Colour by proximity: far/no hit = dim cyan, near = orange.
+        double p = v.proximity;
+        _renderer.drawLine(v.from, v.to, 0.3 + 0.7*p, 0.85 - 0.3*p, 0.95 - 0.75*p, (v.hit ? 0.85 : 0.3) * ra, 1.2);
+        if (v.hit) _renderer.drawCircle(v.to, 0.04, 1.0, 0.55, 0.2, ra);
+    }
+}
+
 void Editor::drawSensor(Vec2 pos, double radius, double r, double g, double bb, double a){
     _renderer.drawCircle(pos, radius, r,g,bb,a);
     _renderer.drawCircle(pos, 0.05, 0.15,0.15,0.18,a);
 }
 
 void Editor::renderWorld(){
+    const TerrainDesign& terrain = activeTerrain();
     double groundA = _render.alpha(RenderLayer::Ground);
-    if (groundA > 0.0) _renderer.drawBox(Vec2(0,-0.6), 0.0, 40.0, 1.0, 0.22,0.25,0.30, groundA);
-    double groundTopY = -0.6 + 0.5;
+    _renderer.drawTerrain(terrain, _camY - _camHalfH, 0.22,0.25,0.30, groundA);
     auto lm = _uiManager.layout();
     double canvasW = lm.canvasW();
     double canvasH = lm.canvasH();
     double canvasAspect = canvasW/canvasH;
     double halfW = _camHalfH*canvasAspect;
-    _renderer.drawGroundMarkers(groundTopY, _camX-halfW, _camX+halfW, _render.alpha(RenderLayer::GroundMarkers));
+    _renderer.drawGroundMarkers(terrain, _camX-halfW, _camX+halfW, _render.alpha(RenderLayer::GroundMarkers));
 
     if (_simRunner.isRunning()){
         const auto& pop = _simRunner.population();
@@ -1274,13 +1650,12 @@ void Editor::renderWorld(){
         for (int i : shown) drawRobotBodies(pop[i], &pop[i] == best, alphaOf(i), fitNorm(pop[i]), i, false, dead(i));
         for (int i : shown) if (showDetails(i)) drawRobotSimDetails(pop[i], alphaOf(i));
         for (int i : shown) if (showDetails(i)) drawRobotOverlays(pop[i], alphaOf(i));
+        if (best && !(_render.deadHideDetails && isRobotDead(*best))) drawRobotRays(*best, 1.0);
 
         if (_trail.size() >= 2){
             std::vector<Vec2> pts(_trail.begin(), _trail.end());
             _renderer.drawPolyline(pts, 1.0,0.85,0.25, 0.0, 0.9, 2.0);
         }
-        if (groundA > 0.0)
-            _renderer.drawLine(Vec2(_camX-halfW, groundTopY+0.02), Vec2(_camX+halfW, groundTopY+0.02), 0.15,0.15,0.18,0.5*groundA,1.0);
     } else {
         auto isSelectedPart=[&](int id){ if (_selType==SelType::Part && _selId==id) return true; if (_selType==SelType::MultiPart) return isPartMultiSelected(id); return false; };
         auto isSelectedJoint=[&](int id){ return _selType==SelType::Joint && _selId==id; };
@@ -1339,6 +1714,11 @@ void Editor::renderWorld(){
             Vec2 wPos = part->pos + wOff;
             drawSensor(wPos, s.radius, sel?1.0:0.9, sel?0.4:0.65, 0.2, a);
         }
+        const double rayA = _render.alpha(RenderLayer::VisionRays);
+        for (auto& rs : _design.raySensors){
+            bool sel = _selType==SelType::RaySensor && _selId==rs.id;
+            drawRaySensorGizmo(rs, sel, sel ? 1.0 : rayA);
+        }
         if (_selType==SelType::Part){
             auto* p=_design.findPart(_selId);
             if (p){
@@ -1373,6 +1753,7 @@ void Editor::renderWorld(){
             _renderer.drawLine(Vec2(0,bottom2), Vec2(0,top2), 0.9,0.3,0.3,0.25*gridA,1);
             _renderer.drawLine(Vec2(left2,0), Vec2(right2,0), 0.3,0.9,0.4,0.25*gridA,1);
         }
+        if (_terrainEdit) drawTerrainEditOverlay();
     }
 }
 
@@ -1421,16 +1802,17 @@ void Editor::renderPreview(){
 
     const double halfH = 2.5;
     const double halfW = halfH * (r.w / viewH);
-    const double cx = _previewCam.x, cy = std::max(_previewCam.y, halfH - 1.0);
+    const TerrainDesign& terrain = activeTerrain();
+    // Keep the ground in view: bottom edge at most ~0.9 m below the surface.
+    const double cx = _previewCam.x;
+    const double cy = std::max(_previewCam.y, terrain.heightAt(cx) + halfH - 0.9);
     const double left = cx - halfW, right = cx + halfW;
     const double bottom = cy - halfH, top = cy + halfH;
 
     _renderer.pushSubViewport((int)r.x, (int)r.y, (int)r.w, (int)viewH, left, right, bottom, top);
     _renderer.drawBox(Vec2(cx, cy), 0.0, halfW * 2.0, halfH * 2.0, 0.07, 0.08, 0.10, 1.0);
-    const double groundTopY = -0.6 + 0.5;
-    const double groundA = _render.alpha(RenderLayer::Ground);
-    if (groundA > 0.0) _renderer.drawBox(Vec2(0,-0.6), 0.0, 40.0, 1.0, 0.22,0.25,0.30, groundA);
-    _renderer.drawGroundMarkers(groundTopY, left, right, _render.alpha(RenderLayer::GroundMarkers));
+    _renderer.drawTerrain(terrain, bottom, 0.22,0.25,0.30, _render.alpha(RenderLayer::Ground));
+    _renderer.drawGroundMarkers(terrain, left, right, _render.alpha(RenderLayer::GroundMarkers));
 
     if (robot){
         // Index only matters for the per-robot colour mode; the replay has none.
@@ -1441,6 +1823,7 @@ void Editor::renderPreview(){
         if (!(_render.deadHideDetails && isDead)){
             drawRobotSimDetails(*robot);
             drawRobotOverlays(*robot, 1.0);
+            drawRobotRays(*robot, 1.0);
         }
     }
     _renderer.popSubViewport();
@@ -1502,8 +1885,23 @@ bool Editor::handlePreviewClick(double mx, double uiY){
     return _previewRect.contains(mx, uiY);
 }
 
+void Editor::saveScreenshot(const std::string& path){
+    int fbW=0, fbH=0;
+    glfwGetFramebufferSize(_renderer.window(), &fbW, &fbH);
+    std::vector<uint8_t> px((size_t)fbW*fbH*3), flipped(px.size());
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadBuffer(GL_BACK);
+    glReadPixels(0, 0, fbW, fbH, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+    for (int y=0; y<fbH; ++y)
+        std::copy(px.begin()+(size_t)y*fbW*3, px.begin()+(size_t)(y+1)*fbW*3, flipped.begin()+(size_t)(fbH-1-y)*fbW*3);
+    if (writePngRgb(path, fbW, fbH, flipped)) std::cout<<"Saved screenshot "<<path<<"\n";
+    else std::cerr<<"Failed to write screenshot "<<path<<"\n";
+}
+
 void Editor::run(){
     double last = glfwGetTime();
+    int frame = 0;
+    if (!_shotPath.empty() && _shotAutoRun) startSimulation();
     while (!glfwWindowShouldClose(_renderer.window())){
         glfwPollEvents();
         // A prompt-triggered action is abandoned once its dialogs are gone
@@ -1512,6 +1910,9 @@ void Editor::run(){
             _pending = PendingAction::None;
         int w,h; glfwGetWindowSize(_renderer.window(), &w,&h);
         if (w!=_winW || h!=_winH){ _winW=w; _winH=h; _renderer.setSize(w,h); _uiManager.setWindowSize(w,h); _uiManager.updateUIScale(); updateProjection(); }
+        if (!_shotPath.empty() && ++frame >= _shotFrames){
+            _shotCapture = true;
+        }
         render();
         double now = glfwGetTime(); double dt = now - last;
         if (dt < 0.016) {}

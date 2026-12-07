@@ -8,6 +8,7 @@
 #include "evolution/neat/genetic_algorithm.h"
 #include "evolution/network_io.h"
 #include "mech_math.h"
+#include "terrain/terrain.h"
 #include <vector>
 #include <memory>
 
@@ -80,13 +81,26 @@ public:
     double championFitness() const { return _championFitness; }
     int championGeneration() const { return _championGen; }
     int championVersion() const { return _championVersion; }
+    // Procedural runs: champion is picked by mean fitness on fixed validation
+    // terrains (lastValidation is the most recent generation-best score).
+    bool usesValidation() const { return _config.env.procedural; }
+    double lastValidation() const { return _lastValidation; }
+    double currentDifficulty() const { return _difficulty; }
+
+    // Fitness of `net` driving the design for one full episode on `terrain`,
+    // simulated in `world` (its contents are replaced). Worlds must be created
+    // on one thread (Box2D's world table), but distinct worlds may run in parallel.
+    double evaluateOn(PhysicsWorld& world, const INetwork& net, const TerrainDesign& terrain) const;
 
     const RobotDesign& design() const { return _design; }
     int inputCount() const { return _inputCount; }
     int outputCount() const { return _outputCount; }
 
-    // Ground helper - shared by both callers
-    static void ensureGround(PhysicsWorld& world);
+    // Terrain every world is built on. While running, a new terrain takes
+    // effect at the next generation boundary (robots are respawned on it).
+    void setTerrain(const TerrainDesign& terrain);
+    const TerrainDesign& terrain() const { return _terrain; }
+    int terrainVersion() const { return _terrainVersion; }
 
 private:
     bool _running = false;
@@ -94,6 +108,11 @@ private:
     RobotDesign _design; // copy for reset/rebuild
     int _inputCount = 20;
     int _outputCount = 4;
+
+    TerrainDesign _terrain = TerrainDesign::flatDefault();
+    std::unique_ptr<TerrainDesign> _pendingTerrain;
+    int _terrainVersion = 0;
+    std::vector<int> _worldTerrainVer; // terrain version instantiated in each world
 
     std::vector<std::unique_ptr<PhysicsWorld>> _worlds;
     std::vector<size_t> _worldBegin; // world s holds robots [_worldBegin[s], _worldBegin[s+1])
@@ -114,6 +133,14 @@ private:
     double _championFitness = -1e100;
     int _championGen = -1;
     int _championVersion = 0;
+    double _lastValidation = NAN;
+    double _difficulty = 0.0;
+    std::vector<TerrainDesign> _validationSet;
+    std::vector<std::unique_ptr<PhysicsWorld>> _validationWorlds;
+
+    // Procedural env: terrain for a generation / the validation set.
+    TerrainDesign terrainForGeneration(int generation);
+    void buildValidationSet();
 
     void resetWorlds(int count);
     void createPopulation();
@@ -123,6 +150,7 @@ private:
     void rebuildPlayback();
     // controllers + physics step for every world, worlds in parallel.
     void stepWorlds();
+    bool allScoringStopped() const;
 };
 
 } // namespace mech

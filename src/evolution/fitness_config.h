@@ -16,6 +16,8 @@ enum class FitnessTermType {
     SurvivalTime, FallPenalty,
     JointEffort, ThrusterUsage,
     AngularJitter, VerticalBounce, FootContact,
+    // Terrain
+    CourseProgress, FinishBonus, Stuck, ChestContact,
 };
 
 struct FitnessTermInfo {
@@ -50,6 +52,16 @@ struct FitnessSample {
     double thrustUsage = 0.0;   // mean force/maxForce over thrusters, [0,1]
     bool anyContact = false;    // any contact sensor touching
     double dt = 1.0 / 60.0;
+
+    // Terrain context. Heights are measured relative to the ground under the
+    // chest: groundOffset = groundY - legacy ground top (0 on the flat default),
+    // so height terms and the fall test keep their meaning on hills and stairs.
+    bool hasGround = true;      // false over a gap (keeps the last ground offset)
+    double groundOffset = 0.0;
+    bool belowKill = false;     // chest below the terrain's killY (fell into a gap / off the end)
+    double startX = 0.0;        // course start (spawn x)
+    double finishX = NAN;       // course finish line (NAN = none)
+    bool chestContact = false;  // chest touching terrain
 };
 
 // Accumulated per robot per episode.
@@ -64,6 +76,15 @@ struct FitnessStats {
     int steps = 0, contactSteps = 0;
     bool fallen = false;
     double fallTime = 0.0, time = 0.0;
+
+    // Terrain
+    double groundOffset = 0.0;      // last known (kept over gaps)
+    double courseStart = 0.0, finishX = NAN;
+    bool reachedFinish = false;
+    double finishTime = 0.0;
+    double stuckTime = 0.0;         // seconds spent in windows without progress
+    double windowStartTime = 0.0, windowStartMaxX = 0.0;
+    int chestContactSteps = 0;
 };
 
 struct FitnessConfig {
@@ -73,11 +94,18 @@ struct FitnessConfig {
     bool stopScoringOnFall = false;
 
     void accumulate(FitnessStats& s, const FitnessSample& sample) const;
+    // Episode ended early (whole population stopped): account for the remaining
+    // time as if the robot stayed frozen, so scores match a full-length episode.
+    // targetSteps: steps a full episode runs (see episodeSteps()).
+    void padToSteps(FitnessStats& s, int targetSteps, double dt) const;
+    // Steps the runner's `while (t < duration) t += dt` loop performs.
+    static int episodeSteps(double duration, double dt);
     double evaluate(const FitnessStats& s) const;
     static double termValue(const FitnessTerm& t, const FitnessStats& s);
 
     double fallHeight() const;   // from first FallPenalty/SurvivalTime param, else 0.3
     double targetSpeed() const;  // from first TargetSpeed param, else 1.0
+    double stuckWindow() const;  // from first Stuck param, else 1.0 s
 
     std::string toJson() const;
     bool fromJson(const std::string& json);

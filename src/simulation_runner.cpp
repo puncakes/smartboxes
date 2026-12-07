@@ -3,25 +3,20 @@
 #include "evolution/neat/neat_strategy.h"
 #include "evolution/openai_es/openai_es_strategy.h"
 #include "util/thread_pool.h"
+#include "terrain/terrain_generator.h"
 #include <iostream>
 #include <algorithm>
 #include <cmath>
 
 namespace mech {
 
-void SimulationRunner::ensureGround(PhysicsWorld& world) {
-    bool hasGround = false;
-    for (auto& b : world.bodies) if (b->isStatic) { hasGround = true; break; }
-    if (!hasGround) {
-        auto ground = std::make_unique<Body>(0.0);
-        ground->shape = Body::Box;
-        ground->width = 40.0; ground->height = 1.0;
-        ground->position = Vec2(0.0, -0.6);
-        ground->isStatic = true;
-        ground->friction = 0.95;
-        ground->restitution = 0.0;
-        world.addBody(std::move(ground));
+void SimulationRunner::setTerrain(const TerrainDesign& terrain) {
+    if (_running) {
+        _pendingTerrain = std::make_unique<TerrainDesign>(terrain);
+        return;
     }
+    _terrain = terrain;
+    ++_terrainVersion;
 }
 
 // ---------------------------------------------------------------------------
@@ -40,15 +35,25 @@ static int worldCountFor(size_t robots) {
 }
 
 void SimulationRunner::resetWorlds(int count) {
+    if (_pendingTerrain) {
+        _terrain = std::move(*_pendingTerrain);
+        _pendingTerrain.reset();
+        ++_terrainVersion;
+    }
     if ((int)_worlds.size() != count) {
         _worlds.clear();
         for (int i = 0; i < count; ++i) _worlds.push_back(std::make_unique<PhysicsWorld>());
+        _worldTerrainVer.assign(count, -1);
     }
-    for (auto& w : _worlds) {
+    for (size_t i = 0; i < _worlds.size(); ++i) {
+        auto& w = _worlds[i];
         w->clearDynamic();
         w->gravity = _config.gravity;
         w->timeStep = _config.timeStep;
-        ensureGround(*w);
+        if (_worldTerrainVer[i] != _terrainVersion) {
+            _terrain.instantiate(*w);
+            _worldTerrainVer[i] = _terrainVersion;
+        }
     }
 }
 
@@ -101,6 +106,54 @@ void SimulationRunner::createPopulation() {
     rebuildFromGa();
 }
 
+static uint64_t mixSeed(uint64_t a, uint64_t b) {
+    uint64_t z = a * 0x9E3779B97F4A7C15ULL + b + 0x632BE59BD9B4E019ULL;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+}
+
+TerrainDesign SimulationRunner::terrainForGeneration(int generation) {
+    GeneratorParams gp = _config.env.gen;
+    gp.enabled = true;
+    gp.difficulty = _config.env.difficultyAt(generation);
+    gp.seed = mixSeed(_config.env.seed, (uint64_t)generation) % 1000000007ULL;
+    _difficulty = gp.difficulty;
+    return generateTerrain(gp);
+}
+
+void SimulationRunner::buildValidationSet() {
+    _validationSet.clear();
+    for (int k = 0; k < std::max(1, _config.env.validationTerrains); ++k) {
+        GeneratorParams gp = _config.env.gen;
+        gp.enabled = true;
+        gp.difficulty = _config.env.finalDifficulty();
+        gp.seed = mixSeed(_config.env.seed ^ 0x5A17D47EULL, (uint64_t)k) % 1000000007ULL;
+        _validationSet.push_back(generateTerrain(gp));
+    }
+    _validationWorlds.clear();
+    for (size_t k = 0; k < _validationSet.size(); ++k) _validationWorlds.push_back(std::make_unique<PhysicsWorld>());
+}
+
+double SimulationRunner::evaluateOn(PhysicsWorld& world, const INetwork& net, const TerrainDesign& terrain) const {
+    world.clearDynamic();
+    world.gravity = _config.gravity;
+    world.timeStep = _config.timeStep;
+    terrain.instantiate(world);
+    Robot r(_inputCount, _outputCount);
+    r.setNetwork(net.clone());
+    r.buildFromDesignOffset(world, _design, terrain.spawnOffset(_design), 0);
+    const int steps = FitnessConfig::episodeSteps(_config.duration, _config.timeStep);
+    for (int i = 0; i < steps; ++i) {
+        r.applyOutputs(r.network().compute(r.getInputs()));
+        r.updateScore(_config.fitness, &terrain);
+        if (_config.fitness.stopScoringOnFall && r.scoringStopped()) break;
+        world.step();
+    }
+    r.finalizeScore(_config.fitness, _config.duration);
+    return r.fitness();
+}
+
 // Robots are assigned to worlds in contiguous blocks:
 // world s holds robots [s*N/K, (s+1)*N/K).
 void SimulationRunner::rebuildFromGa() {
@@ -113,11 +166,12 @@ void SimulationRunner::rebuildFromGa() {
 
     _population.clear();
     _population.reserve(n);
+    const Vec2 spawn = _terrain.spawnOffset(_design);
     for (int s = 0; s < k; ++s) {
         for (size_t i = _worldBegin[s]; i < _worldBegin[s + 1]; ++i) {
             Robot r(_inputCount, _outputCount);
             r.setNetwork(_strategy->networkAt(i).clone());
-            r.buildFromDesignOffset(*_worlds[s], _design, Vec2(0, 0), (int)i);
+            r.buildFromDesignOffset(*_worlds[s], _design, spawn, (int)i, (int)(i - _worldBegin[s]));
             _population.push_back(std::move(r));
         }
     }
@@ -129,44 +183,86 @@ void SimulationRunner::rebuildPlayback() {
     _population.clear();
     Robot r(_inputCount, _outputCount);
     r.setNetwork(_playbackNet->clone());
-    r.buildFromDesignOffset(*_worlds[0], _design, Vec2(0, 0), 0);
+    r.buildFromDesignOffset(*_worlds[0], _design, _terrain.spawnOffset(_design), 0);
     _population.push_back(std::move(r));
 }
 
 void SimulationRunner::evolvePopulation() {
     if (_playback) {
         // No evolution: report the run's score and loop.
-        _population[0].finalizeScore(_config.fitness);
+        _population[0].finalizeScore(_config.fitness, _config.duration);
         std::cout << "Playback loop " << (_generation + 1) << " fitness " << _population[0].fitness() << "\n";
         rebuildPlayback();
         _genTime = 0.0;
         _generation++;
         return;
     }
-    for (auto& r : _population) r.finalizeScore(_config.fitness);
+    for (auto& r : _population) r.finalizeScore(_config.fitness, _config.duration);
     std::vector<double> fits;
     fits.reserve(_population.size());
     for (auto& r : _population) fits.push_back(r.fitness());
     // Capture the best-ever network before the strategy replaces the population.
     // _championGen uses the same numbering as generation() (the gen being evaluated).
     bool newChampion = false;
-    for (auto& r : _population) {
-        if (r.hasNetwork() && r.fitness() > _championFitness) {
-            _championFitness = r.fitness();
-            _champion = r.network().clone();
-            _championGen = _generation;
-            newChampion = true;
+    if (_config.env.procedural) {
+        // Raw fitness depends on this generation's terrain: validate the
+        // generation's best on fixed terrains and keep the best validated.
+        const EnvironmentConfig& env = _config.env;
+        if (env.validateEvery <= 1 || _generation % env.validateEvery == 0) {
+            const Robot* genBest = nullptr;
+            for (auto& r : _population)
+                if (r.hasNetwork() && (!genBest || r.fitness() > genBest->fitness())) genBest = &r;
+            if (genBest) {
+                std::vector<double> scores(_validationSet.size(), 0.0);
+                ThreadPool::shared().parallelFor(_validationSet.size(), 1, [&](size_t b, size_t e) {
+                    for (size_t k = b; k < e; ++k)
+                        scores[k] = evaluateOn(*_validationWorlds[k], genBest->network(), _validationSet[k]);
+                });
+                double mean = 0.0;
+                for (double v : scores) mean += v;
+                mean /= std::max<size_t>(1, scores.size());
+                _lastValidation = mean;
+                if (mean > _championFitness) {
+                    _championFitness = mean;
+                    _champion = genBest->network().clone();
+                    _champion->setFitness(mean);
+                    _championGen = _generation;
+                    newChampion = true;
+                }
+            }
+        }
+    } else {
+        for (auto& r : _population) {
+            if (r.hasNetwork() && r.fitness() > _championFitness) {
+                _championFitness = r.fitness();
+                _champion = r.network().clone();
+                _championGen = _generation;
+                newChampion = true;
+            }
         }
     }
     if (newChampion) ++_championVersion;
     if (_strategy) _strategy->setFitnesses(fits);
     if (_strategy) _strategy->nextGeneration();
+    const double evaluatedDifficulty = _difficulty;
+    if (_config.env.procedural) setTerrain(terrainForGeneration(_generation + 1)); // applied by rebuild
     rebuildFromGa();
     _genTime = 0.0;
     _generation++;
-    double best = _strategy ? _strategy->bestFitness() : 0;
+    // Report the generation just evaluated (the strategy's own best is taken
+    // after breeding, when fresh offspring have fitness 0).
+    double best = -1e300, mean = 0.0;
+    for (double f : fits) { best = std::max(best, f); mean += f; }
+    if (!fits.empty()) mean /= (double)fits.size();
     std::cout << "Generation " << _generation
-              << " [" << (_strategy ? _strategy->name() : "?") << "] best fitness " << best << "\n";
+              << " [" << (_strategy ? _strategy->name() : "?") << "] best fitness " << best
+              << " mean " << mean << " champion " << _championFitness;
+    if (_config.env.procedural) {
+        std::cout << " difficulty " << evaluatedDifficulty;
+        if ((_generation - 1) % std::max(1, _config.env.validateEvery) == 0 || _config.env.validateEvery <= 1)
+            std::cout << " validation " << _lastValidation;
+    }
+    std::cout << "\n";
 }
 
 // ---------------------------------------------------------------------------
@@ -185,8 +281,13 @@ void SimulationRunner::startPopulation(const RobotDesign& design, const Evolutio
     _champion.reset();
     _championFitness = -1e100;
     _championGen = -1;
+    _lastValidation = NAN;
     ++_championVersion;
 
+    if (_config.env.procedural) {
+        buildValidationSet();
+        setTerrain(terrainForGeneration(0)); // applied when the worlds are built
+    }
     createPopulation();
     std::cout << "Population simulation started: pop=" << _config.population
               << " strategy=" << strategyName(_config.strategy)
@@ -239,7 +340,14 @@ void SimulationRunner::stop() {
     // Robots hold pointers into the worlds: drop them first.
     _population.clear();
     _worlds.clear();
+    _validationWorlds.clear();
+    _worldTerrainVer.clear();
     _worldBegin.clear();
+    if (_pendingTerrain) {
+        _terrain = std::move(*_pendingTerrain);
+        _pendingTerrain.reset();
+        ++_terrainVersion;
+    }
     _strategy.reset();
     _playback = false;
     _playbackNet.reset();
@@ -273,7 +381,7 @@ void SimulationRunner::stepWorlds() {
                 Robot& robot = _population[i];
                 auto outputs = robot.network().compute(robot.getInputs());
                 robot.applyOutputs(outputs);
-                robot.updateScore(fitness);
+                robot.updateScore(fitness, &_terrain);
             }
             _worlds[s]->step();
         }
@@ -285,7 +393,7 @@ bool SimulationRunner::step(double dt) {
 
     _totalTime += dt;
     _genTime += dt;
-    if (_genTime < _config.duration) {
+    if (_genTime < _config.duration && !allScoringStopped()) {
         stepWorlds();
     } else {
         evolvePopulation();
@@ -301,7 +409,7 @@ bool SimulationRunner::step(double dt) {
 void SimulationRunner::runGenerations(int count) {
     for (int g = 0; g < count; ++g) {
         double acc = 0.0;
-        while (acc < _config.duration) {
+        while (acc < _config.duration && !allScoringStopped()) {
             stepWorlds();
             acc += _config.timeStep;
             _genTime += _config.timeStep;
@@ -311,6 +419,14 @@ void SimulationRunner::runGenerations(int count) {
         if (_config.generations > 0 && _generation >= _config.generations) break;
         if (!_running) break;
     }
+}
+
+// With stop-on-fall every fallen robot is frozen; once all are, the rest of
+// the episode cannot change any score (finalizeScore pads the remainder).
+bool SimulationRunner::allScoringStopped() const {
+    if (!_config.fitness.stopScoringOnFall || _population.empty()) return false;
+    for (const auto& r : _population) if (!r.scoringStopped()) return false;
+    return true;
 }
 
 GeneticAlgorithm& SimulationRunner::ga() {

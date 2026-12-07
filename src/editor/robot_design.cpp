@@ -1,4 +1,5 @@
 #include "editor/robot_design.h"
+#include "robot/input_layout.h"
 #include "physics.h"
 #include "util/mini_json.h"
 #include <functional>
@@ -31,10 +32,12 @@ void RobotDesign::clear() {
     joints.clear();
     thrusters.clear();
     sensors.clear();
+    raySensors.clear();
     nextPartId = 0;
     nextJointId = 0;
     nextThrusterId = 0;
     nextSensorId = 0;
+    nextRaySensorId = 0;
 }
 
 // Default walker: chest + two two-segment legs (matches example_robot.json).
@@ -94,6 +97,7 @@ bool RobotDesign::removePart(int id) {
     joints.erase(std::remove_if(joints.begin(), joints.end(), [id](auto& j){ return j.bodyA==id || j.bodyB==id; }), joints.end());
     thrusters.erase(std::remove_if(thrusters.begin(), thrusters.end(), [id](auto& t){ return t.body==id; }), thrusters.end());
     sensors.erase(std::remove_if(sensors.begin(), sensors.end(), [id](auto& s){ return s.body==id; }), sensors.end());
+    raySensors.erase(std::remove_if(raySensors.begin(), raySensors.end(), [id](auto& s){ return s.body==id; }), raySensors.end());
     return true;
 }
 DesignPart* RobotDesign::findPart(int id) {
@@ -189,113 +193,30 @@ const DesignSensor* RobotDesign::findSensor(int id) const {
     return nullptr;
 }
 
+bool RobotDesign::bounds(Vec2& mn, Vec2& mx) const {
+    if (parts.empty()) return false;
+    mn = Vec2(1e300, 1e300);
+    mx = Vec2(-1e300, -1e300);
+    for (const auto& p : parts) {
+        Vec2 he;
+        if (p.shape == DesignPart::Circle) {
+            he = Vec2(p.radius, p.radius);
+        } else {
+            const double c = std::fabs(std::cos(p.angle)), s = std::fabs(std::sin(p.angle));
+            he = Vec2(c * p.width * 0.5 + s * p.height * 0.5, s * p.width * 0.5 + c * p.height * 0.5);
+        }
+        mn.x = std::min(mn.x, p.pos.x - he.x); mn.y = std::min(mn.y, p.pos.y - he.y);
+        mx.x = std::max(mx.x, p.pos.x + he.x); mx.y = std::max(mx.y, p.pos.y + he.y);
+    }
+    return true;
+}
+
 int RobotDesign::inputCountNeeded() const {
-    int B = (int)parts.size();
-    int H = (int)joints.size();
-    int T = (int)thrusters.size();
-    int S = (int)sensors.size();
-    return 2*H + 6*B + T + S;
+    return (int)buildInputLayout(*this).size();
 }
 int RobotDesign::outputCountNeeded() const {
-    return (int)joints.size() + (int)thrusters.size();
-}
-
-void RobotDesign::instantiate(PhysicsWorld& world, int ownerId,
-                 std::vector<uint32_t>& outBodyIds,
-                 uint32_t& outChestId,
-                 std::vector<uint32_t>& outJointIndices,
-                 std::vector<uint32_t>& outThrusterIndices) const {
-    outBodyIds.clear();
-    outJointIndices.clear();
-    outThrusterIndices.clear();
-    outChestId = 0;
-
-    // map design part id -> Body*
-    std::unordered_map<int, Body*> idToBody;
-    std::unordered_map<int, uint32_t> idToBodyId;
-
-    for (auto& dp : parts) {
-        auto body = std::make_unique<Body>(dp.mass);
-        body->shape = (dp.shape == DesignPart::Box) ? Body::Box : Body::Circle;
-        body->width = dp.width;
-        body->height = dp.height;
-        body->radius = dp.radius;
-        body->setMass(dp.mass);
-        body->position = dp.pos;
-        body->angle = dp.angle;
-        body->friction = dp.friction;
-        body->restitution = dp.restitution;
-        body->ownerId = ownerId;
-        Body* raw = world.addBody(std::move(body));
-        idToBody[dp.id] = raw;
-        idToBodyId[dp.id] = raw->id;
-        outBodyIds.push_back(raw->id);
-        if (&dp == &parts[0]) outChestId = raw->id;
-    }
-
-    for (auto& dj : joints) {
-        auto itA = idToBody.find(dj.bodyA);
-        auto itB = idToBody.find(dj.bodyB);
-        if (itA==idToBody.end() || itB==idToBody.end()) continue;
-        Joint j;
-        j.type = Joint::Hinge;
-        j.a = itA->second;
-        j.b = itB->second;
-        j.anchor = dj.anchor;
-        j.localAnchorA = dj.localAnchorA;
-        j.localAnchorB = dj.localAnchorB;
-        j.hasLocalAnchors = dj.hasLocalAnchors;
-        j.maxForce = dj.maxForce;
-        j.maxMotorSpeed = dj.maxMotorSpeed;
-        j.motorEnabled = dj.motorEnabled;
-        j.motorSpeed = 0;
-        world.addJoint(j);
-        outJointIndices.push_back((uint32_t)(world.joints.size()-1));
-    }
-
-    for (auto& dt : thrusters) {
-        auto it = idToBody.find(dt.body);
-        if (it==idToBody.end()) continue;
-        Thruster t;
-        t.body = it->second;
-        t.localOffset = dt.localOffset;
-        t.localDirection = dt.localDirection;
-        t.force = 0;
-        t.maxForce = dt.maxForce;
-        world.addThruster(t);
-        outThrusterIndices.push_back((uint32_t)(world.thrusters.size()-1));
-    }
-
-    for (auto& ds : sensors) {
-        auto it = idToBody.find(ds.body);
-        if (it==idToBody.end()) continue;
-        auto body = std::make_unique<Body>(ds.radius); // small mass; sensors are light
-        body->shape = Body::Circle;
-        body->radius = ds.radius;
-        body->width = ds.radius * 2.0;
-        body->height = ds.radius * 2.0;
-        body->setMass(ds.radius); // light mass
-        body->position = it->second->getWorldPoint(ds.localOffset);
-        body->angle = it->second->angle;
-        body->friction = 0.0;
-        body->restitution = 0.0;
-        body->ownerId = ownerId;
-        body->isSensor = true;
-        Body* raw = world.addBody(std::move(body));
-        // Attach sensor to its host body with a fixed (non-motor) hinge at the sensor's local offset.
-        Joint j;
-        j.type = Joint::Hinge;
-        j.a = it->second;
-        j.b = raw;
-        j.anchor = it->second->getWorldPoint(ds.localOffset);
-        j.localAnchorA = ds.localOffset;
-        j.localAnchorB = Vec2(0,0);
-        j.hasLocalAnchors = true;
-        j.maxForce = 60.0;
-        j.maxMotorSpeed = 0.0;
-        j.motorEnabled = false;
-        world.addJoint(j);
-    }
+    const DesignIoCounts c = designIoCounts(*this);
+    return c.joints + c.thrusters;
 }
 
 int RobotDesign::pickPart(Vec2 wp, double tol) const {
@@ -346,6 +267,39 @@ int RobotDesign::pickThruster(Vec2 wp, double radius) const {
     }
     return -1;
 }
+int RobotDesign::addRaySensor(int bodyId, Vec2 localOffset) {
+    if (!findPart(bodyId)) return -1;
+    DesignRaySensor s;
+    s.id = nextRaySensorId++;
+    s.body = bodyId;
+    s.localOffset = localOffset;
+    raySensors.push_back(s);
+    return s.id;
+}
+bool RobotDesign::removeRaySensor(int id) {
+    auto it = std::find_if(raySensors.begin(), raySensors.end(), [id](auto& s){ return s.id==id; });
+    if (it==raySensors.end()) return false;
+    raySensors.erase(it);
+    return true;
+}
+DesignRaySensor* RobotDesign::findRaySensor(int id){
+    for (auto& s: raySensors) if (s.id==id) return &s;
+    return nullptr;
+}
+const DesignRaySensor* RobotDesign::findRaySensor(int id) const {
+    for (auto& s: raySensors) if (s.id==id) return &s;
+    return nullptr;
+}
+int RobotDesign::pickRaySensor(Vec2 wp, double radius) const {
+    for (auto& s: raySensors) {
+        auto* part = findPart(s.body);
+        if (!part) continue;
+        Vec2 wPos = part->pos + s.localOffset.rotated(part->angle);
+        if ((wPos - wp).length() < radius) return s.id;
+    }
+    return -1;
+}
+
 int RobotDesign::pickSensor(Vec2 wp, double radius) const {
     for (auto& s: sensors) {
         auto* part = findPart(s.body);
@@ -366,8 +320,10 @@ static std::string escapeJsonString(const std::string& s) { return json::escape(
 std::string RobotDesign::toJsonString() const {
     std::ostringstream oss;
     oss << "{\n";
+    oss << "  \"version\": 2,\n";
     oss << "  \"name\": \"" << escapeJsonString(name) << "\",\n";
     oss << "  \"gravity\": [" << gravity.x << ", " << gravity.y << "],\n";
+    oss << "  \"selfCollision\": " << (selfCollision ? 1 : 0) << ",\n";
     oss << "  \"parts\": [\n";
     for (size_t i=0;i<parts.size();++i){
         auto& p = parts[i];
@@ -385,7 +341,9 @@ std::string RobotDesign::toJsonString() const {
         auto& j=joints[i];
         oss << "    {\"id\":"<<j.id<<", \"bodyA\":"<<j.bodyA<<", \"bodyB\":"<<j.bodyB<<", \"ax\":"<<j.anchor.x<<", \"ay\":"<<j.anchor.y
             <<", \"laAx\":"<<j.localAnchorA.x<<", \"laAy\":"<<j.localAnchorA.y<<", \"laBx\":"<<j.localAnchorB.x<<", \"laBy\":"<<j.localAnchorB.y
-            <<", \"hasLocal\":"<<(j.hasLocalAnchors?1:0)<<", \"maxForce\":"<<j.maxForce<<", \"maxSpeed\":"<<j.maxMotorSpeed<<", \"enabled\":"<<(j.motorEnabled?1:0)<<"}";
+            <<", \"hasLocal\":"<<(j.hasLocalAnchors?1:0)<<", \"maxForce\":"<<j.maxForce<<", \"maxSpeed\":"<<j.maxMotorSpeed<<", \"enabled\":"<<(j.motorEnabled?1:0);
+        if (j.limitEnabled) oss << ", \"limit\":1, \"lower\":"<<j.lowerAngle<<", \"upper\":"<<j.upperAngle;
+        oss << "}";
         if (i+1<joints.size()) oss << ",";
         oss << "\n";
     }
@@ -398,12 +356,21 @@ std::string RobotDesign::toJsonString() const {
         if (i+1<thrusters.size()) oss << ",";
         oss << "\n";
     }
-    oss << "  ]\n,";
+    oss << "  ],\n";
+    // All sensors share one array, tagged by "type" (contact first, then ray).
     oss << "  \"sensors\": [\n";
-    for (size_t i=0;i<sensors.size();++i){
-        auto& s = sensors[i];
-        oss << "    {\"id\":"<<s.id<<", \"body\":"<<s.body<<", \"offX\":"<<s.localOffset.x<<", \"offY\":"<<s.localOffset.y<<", \"r\":"<<s.radius<<"}";
-        if (i+1<sensors.size()) oss << ",";
+    const size_t nSensors = sensors.size() + raySensors.size();
+    size_t written = 0;
+    for (auto& s : sensors){
+        oss << "    {\"type\":\"contact\", \"id\":"<<s.id<<", \"body\":"<<s.body<<", \"offX\":"<<s.localOffset.x<<", \"offY\":"<<s.localOffset.y<<", \"r\":"<<s.radius<<"}";
+        if (++written<nSensors) oss << ",";
+        oss << "\n";
+    }
+    for (auto& s : raySensors){
+        oss << "    {\"type\":\"ray\", \"id\":"<<s.id<<", \"body\":"<<s.body<<", \"offX\":"<<s.localOffset.x<<", \"offY\":"<<s.localOffset.y
+            <<", \"angle\":"<<s.angle<<", \"fov\":"<<s.fov<<", \"count\":"<<s.count<<", \"range\":"<<s.range
+            <<", \"world\":"<<(s.worldAligned?1:0)<<"}";
+        if (++written<nSensors) oss << ",";
         oss << "\n";
     }
     oss << "  ]\n";
@@ -420,6 +387,7 @@ bool RobotDesign::fromJsonString(const std::string& json) {
     // name
     std::string n = extractJsonValue(json, "name");
     if (!n.empty()) name = n;
+    selfCollision = toInt(extractJsonValue(json, "selfCollision"), 0) != 0;
 
     // gravity array: look for "gravity": [x, y]
     {
@@ -480,6 +448,9 @@ bool RobotDesign::fromJsonString(const std::string& json) {
         j.maxForce = toDouble(extractJsonValue(obj, "maxForce"), 60);
         j.maxMotorSpeed = toDouble(extractJsonValue(obj, "maxSpeed"), 8);
         j.motorEnabled = toInt(extractJsonValue(obj, "enabled"),1)!=0;
+        j.limitEnabled = toInt(extractJsonValue(obj, "limit"),0)!=0;
+        j.lowerAngle = std::clamp(toDouble(extractJsonValue(obj, "lower"), -1.2), -3.0, 3.0);
+        j.upperAngle = std::clamp(toDouble(extractJsonValue(obj, "upper"), 1.2), -3.0, 3.0);
         joints.push_back(j);
         nextJointId = std::max(nextJointId, j.id+1);
     });
@@ -497,7 +468,23 @@ bool RobotDesign::fromJsonString(const std::string& json) {
         nextThrusterId = std::max(nextThrusterId, t.id+1);
     });
 
+    auto parseRay = [&](const std::string& obj){
+        DesignRaySensor s;
+        s.id = toInt(extractJsonValue(obj, "id"));
+        s.body = toInt(extractJsonValue(obj, "body"));
+        s.localOffset.x = toDouble(extractJsonValue(obj, "offX"));
+        s.localOffset.y = toDouble(extractJsonValue(obj, "offY"));
+        s.angle = toDouble(extractJsonValue(obj, "angle"), -0.5);
+        s.fov = std::clamp(toDouble(extractJsonValue(obj, "fov"), 1.0), 0.0, 2.0 * M_PI);
+        s.count = std::clamp(toInt(extractJsonValue(obj, "count"), 5), 1, 64);
+        s.range = std::clamp(toDouble(extractJsonValue(obj, "range"), 3.0), 0.1, 50.0);
+        s.worldAligned = toInt(extractJsonValue(obj, "world"), 1) != 0;
+        raySensors.push_back(s);
+        nextRaySensorId = std::max(nextRaySensorId, s.id+1);
+    };
+
     parseArrayObjects("sensors", [&](const std::string& obj){
+        if (extractJsonValue(obj, "type") == "ray") { parseRay(obj); return; }
         DesignSensor s;
         s.id = toInt(extractJsonValue(obj, "id"));
         s.body = toInt(extractJsonValue(obj, "body"));
@@ -507,6 +494,9 @@ bool RobotDesign::fromJsonString(const std::string& json) {
         sensors.push_back(s);
         nextSensorId = std::max(nextSensorId, s.id+1);
     });
+
+    // Legacy: ray sensors in their own top-level array.
+    parseArrayObjects("raySensors", parseRay);
 
     // if no next ids set correctly and file was empty, keep 0
     return true;

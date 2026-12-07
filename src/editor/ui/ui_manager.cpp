@@ -60,6 +60,8 @@ void UIManager::confirmFileDialog(const std::string& fn, bool save){
         if (save) _editor->saveFitness(fn); else _editor->loadFitness(fn);
     } else if (_fileDialog.purpose() == FileDialogPurpose::Network) {
         if (save) _editor->saveNetwork(fn); else _editor->loadNetwork(fn);
+    } else if (_fileDialog.purpose() == FileDialogPurpose::Terrain) {
+        if (save) _editor->saveTerrain(fn); else _editor->loadTerrain(fn);
     } else {
         if (save) _editor->saveDesign(fn); else _editor->loadDesign(fn);
     }
@@ -91,7 +93,8 @@ void UIManager::updateFieldValidity(){
 }
 bool UIManager::activeFieldRect(UIRect& out) const {
     if (!_editingField || !_editor) return false;
-    auto lyt = PropertiesLayout::build(layout(), *_editor);
+    if (_rightTab == RightTab::Render) return false;
+    auto lyt = _propertiesPanel.layout(layout(), *_editor, _rightTab);
     for (auto& f : lyt.fields) {
         if (f.name == _editFieldName && f.partId == _editPartId) { out = f.rect; return true; }
     }
@@ -102,7 +105,8 @@ void UIManager::tabField(int dir){
     int pid = _editPartId;
     applyEditBuffer();
     if (!_editor) return;
-    auto lyt = PropertiesLayout::build(layout(), *_editor);
+    if (_rightTab == RightTab::Render) return;
+    auto lyt = _propertiesPanel.layout(layout(), *_editor, _rightTab);
     int n = (int)lyt.fields.size();
     if (n == 0) return;
     int idx = -1;
@@ -186,8 +190,14 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
         double uiY = lm.winH - my;
         if (isPress && button==GLFW_MOUSE_BUTTON_LEFT){
             layoutRightTabs(lm);
-            if (_propsTabRect.contains(mx, uiY)) { _rightTab = RightTab::Properties; closeMenu(); return true; }
-            if (_renderTabRect.contains(mx, uiY)) { applyEditBuffer(); _rightTab = RightTab::Render; closeMenu(); return true; }
+            for (int i = 0; i < kRightTabCount; ++i) {
+                if (_tabRects[i].contains(mx, uiY)) {
+                    applyEditBuffer();
+                    _rightTab = (RightTab)i;
+                    closeMenu();
+                    return true;
+                }
+            }
         }
         if (_rightTab == RightTab::Render){
             bool changed = false;
@@ -196,7 +206,7 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
             return true;
         }
         if (isPress && button==GLFW_MOUSE_BUTTON_LEFT){
-            bool handled = _propertiesPanel.handleMouseButton(*_editor, button,action,mods,mx,my,lm);
+            bool handled = _propertiesPanel.handleMouseButton(*_editor, button,action,mods,mx,my,lm,_rightTab);
             if (handled) { closeMenu(); return true; }
         }
         // any click in right panel consumes (don't pass to canvas)
@@ -294,9 +304,10 @@ bool UIManager::onScroll(double xoff,double yoff){
         if (_fitnessEditor.isVisible() && _editor) return _fitnessEditor.handleScroll(*_editor, yoff, mx, my, layout());
         if (_libraryPanel.handleScroll(xoff,yoff,mx,my,layout())) return true;
         LayoutMetrics lm = layout();
-        if (_rightTab == RightTab::Render && _editor && mx >= lm.rightPanelX0()
-            && lm.winH - my >= lm.statusH() && lm.winH - my < lm.rightContentTop())
-            return _renderPanel.handleScroll(yoff, lm, _editor->renderSettings());
+        if (_editor && mx >= lm.rightPanelX0() && lm.winH - my >= lm.statusH() && lm.winH - my < lm.rightContentTop()) {
+            if (_rightTab == RightTab::Render) return _renderPanel.handleScroll(yoff, lm, _editor->renderSettings());
+            return _propertiesPanel.handleScroll(yoff, lm, *_editor, _rightTab);
+        }
     }
     return false;
 }
@@ -310,11 +321,10 @@ bool UIManager::onCursorPos(double mx,double my){
 void UIManager::layoutRightTabs(const LayoutMetrics& lm){
     double pad = lm.hPct(3);
     double x = lm.rightPanelX0() + lm.wPct(8);
-    double w = (lm.rightPanelW() - lm.wPct(16) - pad) * 0.5;
+    double w = (lm.rightPanelW() - lm.wPct(16) - pad * (kRightTabCount - 1)) / kRightTabCount;
     double y = lm.rightContentTop() + pad;
     double h = lm.rightTabH() - 2*pad;
-    _propsTabRect  = UIRect{ x, y, w, h };
-    _renderTabRect = UIRect{ x + w + pad, y, w, h };
+    for (int i = 0; i < kRightTabCount; ++i) _tabRects[i] = UIRect{ x + i * (w + pad), y, w, h };
 }
 
 bool UIManager::isPointOverUI(double mx,double my) const {
@@ -350,12 +360,18 @@ void UIManager::render(){
 
     drawUIRect(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.statusH(), 0.13,0.14,0.18,1.0);
     drawUIRectOutline(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.statusH(), 0.22,0.23,0.28,1,1);
+    // Starting a run shows its stats (Train tab); stopping returns to the previous tab.
+    const bool running = _editor->isSimRunning();
+    if (running && !_wasRunning && _rightTab != RightTab::Render) { _tabBeforeRun = _rightTab; _rightTab = RightTab::Train; }
+    if (!running && _wasRunning && _rightTab == RightTab::Train) _rightTab = _tabBeforeRun;
+    _wasRunning = running;
     layoutRightTabs(lm);
-    ui::drawToggle(*_renderer, _propsTabRect, "Properties", _rightTab == RightTab::Properties, lm.uiScale, lm.winH);
-    ui::drawToggle(*_renderer, _renderTabRect, "Render", _rightTab == RightTab::Render, lm.uiScale, lm.winH);
+    static const char* kTabNames[kRightTabCount] = {"Robot", "Train", "Terrain", "Render"};
+    for (int i = 0; i < kRightTabCount; ++i)
+        ui::drawToggle(*_renderer, _tabRects[i], kTabNames[i], _rightTab == (RightTab)i, lm.uiScale, lm.winH);
     drawUILine(*_renderer, lm.rightPanelX0(), lm.rightContentTop(), lm.winW, lm.rightContentTop(), 0.22,0.23,0.28,1,1);
     if (_rightTab == RightTab::Render) _renderPanel.render(*_renderer, lm, _editor->renderSettings());
-    else _propertiesPanel.render(*_renderer, lm, *_editor);
+    else _propertiesPanel.render(*_renderer, lm, *_editor, _rightTab);
 
     drawUIRect(*_renderer, 0, 0, lm.winW, lm.statusH(), 0.11,0.12,0.15,1.0);
     _statusBar.render(*_renderer, lm, *_editor);

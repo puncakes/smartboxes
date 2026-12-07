@@ -16,11 +16,14 @@ void ChampionReplay::rebuild(const SimulationRunner& runner) {
     _world.clearDynamic();
     _world.gravity = runner.config().gravity;
     _world.timeStep = runner.config().timeStep;
-    SimulationRunner::ensureGround(_world);
+    if (_seenTerrain != runner.terrainVersion()) {
+        runner.terrain().instantiate(_world);
+        _seenTerrain = runner.terrainVersion();
+    }
 
     _robot = std::make_unique<Robot>(runner.inputCount(), runner.outputCount());
     _robot->setNetwork(runner.champion()->clone());
-    _robot->buildFromDesignOffset(_world, runner.design(), Vec2(0, 0), 0);
+    _robot->buildFromDesignOffset(_world, runner.design(), runner.terrain().spawnOffset(runner.design()), 0);
     _seenVersion = runner.championVersion();
     _t = 0.0;
 }
@@ -30,7 +33,7 @@ void ChampionReplay::update(const SimulationRunner& runner, double dt) {
         clear();
         return;
     }
-    if (!_robot || runner.championVersion() != _seenVersion ||
+    if (!_robot || runner.championVersion() != _seenVersion || runner.terrainVersion() != _seenTerrain ||
         _t >= runner.config().duration) {
         rebuild(runner);
     }

@@ -39,6 +39,8 @@ public:
     void showFitnessLoadDialog() { _fileDialog.show(false, FileDialogPurpose::Fitness); }
     void showNetworkSaveDialog() { _openMenu = OpenMenu::None; _fileDialog.show(true, FileDialogPurpose::Network); }
     void showNetworkLoadDialog() { _openMenu = OpenMenu::None; _fileDialog.show(false, FileDialogPurpose::Network); }
+    void showTerrainSaveDialog() { _openMenu = OpenMenu::None; _fileDialog.show(true, FileDialogPurpose::Terrain); }
+    void showTerrainLoadDialog() { _openMenu = OpenMenu::None; _fileDialog.show(false, FileDialogPurpose::Terrain); }
     void showFitnessEditor() { _openMenu = OpenMenu::None; applyEditBuffer(); _fitnessEditor.show(); }
     bool isFitnessEditorVisible() const { return _fitnessEditor.isVisible(); }
     bool isDialogVisible() const { return _fileDialog.isVisible(); }
@@ -60,7 +62,10 @@ public:
     // Right panel tabs
     RightTab rightTab() const { return _rightTab; }
     void showRenderTab() { _openMenu = OpenMenu::None; applyEditBuffer(); _rightTab = RightTab::Render; }
-    void showPropertiesTab() { _rightTab = RightTab::Properties; }
+    void showPropertiesTab() { _rightTab = RightTab::Robot; }
+    void showTerrainTab() { applyEditBuffer(); _rightTab = RightTab::Terrain; }
+    void showRobotTabIfTerrain() { if (_rightTab == RightTab::Terrain) { applyEditBuffer(); _rightTab = RightTab::Robot; } }
+    void setDesignFilename(const std::string& path) { _fileDialog.setLastPath(FileDialogPurpose::Design, path); }
 
     // Menu
     OpenMenu getOpenMenu() const { return _openMenu; }
@@ -100,11 +105,14 @@ private:
 
     MenuBar _menuBar;
     LibraryPanel _libraryPanel;
-    PropertiesPanel _propertiesPanel;
+    mutable PropertiesPanel _propertiesPanel; // layout() clamps its scroll state
     StatusBar _statusBar;
     RenderPanel _renderPanel;
-    RightTab _rightTab = RightTab::Properties;
-    UIRect _propsTabRect{}, _renderTabRect{};
+    RightTab _rightTab = RightTab::Robot;
+    static constexpr int kRightTabCount = 4;
+    UIRect _tabRects[kRightTabCount]{};
+    bool _wasRunning = false;
+    RightTab _tabBeforeRun = RightTab::Robot;
     void layoutRightTabs(const LayoutMetrics& lm);
 
     void closeDialogs();

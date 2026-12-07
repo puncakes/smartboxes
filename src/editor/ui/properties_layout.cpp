@@ -3,6 +3,9 @@
 #include "editor/robot_design.h"
 #include <sstream>
 #include <iomanip>
+#include <cmath>
+#include <algorithm>
+#include "editor/ui_text.h"
 
 namespace mech {
 
@@ -11,22 +14,42 @@ std::string PropertiesLayout::fmt(double v, int prec){
     return oss.str();
 }
 
-PropertiesLayout::Layout PropertiesLayout::build(const LayoutMetrics& lm, Editor& editor) {
+// Display name of a part ("part<id>" if unnamed / missing).
+static std::string partName(const RobotDesign* d, int id){
+    const DesignPart* p = d ? d->findPart(id) : nullptr;
+    if (!p) return "?" + std::to_string(id);
+    return p->name.empty() ? "part" + std::to_string(id) : p->name;
+}
+
+PropertiesLayout::Layout PropertiesLayout::build(const LayoutMetrics& lm, Editor& editor, RightTab tab,
+                                                 double scroll, const std::map<std::string,bool>& collapsed) {
+    Layout out = buildUnclipped(lm, editor, tab, scroll, collapsed);
+    out.contentH = std::max(0.0, out.startY - out.curY + lm.gapL());
+    // Keep only what lies inside the clip rect (like RenderPanelLayout).
+    const UIRect& c = out.clip;
+    const double cTop = c.y + c.h;
+    auto inRect = [&](const UIRect& r){ return r.y >= c.y && r.y + r.h <= cTop; };
+    auto inY = [&](double y, double h){ return y >= c.y && y + h <= cTop; };
+    auto erase = [](auto& v, auto pred){ v.erase(std::remove_if(v.begin(), v.end(), pred), v.end()); };
+    erase(out.fields,  [&](const Field& f){ return !inRect(f.rect); });
+    erase(out.buttons, [&](const Button& b){ return !inRect(b.rect); });
+    erase(out.rows,    [&](const ListRow& r){ return !inRect(r.rect); });
+    erase(out.headers, [&](const Header& h){ return !inRect(h.bgRect); });
+    erase(out.statics, [&](const StaticText& t){ return !inY(t.y, 7.0 * (t.fontScale != 0 ? t.fontScale : lm.fontBody())); });
+    erase(out.lines,   [&](const Line& l){ return !inY(std::min(l.y0, l.y1), std::fabs(l.y1 - l.y0)); });
+    return out;
+}
+
+PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& lm, Editor& editor, RightTab tab,
+                                                          double scroll, const std::map<std::string,bool>& collapsed) {
     Layout out;
     out.px = lm.rightPanelX0();
     out.pyTop = lm.rightContentTop();
-    double curY = out.pyTop - lm.gapXL();
-    // Title "Properties" - static
-    out.statics.push_back(StaticText{"Properties", out.px+lm.wPct(10), curY, lm.fontTitle(), 0.95,0.96,0.98});
-    curY -= lm.gapXS();
-    out.lines.push_back(Line{out.px+lm.wPct(10), curY, out.px+lm.rightPanelW()-lm.wPct(10), curY, 0.24,0.25,0.30,1});
-    curY -= lm.gapL();
-
-    if (editor.isSimRunning()) {
-        out.isSimRunning = true;
-        out.curY = curY;
-        return out;
-    }
+    const double clipBottom = lm.statusH() + lm.hPct(4);
+    out.clip = UIRect{out.px, clipBottom, lm.rightPanelW(), out.pyTop - lm.gapXS() - clipBottom};
+    double curY = out.pyTop - lm.gapL() + scroll;
+    out.startY = curY;
+    out.isSimRunning = editor.isSimRunning();
 
     auto* design = editor.getDesign();
     auto* simParams = editor.getSimParams();
@@ -38,139 +61,244 @@ PropertiesLayout::Layout PropertiesLayout::build(const LayoutMetrics& lm, Editor
     auto addField = [&](const std::string& name, const std::string& label, double labelY, const std::string& value, int pid, double labelXOff){
         UIRect r = fieldRectAt(labelY);
         out.fields.push_back(Field{name, label, r, value, pid, out.px+labelXOff, labelY});
-        // also add static label for field
         out.statics.push_back(StaticText{label, out.px+labelXOff, labelY, lm.fontSmall(), 0.7,0.71,0.76});
     };
+    auto note = [&](const std::string& text){
+        out.statics.push_back(StaticText{text, out.px+lm.wPct(10), curY, lm.fontTiny(), 0.55,0.56,0.62});
+        curY -= lm.gapM();
+    };
+    auto fullButton = [&](const std::string& id, const std::string& label){
+        UIRect r{out.px+lm.wPct(12), curY-lm.hPct(2), lm.rightPanelW()-lm.wPct(24), lm.hPct(14)};
+        out.buttons.push_back(Button{id, label, r});
+        curY -= lm.gapL();
+    };
+    // Collapsible section header; returns true when open. Sections with more
+    // than `autoCollapse` items start collapsed until toggled.
+    auto section = [&](const std::string& id, const std::string& title, int count = -1, int autoCollapse = 1000)->bool{
+        bool open = count < 0 || count <= autoCollapse;
+        auto it = collapsed.find(id);
+        if (it != collapsed.end()) open = !it->second;
+        std::string text = std::string(open ? "- " : "+ ") + title + (count >= 0 ? " (" + std::to_string(count) + ")" : "");
+        Header h{UIRect{out.px+lm.wPct(8), curY-lm.hPct(4), lm.rightPanelW()-lm.wPct(16), lm.hPct(16)}, text, out.px+lm.wPct(14), curY};
+        h.id = id; h.open = open;
+        out.headers.push_back(h);
+        curY -= lm.gapL();
+        return open;
+    };
+    auto finish = [&](){ out.curY = curY; return out; };
+
+    // ===================================================================
+    // Train tab: evolution settings, or live stats while running
+    // ===================================================================
+    if (tab == RightTab::Train) {
+        const SimulationRunner* runner = editor.getSimRunner();
+        if (out.isSimRunning && runner) {
+            auto line = [&](const std::string& t, double fs, double r, double g, double b){
+                out.statics.push_back(StaticText{t, out.px+lm.wPct(10), curY, fs, r,g,b}); curY -= lm.gapL();
+            };
+            std::string stratName = runner->isPlayback() ? "Playback" : runner->strategy() ? runner->strategy()->name() : "NEAT";
+            line(stratName + " Gen " + std::to_string(runner->generation()), lm.fontMedium(), 0.65,0.85,0.55);
+            std::ostringstream b; b<<std::fixed<<std::setprecision(3);
+            if (runner->champion()) b<<(runner->usesValidation() ? "Champion (valid.): " : "Champion: ")<<runner->championFitness()<<"  gen "<<runner->championGeneration();
+            else b<<"Champion: -";
+            line(b.str(), lm.fontBody(), 0.85,0.85,0.9);
+            std::string tname = runner->terrain().name;
+            if (runner->usesValidation()) tname += "  diff " + fmt(runner->currentDifficulty(),2);
+            line("Terrain: " + tname, lm.fontSmall(), 0.6,0.75,0.85);
+            line("Pop: " + std::to_string(runner->population().size()) + "  Time: " + fmt(runner->genTime(),2), lm.fontBody(), 0.7,0.7,0.75);
+            int dead = 0;
+            for (auto& r : runner->population()) if (editor.isRobotDead(r)) ++dead;
+            line("Dead: " + std::to_string(dead) + " / " + std::to_string(runner->population().size()), lm.fontBody(), 0.75,0.55,0.52);
+            curY -= lm.gapS();
+            note("Space = stop   R = reset");
+            note("Save it: Simulate > Save Best Network");
+            return finish();
+        }
+        if (section("sim", "Simulation")) {
+            fullButton("strategyToggle", simParams ? std::string("Strategy: ") + strategyName(simParams->strategy) : "Strategy: NEAT");
+            curY -= lm.gapS();
+            addField("simPop", "Population:", curY, std::to_string(simParams?simParams->population:0), -1, lm.wPct(12)); curY -= lm.gapL();
+            addField("simDuration", "Duration:", curY, simParams?fmt(simParams->duration,1):"0", -1, lm.wPct(12)); curY -= lm.gapL();
+            addField("simTimeStep", "Time Step:", curY, simParams?fmt(simParams->timeStep,3):"0", -1, lm.wPct(12)); curY -= lm.gapL();
+            addField("simGenerations", "Generations:", curY, std::to_string(simParams?simParams->generations:0), -1, lm.wPct(12)); curY -= lm.gapL();
+        }
+        curY -= lm.gapXS();
+        bool isNEAT = !simParams || simParams->strategy == EvoStrategyType::NEAT;
+        if (isNEAT) {
+            if (section("neat", "NEAT Settings")) {
+                addField("simMutation", "Mutation:", curY, simParams?fmt(simParams->mutationChance,2):"0", -1, lm.wPct(12)); curY -= lm.gapL();
+                addField("simBreedPct", "Breed %:", curY, simParams?fmt(simParams->percentBreeding,2):"0", -1, lm.wPct(12)); curY -= lm.gapL();
+                addField("simBreedPool", "Pool %:", curY, simParams?fmt(simParams->breedingPoolPct,2):"0", -1, lm.wPct(12)); curY -= lm.gapL();
+                fullButton("elitismToggle", simParams&&simParams->elitism?"Elitism: On":"Elitism: Off");
+                note("k-means speciation");
+            }
+        } else if (section("es", "OpenAI-ES Settings")) {
+            addField("esLearningRate", "Learn Rate:", curY, simParams?fmt(simParams->esLearningRate,3):"0", -1, lm.wPct(12)); curY -= lm.gapL();
+            addField("esSigma", "Sigma:", curY, simParams?fmt(simParams->esSigma,3):"0", -1, lm.wPct(12)); curY -= lm.gapL();
+            addField("esWeightDecay", "Weight Decay:", curY, simParams?fmt(simParams->esWeightDecay,3):"0", -1, lm.wPct(12)); curY -= lm.gapL();
+            addField("esHiddenSize", "Hidden Size:", curY, simParams?std::to_string(simParams->esHiddenSize):"32", -1, lm.wPct(12)); curY -= lm.gapL();
+            {
+                double w = (lm.rightPanelW()-lm.wPct(28))/2;
+                out.buttons.push_back(Button{"esMirroredToggle", simParams&&simParams->esMirrored?"Mirrored: On":"Mirrored: Off", UIRect{out.px+lm.wPct(12), curY-lm.hPct(2), w, lm.hPct(14)}});
+                out.buttons.push_back(Button{"esAdamToggle", simParams&&simParams->esUseAdam?"Adam: On":"SGD", UIRect{out.px+lm.wPct(16)+w, curY-lm.hPct(2), w, lm.hPct(14)}});
+                curY -= lm.gapL();
+            }
+            fullButton("esRankNormToggle", simParams&&simParams->esRankNorm?"RankNorm: On":"RankNorm: Off");
+            note("MLP: in -> hidden(tanh) -> out(tanh)");
+        }
+        curY -= lm.gapXS();
+        if (section("fitness", "Fitness")) {
+            if (simParams) {
+                std::string f = simParams->fitness.formula();
+                if (simParams->fitness.stopScoringOnFall) f += "  [stop on fall]";
+                // Wrap the formula over a few lines at term boundaries.
+                const double maxW = lm.rightPanelW() - lm.wPct(24);
+                std::string line;
+                std::istringstream ss(f);
+                std::string word;
+                int lines = 0;
+                while (ss >> word && lines < 6) {
+                    std::string cand = line.empty() ? word : line + " " + word;
+                    if (!line.empty() && measureText(cand, lm.fontTiny()) > maxW) { note(line); line = word; ++lines; }
+                    else line = cand;
+                }
+                if (!line.empty() && lines < 6) note(line);
+            }
+            curY -= lm.gapXS();
+            fullButton("openFitness", "Edit Fitness Function...");
+        }
+        if (const SimulationRunner* r = editor.getSimRunner(); r && r->hasSeedNetwork()) {
+            curY -= lm.gapXS();
+            if (section("seed", "Loaded Network")) {
+                note(r->seedInfo().path.empty() ? "(unsaved)" : r->seedInfo().path);
+                note("Run seeds evolution from it");
+                fullButton("clearSeed", "Clear Loaded Network");
+            }
+        }
+        return finish();
+    }
+
+    // ===================================================================
+    // Terrain tab
+    // ===================================================================
+    if (tab == RightTab::Terrain) {
+        const TerrainDesign& t = editor.terrain();
+        out.statics.push_back(StaticText{t.name, out.px+lm.wPct(10), curY, lm.fontMedium(), 0.95,0.96,0.85});
+        curY -= lm.gapL();
+        if (out.isSimRunning) {
+            note("Simulation running: terrain edits apply");
+            note("to the next run.");
+            return finish();
+        }
+        if (section("gen", "Generator")) {
+            std::string typeLabel = std::string("Type: ") + (t.generator.enabled ? terrainGenTypeName(t.generator.type) : (t.name == "Flat" ? "flat" : "custom"));
+            double w = (lm.rightPanelW()-lm.wPct(28))/2;
+            out.buttons.push_back(Button{"terrainTypeCycle", typeLabel, UIRect{out.px+lm.wPct(12), curY-lm.hPct(2), w, lm.hPct(14)}});
+            if (t.generator.enabled)
+                out.buttons.push_back(Button{"terrainNewSeed", "New Seed", UIRect{out.px+lm.wPct(16)+w, curY-lm.hPct(2), w, lm.hPct(14)}});
+            curY -= lm.gapL();
+            if (t.generator.enabled) {
+                addField("terrainSeed", "Seed:", curY, std::to_string(t.generator.seed), -1, lm.wPct(12)); curY -= lm.gapL();
+                addField("terrainDifficulty", "Difficulty:", curY, fmt(t.generator.difficulty,2), -1, lm.wPct(12)); curY -= lm.gapL();
+                addField("terrainLength", "Length (m):", curY, fmt(t.generator.length,0), -1, lm.wPct(12)); curY -= lm.gapL();
+                fullButton("terrainRandomToggle", editor.terrainRandomize() ? "Training: new seed each gen" : "Training: this terrain only");
+            } else {
+                note("Click Type to pick a generator.");
+            }
+        }
+        curY -= lm.gapXS();
+        if (section("course", "Course")) {
+            addField("tSpawnX", "Spawn X:", curY, fmt(t.spawnX,2), -1, lm.wPct(12)); curY -= lm.gapL();
+            if (t.hasFinish()) { addField("tFinishX", "Finish X:", curY, fmt(t.finishX,2), -1, lm.wPct(12)); curY -= lm.gapL(); }
+            addField("tKillY", "Kill Y:", curY, fmt(t.killY,2), -1, lm.wPct(12)); curY -= lm.gapL();
+            if (!t.hasFinish()) fullButton("addFinish", "Add Finish Line");
+        }
+        curY -= lm.gapXS();
+        if (section("geom", "Geometry")) {
+            fullButton("terrainEditToggle", editor.terrainEditMode() ? "Editing geometry (Tab to stop)" : "Edit geometry [Tab]");
+            if (editor.terrainEditMode()) {
+                const auto ts = editor.terrainSelType();
+                const int a = editor.terrainSelA(), b = editor.terrainSelB();
+                if (ts == Editor::TerrainSel::Obstacle && a >= 0 && a < (int)t.obstacles.size()) {
+                    const auto& o = t.obstacles[a];
+                    out.statics.push_back(StaticText{"Obstacle #" + std::to_string(a), out.px+lm.wPct(10), curY, lm.fontBody(), 0.85,0.86,0.92});
+                    curY -= lm.gapL();
+                    addField("tObsX", "X:", curY, fmt(o.pos.x,2), -1, lm.wPct(12)); curY -= lm.gapL();
+                    addField("tObsY", "Y:", curY, fmt(o.pos.y,2), -1, lm.wPct(12)); curY -= lm.gapL();
+                    addField("tObsW", "Width:", curY, fmt(o.w,2), -1, lm.wPct(12)); curY -= lm.gapL();
+                    addField("tObsH", "Height:", curY, fmt(o.h,2), -1, lm.wPct(12)); curY -= lm.gapL();
+                    addField("tObsAngle", "Angle (deg):", curY, fmt(o.angle*180.0/M_PI,1), -1, lm.wPct(12)); curY -= lm.gapL();
+                    addField("tObsFriction", "Friction:", curY, fmt(o.friction,2), -1, lm.wPct(12)); curY -= lm.gapL();
+                } else if (ts == Editor::TerrainSel::Vertex && a >= 0 && a < (int)t.surfaces.size() && b >= 0 && b < (int)t.surfaces[a].points.size()) {
+                    const auto& p = t.surfaces[a].points[b];
+                    out.statics.push_back(StaticText{"Surface " + std::to_string(a) + ", vertex " + std::to_string(b), out.px+lm.wPct(10), curY, lm.fontBody(), 0.85,0.86,0.92});
+                    curY -= lm.gapL();
+                    addField("tVertX", "X:", curY, fmt(p.x,2), -1, lm.wPct(12)); curY -= lm.gapL();
+                    addField("tVertY", "Y:", curY, fmt(p.y,2), -1, lm.wPct(12)); curY -= lm.gapL();
+                    addField("tSurfFriction", "Friction:", curY, fmt(t.surfaces[a].friction,2), -1, lm.wPct(12)); curY -= lm.gapL();
+                }
+                fullButton("addObstacle", "Add Obstacle");
+                note("Drag vertices, obstacles, markers");
+                note("Shift+click surface: add vertex");
+                note("Del: remove selection");
+                note("Edits switch the generator off");
+            } else {
+                note(std::to_string(t.surfaces.size()) + " surfaces, " + std::to_string(t.obstacles.size()) + " obstacles");
+            }
+        }
+        return finish();
+    }
+
+    // ===================================================================
+    // Robot tab
+    // ===================================================================
+    if (out.isSimRunning) {
+        out.statics.push_back(StaticText{"Robot: " + (design?design->name:""), out.px+lm.wPct(10), curY, lm.fontMedium(), 0.85,0.86,0.9});
+        curY -= lm.gapL();
+        note("Simulation running: the design is");
+        note("locked. Stats are on the Train tab.");
+        if (design) note(std::to_string(design->parts.size()) + " parts, " + std::to_string(design->joints.size()) + " hinges, " +
+                         std::to_string(design->thrusters.size()) + " thrusters, " +
+                         std::to_string(design->sensors.size() + design->raySensors.size()) + " sensors");
+        return finish();
+    }
 
     if (st == SelType::None) {
         out.statics.push_back(StaticText{"Robot: " + (design?design->name:""), out.px+lm.wPct(10), curY, lm.fontMedium(), 0.85,0.86,0.9});
         curY -= lm.gapL();
         addField("gravityY", "Gravity Y:", curY, design?fmt(design->gravity.y,2):"0", -1, lm.wPct(10));
-        curY -= lm.gapXL();
+        curY -= lm.gapL();
+        fullButton("selfCollisionToggle", design && design->selfCollision ? "Self-collision: On" : "Self-collision: Off");
         out.statics.push_back(StaticText{"File: " + editor.getFilename() + (editor.isDirty() ? " *" : ""), out.px+lm.wPct(10), curY, lm.fontSmall(), 0.6,0.62,0.68});
         curY -= lm.gapL();
-        // Body Parts header
-        out.headers.push_back(Header{UIRect{out.px+lm.wPct(8), curY-lm.hPct(4), lm.rightPanelW()-lm.wPct(16), lm.hPct(16)}, "Body Parts ("+std::to_string(design?design->parts.size():0)+")", out.px+lm.wPct(14), curY});
-        curY -= lm.gapL();
-        if (design && curY > lm.statusH()+lm.hPct(40)){
-            for (auto& p : design->parts){
-                UIRect row{out.px+lm.wPct(10), curY-lm.hPct(2), lm.rightPanelW()-lm.wPct(20), lm.hPct(16)};
-                out.rows.push_back(ListRow{row, p.id, SelType::Part, std::to_string(p.id)+": "+p.name+" ["+(p.shape==DesignPart::Box?"BOX":"CIRC")+"]"});
+        if (design) {
+            const double rowW = lm.rightPanelW()-lm.wPct(20);
+            auto addRow = [&](int id, SelType type, const std::string& label){
+                out.rows.push_back(ListRow{UIRect{out.px+lm.wPct(10), curY-lm.hPct(2), rowW, lm.hPct(16)}, id, type, label});
                 curY -= lm.gapL();
-                if (curY < lm.statusH()+lm.hPct(30)) break;
+            };
+            if (section("parts", "Parts", (int)design->parts.size(), 8)) {
+                for (auto& p : design->parts)
+                    addRow(p.id, SelType::Part, partName(design, p.id) + (p.id == 0 ? "  (chest)" : ""));
             }
+            curY -= lm.gapXS();
+            const int nAttach = (int)(design->joints.size() + design->thrusters.size() + design->sensors.size() + design->raySensors.size());
+            if (section("attach", "Attachments", nAttach, 8)) {
+                for (auto& j : design->joints)
+                    addRow(j.id, SelType::Joint, "Hinge  " + partName(design, j.bodyA) + " - " + partName(design, j.bodyB));
+                for (auto& t : design->thrusters)
+                    addRow(t.id, SelType::Thruster, "Thruster  on " + partName(design, t.body));
+                for (auto& s : design->sensors)
+                    addRow(s.id, SelType::Sensor, "Contact  on " + partName(design, s.body));
+                for (auto& s : design->raySensors)
+                    addRow(s.id, SelType::RaySensor, "Rays x" + std::to_string(s.count) + "  on " + partName(design, s.body));
+                if (nAttach == 0) note("Add hinges/sensors from the library.");
+            }
+            curY -= lm.gapXS();
+            note("Inputs " + std::to_string(std::max(4, design->inputCountNeeded())) + "  /  outputs " +
+                 std::to_string(std::max(1, design->outputCountNeeded())));
         }
-        curY -= lm.gapS();
-        if (curY > lm.statusH()+lm.hPct(40) && design){
-            out.headers.push_back(Header{UIRect{out.px+lm.wPct(8), curY-lm.hPct(4), lm.rightPanelW()-lm.wPct(16), lm.hPct(16)}, "Hinges ("+std::to_string(design->joints.size())+")", out.px+lm.wPct(14), curY});
-            curY -= lm.gapL();
-            if (curY > lm.statusH()+lm.hPct(40)){
-                for (auto& j : design->joints){
-                    UIRect row{out.px+lm.wPct(10), curY-lm.hPct(2), lm.rightPanelW()-lm.wPct(20), lm.hPct(16)};
-                    std::ostringstream oss; oss<<"#"<<j.id<<"  "<<j.bodyA<<" <-> "<<j.bodyB<<"  @("<<std::fixed<<std::setprecision(1)<<j.anchor.x<<","<<j.anchor.y<<")";
-                    out.rows.push_back(ListRow{row, j.id, SelType::Joint, oss.str()});
-                    curY -= lm.gapL();
-                    if (curY < lm.statusH()+lm.hPct(30)) break;
-                }
-            }
-            curY -= lm.gapS();
-        }
-        if (curY > lm.statusH()+lm.hPct(40) && design){
-            out.headers.push_back(Header{UIRect{out.px+lm.wPct(8), curY-lm.hPct(4), lm.rightPanelW()-lm.wPct(16), lm.hPct(16)}, "Thrusters ("+std::to_string(design->thrusters.size())+")", out.px+lm.wPct(14), curY});
-            curY -= lm.gapL();
-            if (curY > lm.statusH()+lm.hPct(40)){
-                for (auto& t : design->thrusters){
-                    UIRect row{out.px+lm.wPct(10), curY-lm.hPct(2), lm.rightPanelW()-lm.wPct(20), lm.hPct(16)};
-                    std::ostringstream oss; oss<<"#"<<t.id<<" on "<<t.body<<"  off("<<std::fixed<<std::setprecision(1)<<t.localOffset.x<<","<<t.localOffset.y<<")";
-                    out.rows.push_back(ListRow{row, t.id, SelType::Thruster, oss.str()});
-                    curY -= lm.gapL();
-                    if (curY < lm.statusH()+lm.hPct(30)) break;
-                }
-            }
-            curY -= lm.gapS();
-        }
-        if (curY > lm.statusH()+lm.hPct(40) && design){
-            out.headers.push_back(Header{UIRect{out.px+lm.wPct(8), curY-lm.hPct(4), lm.rightPanelW()-lm.wPct(16), lm.hPct(16)}, "Sensors ("+std::to_string(design->sensors.size())+")", out.px+lm.wPct(14), curY});
-            curY -= lm.gapL();
-            if (curY > lm.statusH()+lm.hPct(40)){
-                for (auto& s : design->sensors){
-                    std::ostringstream oss; oss<<"#"<<s.id<<" on "<<s.body<<"  off("<<std::fixed<<std::setprecision(1)<<s.localOffset.x<<","<<s.localOffset.y<<")  r="<<fmt(s.radius,2);
-                    UIRect row{out.px+lm.wPct(10), curY-lm.hPct(2), lm.rightPanelW()-lm.wPct(20), lm.hPct(16)};
-                    out.rows.push_back(ListRow{row, s.id, SelType::Sensor, oss.str()});
-                    curY -= lm.gapL();
-                    if (curY < lm.statusH()+lm.hPct(30)) break;
-                }
-            }
-            curY -= lm.gapS();
-        }
-        curY -= lm.gapXS();
-        out.headers.push_back(Header{UIRect{out.px+lm.wPct(8), curY-lm.hPct(4), lm.rightPanelW()-lm.wPct(16), lm.hPct(16)}, "Simulation Params", out.px+lm.wPct(14), curY});
-        curY -= lm.gapL();
-        // Strategy selector
-        {
-            std::string stratLabel = simParams ? std::string("Strategy: ") + strategyName(simParams->strategy) : "Strategy: NEAT";
-            UIRect stratRect{out.px+lm.wPct(12), curY-lm.hPct(2), lm.rightPanelW()-lm.wPct(24), lm.hPct(16)};
-            out.buttons.push_back(Button{"strategyToggle", stratLabel, stratRect});
-        }
-        curY -= lm.gapL() + lm.gapS();
-        addField("simPop", "Population:", curY, std::to_string(simParams?simParams->population:0), -1, lm.wPct(12));
-        curY -= lm.gapL();
-        addField("simDuration", "Duration:", curY, simParams?fmt(simParams->duration,1):"0", -1, lm.wPct(12));
-        curY -= lm.gapL();
-        addField("simTimeStep", "Time Step:", curY, simParams?fmt(simParams->timeStep,3):"0", -1, lm.wPct(12));
-        curY -= lm.gapL();
-        addField("simGenerations", "Generations:", curY, std::to_string(simParams?simParams->generations:0), -1, lm.wPct(12));
-        curY -= lm.gapL();
-
-        bool isNEAT = !simParams || simParams->strategy == EvoStrategyType::NEAT;
-        if (isNEAT) {
-            out.statics.push_back(StaticText{"NEAT Settings", out.px+lm.wPct(10), curY, lm.fontSmall(), 0.8,0.82,0.9});
-            curY -= lm.gapM();
-            addField("simMutation", "Mutation:", curY, simParams?fmt(simParams->mutationChance,2):"0", -1, lm.wPct(12));
-            curY -= lm.gapL();
-            addField("simBreedPct", "Breed %:", curY, simParams?fmt(simParams->percentBreeding,2):"0", -1, lm.wPct(12));
-            curY -= lm.gapL();
-            addField("simBreedPool", "Pool %:", curY, simParams?fmt(simParams->breedingPoolPct,2):"0", -1, lm.wPct(12));
-            curY -= lm.gapL();
-            {
-                UIRect tog{out.px+lm.wPct(12), curY-lm.hPct(2), lm.rightPanelW()/2 - lm.wPct(14), lm.hPct(14)};
-                out.buttons.push_back(Button{"elitismToggle", simParams&&simParams->elitism?"Elitism: On":"Elitism: Off", tog});
-                UIRect info{out.px+lm.rightPanelW()/2 + lm.wPct(2), curY-lm.hPct(2), lm.rightPanelW()/2 - lm.wPct(14), lm.hPct(14)};
-                // info static about speciation
-                out.statics.push_back(StaticText{"k-means speciation", info.x+lm.wPct(2), curY, lm.fontTiny(), 0.5,0.51,0.55});
-            }
-            curY -= lm.gapL();
-        } else {
-            out.statics.push_back(StaticText{"OpenAI-ES Settings", out.px+lm.wPct(10), curY, lm.fontSmall(), 0.8,0.82,0.9});
-            curY -= lm.gapM();
-            addField("esLearningRate", "Learn Rate:", curY, simParams?fmt(simParams->esLearningRate,3):"0", -1, lm.wPct(12));
-            curY -= lm.gapL();
-            addField("esSigma", "Sigma:", curY, simParams?fmt(simParams->esSigma,3):"0", -1, lm.wPct(12));
-            curY -= lm.gapL();
-            addField("esWeightDecay", "Weight Decay:", curY, simParams?fmt(simParams->esWeightDecay,3):"0", -1, lm.wPct(12));
-            curY -= lm.gapL();
-            addField("esHiddenSize", "Hidden Size:", curY, simParams?std::to_string(simParams->esHiddenSize):"32", -1, lm.wPct(12));
-            curY -= lm.gapL();
-            // Toggles row 1: Mirrored / Adam
-            {
-                UIRect t1{out.px+lm.wPct(12), curY-lm.hPct(2), (lm.rightPanelW()-lm.wPct(28))/2, lm.hPct(14)};
-                out.buttons.push_back(Button{"esMirroredToggle", simParams&&simParams->esMirrored?"Mirrored: On":"Mirrored: Off", t1});
-                UIRect t2{out.px+lm.wPct(12)+(lm.rightPanelW()-lm.wPct(24))/2 + lm.wPct(4), curY-lm.hPct(2), (lm.rightPanelW()-lm.wPct(28))/2, lm.hPct(14)};
-                out.buttons.push_back(Button{"esAdamToggle", simParams&&simParams->esUseAdam?"Adam: On":"SGD", t2});
-            }
-            curY -= lm.gapL();
-            {
-                UIRect t3{out.px+lm.wPct(12), curY-lm.hPct(2), lm.rightPanelW()-lm.wPct(24), lm.hPct(14)};
-                out.buttons.push_back(Button{"esRankNormToggle", simParams&&simParams->esRankNorm?"RankNorm: On":"RankNorm: Off", t3});
-            }
-            curY -= lm.gapL();
-            // small hint
-            out.statics.push_back(StaticText{"MLP: in -> hidden(tanh) -> out(tanh)", out.px+lm.wPct(10), curY, lm.fontTiny(), 0.5,0.51,0.55});
-            curY -= lm.gapM();
-        }
-
-        out.curY = curY;
-        return out;
+        return finish();
     } else if (st == SelType::Part) {
         auto* p = design ? design->findPart(editor.getSelId()) : nullptr;
         if (!p) { out.curY = curY; return out; }
@@ -285,7 +413,20 @@ PropertiesLayout::Layout PropertiesLayout::build(const LayoutMetrics& lm, Editor
             UIRect t{out.px+lm.wPct(100), curY-lm.hPct(2), lm.wPct(50), lm.hPct(14)};
             out.buttons.push_back(Button{"jointMotorToggle", j->motorEnabled?"Yes":"No", t});
         }
-        curY -= lm.gapXL();
+        curY -= lm.gapL();
+        out.statics.push_back(StaticText{"Limits:", out.px+lm.wPct(12), curY, lm.fontSmall(), 0.7,0.71,0.76});
+        {
+            UIRect t{out.px+lm.wPct(100), curY-lm.hPct(2), lm.wPct(50), lm.hPct(14)};
+            out.buttons.push_back(Button{"jointLimitToggle", j->limitEnabled?"On":"Off", t});
+        }
+        curY -= lm.gapL();
+        if (j->limitEnabled){
+            addField("jointLowerDeg", "Lower (deg):", curY, fmt(j->lowerAngle*180.0/M_PI,1), j->id, lm.wPct(12));
+            curY -= lm.gapL();
+            addField("jointUpperDeg", "Upper (deg):", curY, fmt(j->upperAngle*180.0/M_PI,1), j->id, lm.wPct(12));
+            curY -= lm.gapL();
+        }
+        curY -= lm.gapS();
         out.statics.push_back(StaticText{"Drag anchor in canvas to move", out.px+lm.wPct(10), curY, lm.fontTiny(), 0.55,0.56,0.62});
         curY -= lm.gapL();
         {
@@ -351,6 +492,44 @@ PropertiesLayout::Layout PropertiesLayout::build(const LayoutMetrics& lm, Editor
         {
             UIRect delR{out.px+lm.wPct(12), curY-lm.hPct(6), lm.rightPanelW()-lm.wPct(24), lm.hPct(18)};
             out.buttons.push_back(Button{"deleteSensor", "Delete Sensor", delR});
+        }
+        out.curY = curY;
+        return out;
+    } else if (st == SelType::RaySensor) {
+        auto* s = design ? design->findRaySensor(editor.getSelId()) : nullptr;
+        if (!s) { out.curY = curY; return out; }
+        out.statics.push_back(StaticText{"Robot > Ray Sensor", out.px+lm.wPct(10), curY, lm.fontTiny(), 0.55,0.56,0.62});
+        curY -= lm.gapM();
+        out.statics.push_back(StaticText{"Ray Sensor #" + std::to_string(s->id), out.px+lm.wPct(10), curY, lm.fontMedium(), 0.95,0.96,0.85});
+        curY -= lm.gapL();
+        out.lines.push_back(Line{out.px+lm.wPct(10), curY+lm.hPct(8), out.px+lm.rightPanelW()-lm.wPct(10), curY+lm.hPct(8), 0.25,0.26,0.32,1});
+        out.statics.push_back(StaticText{"Body:", out.px+lm.wPct(10), curY, lm.fontSmall(), 0.7,0.71,0.76});
+        out.statics.push_back(StaticText{std::to_string(s->body), out.px+lm.wPct(100), curY, lm.fontBody(), 0.9,0.92,0.95});
+        curY -= lm.gapL();
+        addField("rayOffX", "Off X:", curY, fmt(s->localOffset.x,2), s->id, lm.wPct(12));
+        curY -= lm.gapL();
+        addField("rayOffY", "Off Y:", curY, fmt(s->localOffset.y,2), s->id, lm.wPct(12));
+        curY -= lm.gapL();
+        addField("rayAngleDeg", "Angle (deg):", curY, fmt(s->angle*180.0/M_PI,1), s->id, lm.wPct(12));
+        curY -= lm.gapL();
+        addField("rayFovDeg", "Spread (deg):", curY, fmt(s->fov*180.0/M_PI,1), s->id, lm.wPct(12));
+        curY -= lm.gapL();
+        addField("rayCount", "Rays:", curY, std::to_string(s->count), s->id, lm.wPct(12));
+        curY -= lm.gapL();
+        addField("rayRange", "Range (m):", curY, fmt(s->range,2), s->id, lm.wPct(12));
+        curY -= lm.gapL();
+        {
+            UIRect tog{out.px+lm.wPct(12), curY-lm.hPct(2), lm.rightPanelW()-lm.wPct(24), lm.hPct(14)};
+            out.buttons.push_back(Button{"rayWorldToggle", s->worldAligned ? "Mount: Gimballed (level)" : "Mount: Body (rotates)", tog});
+        }
+        curY -= lm.gapL();
+        out.statics.push_back(StaticText{"0 deg = forward, -90 = down. Each ray is", out.px+lm.wPct(10), curY, lm.fontTiny(), 0.55,0.56,0.62});
+        curY -= lm.gapM();
+        out.statics.push_back(StaticText{"one network input (1 = touching).", out.px+lm.wPct(10), curY, lm.fontTiny(), 0.55,0.56,0.62});
+        curY -= lm.gapL();
+        {
+            UIRect delR{out.px+lm.wPct(12), curY-lm.hPct(6), lm.rightPanelW()-lm.wPct(24), lm.hPct(18)};
+            out.buttons.push_back(Button{"deleteRaySensor", "Delete Ray Sensor", delR});
         }
         out.curY = curY;
         return out;

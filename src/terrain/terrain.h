@@ -1,0 +1,84 @@
+#pragma once
+
+#include "mech_math.h"
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace mech {
+
+class PhysicsWorld;
+class RobotDesign;
+
+// World y of the legacy flat ground's top face. Robot designs are authored
+// relative to it (the editor draws ground there), so spawning keeps a design's
+// drop height above the terrain the same as above the legacy ground.
+constexpr double kLegacyGroundTop = -0.1;
+
+enum class TerrainGenType { Flat, Hills, Stairs, Gaps, Rubble, Slope, Mixed };
+constexpr int kTerrainGenTypeCount = 7;
+const char* terrainGenTypeName(TerrainGenType t);           // "flat", "hills", ...
+bool terrainGenTypeFromString(const std::string& s, TerrainGenType& out);
+
+// Procedural generator settings. When `enabled`, the terrain's surfaces and
+// obstacles are produced by generateTerrain() from these values.
+struct GeneratorParams {
+    bool enabled = false;
+    TerrainGenType type = TerrainGenType::Hills;
+    uint64_t seed = 1;
+    double length = 40.0;      // m of features after the start pad
+    double difficulty = 0.3;   // [0,1]
+};
+
+// Ground polyline, left to right; solid below the line.
+struct TerrainSurface {
+    std::vector<Vec2> points;
+    double friction = 0.95;
+};
+
+// Static box obstacle.
+struct TerrainObstacle {
+    Vec2 pos;
+    double angle = 0.0;
+    double w = 0.5, h = 0.5;
+    double friction = 0.8;
+};
+
+struct TerrainDesign {
+    std::string name = "Flat";
+    std::vector<TerrainSurface> surfaces;
+    std::vector<TerrainObstacle> obstacles;
+    double spawnX = 0.0;
+    double finishX = NAN;     // optional goal line (NAN = none)
+    double killY = -5.0;      // chest below this = dead (fell into a gap / off the end)
+    GeneratorParams generator;
+
+    // Legacy 40 m flat ground (top at kLegacyGroundTop): behaviour matches the
+    // old hard-coded box.
+    static TerrainDesign flatDefault();
+
+    // Highest solid surface at x (surfaces and obstacles); killY if none.
+    double heightAt(double x) const;
+    // Highest solid point over [x0, x1].
+    double maxHeightOver(double x0, double x1) const;
+    // Horizontal extent of all geometry.
+    void extentX(double& minX, double& maxX) const;
+    bool hasFinish() const { return finishX == finishX; }
+
+    // Offset to apply to a design so it starts at spawnX resting above the
+    // terrain (keeps the authored drop height; never intersects the ground).
+    Vec2 spawnOffset(const RobotDesign& design) const;
+
+    // Replace a world's static geometry with this terrain.
+    void instantiate(PhysicsWorld& world) const;
+
+    // If the generator is enabled, rebuild surfaces/obstacles from it.
+    void regenerate();
+
+    std::string toJson() const;
+    bool fromJson(const std::string& json, std::string* err = nullptr);
+    bool saveToFile(const std::string& path, std::string* err = nullptr) const;
+    bool loadFromFile(const std::string& path, std::string* err = nullptr);
+};
+
+} // namespace mech

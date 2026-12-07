@@ -14,6 +14,7 @@ set(SOURCES
   src/mech_math.cpp
   src/util/mini_json.cpp
   src/util/thread_pool.cpp
+  src/util/png_writer.cpp
   src/physics.cpp
   src/evolution/neat/neat_genome.cpp
   src/evolution/neat/roulette_wheel.cpp
@@ -21,6 +22,9 @@ set(SOURCES
   src/evolution/neat/kmeans_speciation.cpp
   src/evolution/neat/genetic_algorithm.cpp
   src/robot/robot.cpp
+  src/robot/input_layout.cpp
+  src/terrain/terrain.cpp
+  src/terrain/terrain_generator.cpp
   src/render/renderer.cpp
   src/render/render_settings.cpp
   src/simulation.cpp

@@ -1,4 +1,5 @@
 #include "render/renderer.h"
+#include "terrain/terrain.h"
 #include <iostream>
 #include <cmath>
 #include <algorithm>
@@ -54,7 +55,9 @@ void Renderer::shutdown() {
     _window = nullptr;
 }
 
-void Renderer::beginFrame() {
+void Renderer::beginFrame() { beginFrameCentered(0.0, 1.0, 7.0); }
+
+void Renderer::beginFrameCentered(double centerX, double centerY, double halfH) {
     int fbW = _width, fbH = _height;
     glfwGetFramebufferSize(_window, &fbW, &fbH);
     glViewport(0, 0, fbW, fbH);
@@ -62,14 +65,9 @@ void Renderer::beginFrame() {
     glClear(GL_COLOR_BUFFER_BIT);
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
-    // Orthographic projection centered on ground/robots. Use the actual framebuffer
-    // aspect so the image is not squeezed or lopsided on HiDPI/Retina displays.
+    // Use the actual framebuffer aspect so the image is not squeezed or
+    // lopsided on HiDPI/Retina displays.
     double aspect = (fbH > 0) ? (double)fbW / (double)fbH : 1.0;
-    // Show roughly 20 units wide and 14 units tall, centered at (0, 1.0) where
-    // ground is at y=-0.6 and robots spawn at y≈1.
-    double centerX = 0.0;
-    double centerY = 1.0;
-    double halfH = 7.0;              // half-height in world units
     double halfW = halfH * aspect;   // match framebuffer aspect to avoid distortion
     glOrtho(centerX - halfW, centerX + halfW, centerY - halfH, centerY + halfH, -1.0, 1.0);
     _projLeft = centerX - halfW;
@@ -284,31 +282,92 @@ void Renderer::beginFrameWithCamera(double left, double right, double bottom, do
     glLoadIdentity();
 }
 
+void Renderer::drawMarkerTick(double x, double groundY, int xi, double alpha) {
+    const bool isMajor = (xi % 5 == 0);
+    const bool isOrigin = (xi == 0);
+    double tickH = isMajor ? 0.30 : 0.14;
+    double tickW = isMajor ? 0.07 : 0.05;
+    // Origin gets a taller, high-contrast marker.
+    if (isOrigin) { tickH = 0.45; tickW = 0.10; }
+
+    // Tick as a thin box sitting on top of the ground.
+    Vec2 centre(x, groundY + tickH * 0.5);
+    if (isOrigin) {
+        drawBox(centre, 0.0, tickW, tickH, 1.0, 0.85, 0.2, alpha);
+    } else if (isMajor) {
+        drawBox(centre, 0.0, tickW, tickH, 0.92, 0.92, 0.96, alpha);
+    } else {
+        drawBox(centre, 0.0, tickW, tickH, 0.55, 0.60, 0.65, alpha);
+    }
+}
+
 void Renderer::drawGroundMarkers(double groundTopY, double fromX, double toX, double alpha) {
     if (alpha <= 0.0) return;
     // Ensure fromX <= toX and snap to integer metre grid.
     if (fromX > toX) std::swap(fromX, toX);
     // Pad by one so ticks just outside the frustum still peek in.
-    int start = (int)std::floor(fromX) - 1;
-    int end = (int)std::ceil(toX) + 1;
+    const int start = (int)std::floor(fromX) - 1;
+    const int end = (int)std::ceil(toX) + 1;
+    for (int xi = start; xi <= end; ++xi) drawMarkerTick((double)xi, groundTopY, xi, alpha);
+}
 
+void Renderer::drawGroundMarkers(const TerrainDesign& terrain, double fromX, double toX, double alpha) {
+    if (alpha <= 0.0) return;
+    if (fromX > toX) std::swap(fromX, toX);
+    const int start = (int)std::floor(fromX) - 1;
+    const int end = (int)std::ceil(toX) + 1;
     for (int xi = start; xi <= end; ++xi) {
-        double x = (double)xi;
-        bool isMajor = (xi % 5 == 0);
-        bool isOrigin = (xi == 0);
-        double tickH = isMajor ? 0.30 : 0.14;
-        double tickW = isMajor ? 0.07 : 0.05;
-        // Origin gets a taller, high-contrast marker.
-        if (isOrigin) { tickH = 0.45; tickW = 0.10; }
+        const double y = terrain.heightAt((double)xi);
+        if (y <= terrain.killY) continue; // gap
+        drawMarkerTick((double)xi, y, xi, alpha);
+    }
+}
 
-        // Tick as a thin box sitting on top of the ground.
-        Vec2 centre(x, groundTopY + tickH * 0.5);
-        if (isOrigin) {
-            drawBox(centre, 0.0, tickW, tickH, 1.0, 0.85, 0.2, alpha);
-        } else if (isMajor) {
-            drawBox(centre, 0.0, tickW, tickH, 0.92, 0.92, 0.96, alpha);
-        } else {
-            drawBox(centre, 0.0, tickW, tickH, 0.55, 0.60, 0.65, alpha);
+void Renderer::drawTerrain(const TerrainDesign& t, double viewBottom,
+                           double r, double g, double b, double alpha) {
+    if (alpha <= 0.0) return;
+    for (const auto& s : t.surfaces) {
+        const double floorY = viewBottom - 1.0;
+        // Fill under each left-to-right segment (vertical cliffs have no area).
+        glColor4d(r, g, b, alpha);
+        glBegin(GL_TRIANGLES);
+        for (size_t i = 0; i + 1 < s.points.size(); ++i) {
+            const Vec2& p = s.points[i];
+            const Vec2& q = s.points[i + 1];
+            if (q.x - p.x < 1e-9) continue;
+            glVertex2d(p.x, p.y); glVertex2d(q.x, q.y); glVertex2d(q.x, floorY);
+            glVertex2d(p.x, p.y); glVertex2d(q.x, floorY); glVertex2d(p.x, floorY);
+        }
+        glEnd();
+        // Surface edge
+        glLineWidth(2.0f);
+        glColor4d(std::min(1.0, r + 0.25), std::min(1.0, g + 0.25), std::min(1.0, b + 0.25), alpha);
+        glBegin(GL_LINE_STRIP);
+        for (const auto& p : s.points) glVertex2d(p.x, p.y);
+        glEnd();
+        glLineWidth(1.0f);
+    }
+    for (const auto& o : t.obstacles) {
+        drawBox(o.pos, o.angle, o.w, o.h, r * 1.15, g * 1.1, b * 1.0, alpha);
+        drawBoxOutline(o.pos, o.angle, o.w, o.h, std::min(1.0, r + 0.25), std::min(1.0, g + 0.25),
+                       std::min(1.0, b + 0.25), alpha, 1.5);
+    }
+    // Spawn marker: small upward triangle under the spawn point.
+    {
+        const double y = t.heightAt(t.spawnX);
+        glColor4d(0.35, 0.85, 0.45, 0.8 * alpha);
+        glBegin(GL_TRIANGLES);
+        glVertex2d(t.spawnX - 0.12, y - 0.18);
+        glVertex2d(t.spawnX + 0.12, y - 0.18);
+        glVertex2d(t.spawnX, y - 0.02);
+        glEnd();
+    }
+    // Finish line: chequered post.
+    if (t.hasFinish()) {
+        const double y = t.heightAt(t.finishX);
+        for (int i = 0; i < 8; ++i) {
+            const double c = (i % 2) ? 0.1 : 0.95;
+            drawBox(Vec2(t.finishX, y + 0.125 + i * 0.25), 0.0, 0.08, 0.25, c, c, c, alpha);
         }
     }
 }

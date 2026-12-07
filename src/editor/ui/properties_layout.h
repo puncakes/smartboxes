@@ -1,5 +1,6 @@
 #pragma once
 #include "editor/ui/ui_types.h"
+#include <map>
 #include <string>
 #include <vector>
 
@@ -44,6 +45,8 @@ public:
         UIRect bgRect;
         std::string text;
         double textX=0, textY=0;
+        std::string id;     // non-empty: clickable, collapses its section
+        bool open = true;
     };
     struct StaticText {
         std::string text;
@@ -67,11 +70,19 @@ public:
         std::vector<StaticText> statics;
         std::vector<Line> lines;
         bool isSimRunning = false;
+        UIRect clip;           // visible area; content outside it is dropped
+        double startY = 0;     // y of the first row (includes scroll)
+        double contentH = 0;   // full content height, for scroll clamping
     };
 
-    static Layout build(const LayoutMetrics& lm, Editor& editor);
+    // Content for one right-panel tab (Robot / Train / Terrain). scroll moves
+    // content up (px); collapsed maps section id -> collapsed (absent = default).
+    static Layout build(const LayoutMetrics& lm, Editor& editor, RightTab tab,
+                        double scroll, const std::map<std::string,bool>& collapsed);
 
 private:
+    static Layout buildUnclipped(const LayoutMetrics& lm, Editor& editor, RightTab tab,
+                                 double scroll, const std::map<std::string,bool>& collapsed);
     static std::string fmt(double v, int prec);
 };
 

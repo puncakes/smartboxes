@@ -11,6 +11,8 @@
 
 namespace mech {
 
+struct TerrainDesign;
+
 class Renderer {
 public:
     Renderer() = default;
@@ -20,6 +22,8 @@ public:
     void shutdown();
 
     void beginFrame();
+    // Like beginFrame() but centred on (centerX, centerY) with the given half-height.
+    void beginFrameCentered(double centerX, double centerY, double halfH);
     void endFrame();
 
     // Draw a filled box centered at position, size (w,h), angle in radians
@@ -52,6 +56,13 @@ public:
     // groundTopY is the world Y of the top face of the ground, fromX/toX is
     // the world X range to cover.
     void drawGroundMarkers(double groundTopY, double fromX, double toX, double alpha = 1.0);
+    // Same, following the terrain surface (no ticks over gaps).
+    void drawGroundMarkers(const TerrainDesign& terrain, double fromX, double toX, double alpha = 1.0);
+
+    // Filled terrain (surfaces down to viewBottom, obstacles) plus spawn/finish
+    // markers. Colour is the fill; the surface edge is drawn lighter.
+    void drawTerrain(const TerrainDesign& terrain, double viewBottom,
+                     double r, double g, double b, double alpha = 1.0);
 
     GLFWwindow* window() const { return _window; }
 
@@ -75,6 +86,8 @@ public:
     void setProjection(double left, double right, double bottom, double top);
 
 private:
+    void drawMarkerTick(double x, double groundY, int xi, double alpha);
+
     GLFWwindow* _window = nullptr;
     int _width = 0, _height = 0;
 

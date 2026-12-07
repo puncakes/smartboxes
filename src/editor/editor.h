@@ -25,6 +25,35 @@ public:
     ~Editor();
 
     bool init(int width, int height, const char* title);
+    // Terrain used for the next run (and drawn while editing).
+    void setTerrain(const TerrainDesign& t) { _terrain = t; _terrainHistory.reset(_terrain.toJson()); }
+    const TerrainDesign& terrain() const { return _terrain; }
+    // Debug: after `frames` frames (optionally starting a run first), save the
+    // framebuffer to `path` as PNG and quit.
+    void setScreenshot(const std::string& path, int frames, bool autoRun) { _shotPath = path; _shotFrames = frames; _shotAutoRun = autoRun; }
+    // Flat = the legacy flat ground; other types enable the generator.
+    void setTerrainType(TerrainGenType type);
+    void newTerrainSeed();
+    // Generated terrains only: train on a new seed every generation.
+    bool terrainRandomize() const { return _terrainRandomize; }
+
+    // Terrain edit mode (Tab): canvas edits the terrain instead of the robot.
+    enum class TerrainSel { None, Vertex, Obstacle, Spawn, Finish };
+    bool terrainEditMode() const { return _terrainEdit; }
+    void toggleTerrainEdit();
+    void addTerrainObstacle();
+    void addTerrainFinish();
+    TerrainSel terrainSelType() const { return _tsel; }
+    int terrainSelA() const { return _tselA; }   // surface or obstacle index
+    int terrainSelB() const { return _tselB; }   // vertex index
+    void applyEditForTerrain(const std::string& f, double d);
+    void toggleTerrainRandomize() { _terrainRandomize = !_terrainRandomize; }
+    void adjustTerrainDifficulty(double delta);
+    void showTerrainSaveDialog() { _uiManager.showTerrainSaveDialog(); }
+    void showTerrainLoadDialog() { _uiManager.showTerrainLoadDialog(); }
+    void saveTerrain(const std::string& filename);
+    void loadTerrain(const std::string& filename);
+    const std::string& terrainFilename() const { return _terrainFile; }
     void run();
     void shutdown();
 
@@ -129,6 +158,33 @@ private:
     SimulationRunner _simRunner;
     UIManager _uiManager;
 
+    // Terrain being edited; copied into the runner when a run starts.
+    TerrainDesign _terrain = TerrainDesign::flatDefault();
+    std::string _terrainFile;
+    bool _terrainRandomize = false;
+    bool _terrainEdit = false;
+    TerrainSel _tsel = TerrainSel::None;
+    int _tselA = -1, _tselB = -1;
+    bool _tdragging = false;
+    Vec2 _tdragOffset;
+    DesignHistory _terrainHistory;
+    double terrainPickRadius() const { return std::max(0.06, _camHalfH * 0.02); }
+    void terrainMouseDown(Vec2 worldPos, int mods);
+    void terrainMouseDrag(Vec2 worldPos);
+    void terrainDeleteSelected();
+    void terrainSelect(TerrainSel t, int a = -1, int b = -1) { _tsel = t; _tselA = a; _tselB = b; }
+    void terrainHandEdited(); // a manual edit turns the generator off ("baked")
+    void restoreTerrainSnapshot(const std::string& json);
+    void drawTerrainEditOverlay();
+    std::string _shotPath;
+    int _shotFrames = 0;
+    bool _shotAutoRun = false;
+    bool _shotCapture = false;
+    void saveScreenshot(const std::string& path);
+    void terrainChanged(); // after any terrain edit: frame it if a run would use it
+    // Terrain to draw: the running sim's while it runs, else the edited one.
+    const TerrainDesign& activeTerrain() const { return _simRunner.isRunning() ? _simRunner.terrain() : _terrain; }
+
     // Camera
     double _camX = 0.0, _camY = 1.0;
     double _camHalfH = 7.0;
@@ -228,6 +284,7 @@ private:
     void applyEditForJoint(DesignJoint* j, const std::string& f, double d);
     void applyEditForThruster(DesignThruster* t, const std::string& f, double d);
     void applyEditForSensor(DesignSensor* s, const std::string& f, double d);
+    void applyEditForRaySensor(DesignRaySensor* s, const std::string& f, double d);
     void applyEditForGlobal(const std::string& f, double d);
     void syncLiveThruster(int designThrusterId);
 
@@ -239,6 +296,10 @@ private:
                    double thickness = 1.0);
     void drawThruster(Vec2 pos, Vec2 dir, double force, bool selected = false, double alphaMul = 1.0);
     void drawSensor(Vec2 pos, double radius, double r, double g, double bb, double a);
+    // Design-time fan gizmo for a ray sensor.
+    void drawRaySensorGizmo(const DesignRaySensor& s, bool selected, double alpha);
+    // Live rays of a simulated robot (VisionRays layer).
+    void drawRobotRays(const Robot& robot, double alphaMul);
     // Joints, thrusters and contact sensors (green while touching) of a simulated robot.
     // alphaMul fades the whole robot (non-leader "ghosts").
     void drawRobotSimDetails(const Robot& robot, double alphaMul = 1.0);

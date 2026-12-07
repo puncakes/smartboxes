@@ -15,6 +15,8 @@ public:
     ~Simulation();
 
     // design == nullptr uses the default walker (RobotDesign::buildDefault).
+    // cfg == nullptr uses the defaults (population 150, 7 s episodes); a given
+    // cfg is used as-is. Set the terrain via runner().setTerrain() before init.
     bool init(int width, int height, bool headless, const EvolutionConfig* cfg = nullptr,
               const RobotDesign* design = nullptr);
     void shutdown();
@@ -41,6 +43,7 @@ private:
     SimulationRunner _runner;
     EvolutionConfig _config;
     bool _headless = false;
+    double _camX = 0.0, _camY = 1.0; // real-time follow camera
 
     void stepRealTime(double dt);
 };

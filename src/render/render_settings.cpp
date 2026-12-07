@@ -18,6 +18,7 @@ const LayerInfo kLayers[kRenderLayerCount] = {
     {"Thrusters",       "thrusters"},
     {"Thruster flames", "flames"},
     {"Sensors",         "sensors"},
+    {"Vision rays",     "rays"},
 };
 } // namespace
 

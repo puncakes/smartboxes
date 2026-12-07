@@ -14,6 +14,7 @@ struct NetworkFileInfo {
     int hidden = 0;          // OpenAI-ES MLP hidden size (0 for NEAT)
     double fitness = 0.0;
     int generation = -1;
+    int inputLayout = 0;     // robot input layout version (robot/input_layout.h); files without it are v1
     std::string design;      // informational: design file the network was trained on
     std::string path;        // set by loadNetwork: file it was read from
 };

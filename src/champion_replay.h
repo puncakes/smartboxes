@@ -29,6 +29,7 @@ private:
     PhysicsWorld _world;
     std::unique_ptr<Robot> _robot;
     int _seenVersion = -1;
+    int _seenTerrain = -1;
     double _t = 0.0;
 
     void rebuild(const SimulationRunner& runner);

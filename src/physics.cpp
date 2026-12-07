@@ -77,22 +77,21 @@ void Body::applyImpulse(const Vec2& j, const Vec2& worldPoint) {
 // PhysicsWorld
 // ---------------------------------------------------------------------------
 
-// Collision categories. Encodes the ownerId rule in Box2D's filter bits so the
+// Collision filtering. Encodes the ownerId rule in Box2D's filter bits so the
 // broadphase rejects robot-robot pairs before they become candidate pairs
 // (all robots spawn on top of each other, so a per-pair callback is O(N^2)).
-//   - static/ground (ownerId == -1): collides with everything
-//   - robot parts   (ownerId != -1): collide with everything except other robot parts
-//   - sensors: no physical response; they only detect static/ground shapes
-//     (a foot sensor overlaps its own leg, so robot parts must be excluded)
-static constexpr uint64_t kCatStatic = 1ull << 0;
-static constexpr uint64_t kCatRobot  = 1ull << 1;
-static constexpr uint64_t kCatSensor = 1ull << 2;
-
+// Categories live in physics.h. Sensors exclude robot parts because a foot
+// sensor overlaps its own leg.
 static b2Filter makeFilterFor(const Body& b) {
     b2Filter f = b2DefaultFilter();
     if (b.isSensor) {
         f.categoryBits = kCatSensor;
         f.maskBits = kCatStatic;
+    } else if (b.ownerId != -1 && b.collisionSlot >= 0 && b.collisionSlot < kMaxCollisionSlots) {
+        // Collide with static geometry and with parts sharing this robot's slot bit.
+        const uint64_t slotBit = 1ull << (kFirstSlotBit + b.collisionSlot);
+        f.categoryBits = kCatRobot | slotBit;
+        f.maskBits = kCatStatic | slotBit;
     } else if (b.ownerId != -1) {
         f.categoryBits = kCatRobot;
         f.maskBits = B2_DEFAULT_MASK_BITS & ~kCatRobot;
@@ -136,6 +135,8 @@ b2ShapeId PhysicsWorld::_attachShape(Body& b) {
     sdef.density = (area > 1e-9) ? (float)(b.mass / area) : 1.0f;
     sdef.filter = makeFilterFor(b);
     sdef.isSensor = b.isSensor;
+    // Robot parts report touches with static geometry (Body::groundContacts).
+    sdef.enableContactEvents = !b.isSensor && b.ownerId != -1;
     // Box2D 3.x: sensor overlaps are only reported when BOTH shapes opt in.
     // Sensors only detect static/ground shapes (see makeFilterFor).
     sdef.enableSensorEvents = b.isSensor || b.ownerId == -1;
@@ -233,7 +234,13 @@ void PhysicsWorld::_createB2Joint(Joint& j) {
     def.enableMotor = j.motorEnabled;
     def.motorSpeed = (float)j.motorSpeed;
     def.maxMotorTorque = (float)j.maxForce;
-    def.enableLimit = false;
+    def.enableLimit = j.enableLimit;
+    if (j.enableLimit) {
+        // Limits are relative to the pose the joint was created in.
+        const float rest = (float)(j.b->angle - j.a->angle);
+        def.lowerAngle = rest + (float)std::min(j.lowerAngle, j.upperAngle);
+        def.upperAngle = rest + (float)std::max(j.lowerAngle, j.upperAngle);
+    }
     def.enableSpring = false;
 
     j.b2jointId = b2CreateRevoluteJoint(_worldId, &def);
@@ -279,6 +286,65 @@ void PhysicsWorld::clearDynamic() {
     for (size_t i = 0; i < bodies.size(); ++i) bodies[i]->id = (uint32_t)i;
 
     thrusters.clear();
+}
+
+void PhysicsWorld::clearStatic() {
+    for (auto id : _chainBodies)
+        if (b2Body_IsValid(id)) b2DestroyBody(id);
+    _chainBodies.clear();
+
+    std::vector<std::unique_ptr<Body>> kept;
+    kept.reserve(bodies.size());
+    for (auto& b : bodies) {
+        if (!b->isStatic) { kept.push_back(std::move(b)); continue; }
+        if (b2Body_IsValid(b->b2bodyId)) b2DestroyBody(b->b2bodyId);
+    }
+    bodies = std::move(kept);
+}
+
+void PhysicsWorld::addStaticChain(const std::vector<Vec2>& points, double friction) {
+    if (points.size() < 2 || !_worldValid) return;
+    // Reverse to right-to-left so Box2D's right-hand normal points up/out of the solid.
+    std::vector<b2Vec2> pts;
+    pts.reserve(points.size());
+    for (auto it = points.rbegin(); it != points.rend(); ++it) {
+        b2Vec2 p{(float)it->x, (float)it->y};
+        if (!pts.empty()) {
+            const float dx = p.x - pts.back().x, dy = p.y - pts.back().y;
+            if (dx * dx + dy * dy < 1e-4f) continue; // closer than ~linear slop
+        }
+        pts.push_back(p);
+    }
+    if (pts.size() < 2) return;
+
+    b2BodyDef bdef = b2DefaultBodyDef();
+    bdef.type = b2_staticBody;
+    b2BodyId bid = b2CreateBody(_worldId, &bdef);
+
+    // Ghost points continue the end segments so the ends collide smoothly.
+    auto extend = [](b2Vec2 from, b2Vec2 to) {
+        b2Vec2 d{to.x - from.x, to.y - from.y};
+        float l = std::sqrt(d.x * d.x + d.y * d.y);
+        if (l < 1e-6f) return b2Vec2{to.x + 1.0f, to.y};
+        return b2Vec2{to.x + d.x / l, to.y + d.y / l};
+    };
+    b2SurfaceMaterial mat = b2DefaultSurfaceMaterial();
+    mat.friction = (float)friction;
+    mat.restitution = 0.0f;
+
+    b2ChainDef cdef = b2DefaultChainDef();
+    cdef.points = pts.data();
+    cdef.pointCount = (int)pts.size();
+    cdef.ghost1 = extend(pts[1], pts[0]);
+    cdef.ghost2 = extend(pts[pts.size() - 2], pts.back());
+    cdef.materials = &mat;
+    cdef.materialCount = 1;
+    cdef.filter.categoryBits = kCatStatic;
+    cdef.filter.maskBits = B2_DEFAULT_MASK_BITS;
+    cdef.isLoop = false;
+    cdef.enableSensorEvents = true;
+    b2CreateChain(bid, &cdef);
+    _chainBodies.push_back(bid);
 }
 
 // ---------------------------------------------------------------------------
@@ -345,6 +411,21 @@ void PhysicsWorld::_processSensorEvents() {
     }
 }
 
+RayHit PhysicsWorld::rayCast(Vec2 origin, Vec2 translation, uint64_t mask) const {
+    RayHit out;
+    if (!_worldValid) return out;
+    b2QueryFilter filter{kCatRay, mask};
+    b2Pos o{};
+    o.x = (float)origin.x; o.y = (float)origin.y;
+    b2RayResult r = b2World_CastRayClosest(_worldId, o, b2Vec2{(float)translation.x, (float)translation.y}, filter);
+    if (!r.hit) return out;
+    out.hit = true;
+    out.fraction = r.fraction;
+    out.point = Vec2(r.point.x, r.point.y);
+    out.normal = Vec2(r.normal.x, r.normal.y);
+    return out;
+}
+
 void PhysicsWorld::step() {
     // Sync gravity each step in case caller mutated it
     b2World_SetGravity(_worldId, b2Vec2{(float)gravity.x, (float)gravity.y});
@@ -371,6 +452,29 @@ void PhysicsWorld::step() {
 
     _pullAll();
     _processSensorEvents();
+    _processContactEvents();
+}
+
+// Counts touches between robot parts and static geometry (terrain).
+void PhysicsWorld::_processContactEvents() {
+    b2ContactEvents ev = b2World_GetContactEvents(_worldId);
+    auto robotPart = [](b2ShapeId a, b2ShapeId b) -> Body* {
+        if (!b2Shape_IsValid(a) || !b2Shape_IsValid(b)) return nullptr;
+        if (b2Body_GetType(b2Shape_GetBody(b)) != b2_staticBody) return nullptr;
+        auto* body = static_cast<Body*>(b2Shape_GetUserData(a));
+        return (body && body->ownerId != -1 && !body->isSensor) ? body : nullptr;
+    };
+    for (int i = 0; i < ev.beginCount; ++i) {
+        const auto& e = ev.beginEvents[i];
+        if (Body* p = robotPart(e.shapeIdA, e.shapeIdB)) ++p->groundContacts;
+        if (Body* p = robotPart(e.shapeIdB, e.shapeIdA)) ++p->groundContacts;
+    }
+    for (int i = 0; i < ev.endCount; ++i) {
+        // End events can name destroyed shapes (robotPart checks validity).
+        const auto& e = ev.endEvents[i];
+        if (Body* p = robotPart(e.shapeIdA, e.shapeIdB)) p->groundContacts = std::max(0, p->groundContacts - 1);
+        if (Body* p = robotPart(e.shapeIdB, e.shapeIdA)) p->groundContacts = std::max(0, p->groundContacts - 1);
+    }
 }
 
 } // namespace mech

@@ -1,6 +1,8 @@
 {
+  "version": 2,
   "name": "DefaultWalker",
   "gravity": [0, -9.81],
+  "selfCollision": 0,
   "parts": [
     {"id":0, "name":"Chest", "shape":"box", "x":-0.0104327, "y":1.42421, "angle":0, "w":0.6, "h":0.4, "mass":1, "friction":0.6, "restitution":0.1},
     {"id":1, "name":"LeftLeg", "shape":"box", "x":-0.260433, "y":1.02421, "angle":0, "w":0.15, "h":0.5, "mass":0.5, "friction":0.6, "restitution":0.1},
@@ -15,7 +17,8 @@
     {"id":4, "bodyA":3, "bodyB":1, "ax":-0.26102, "ay":0.784621, "laAx":0.00451195, "laAy":0.293333, "laBx":-0.000587575, "laBy":-0.239586, "hasLocal":1, "maxForce":60, "maxSpeed":8, "enabled":1}
   ],
   "thrusters": [
+  ],
+  "sensors": [
+    {"type":"ray", "id":0, "body":0, "offX":-0.0046274, "offY":-0.0467703, "angle":-0.5, "fov":1, "count":10, "range":3, "world":1}
   ]
-,  "sensors": [
-]
 }

@@ -101,10 +101,10 @@ struct LayoutMetrics {
 // ---------------------------------------------------------------------------
 // Editor domain types (shared between Editor and UI)
 // ---------------------------------------------------------------------------
-enum class SelType { None, Part, Joint, Thruster, Sensor, MultiPart };
-enum class Tool { Select, AddBox, AddCircle, AddJoint, AddThruster, AddSensor };
-enum class OpenMenu { None, File, Edit, Simulate, View, Add };
-enum class RightTab { Properties, Render };
+enum class SelType { None, Part, Joint, Thruster, Sensor, RaySensor, MultiPart };
+enum class Tool { Select, AddBox, AddCircle, AddJoint, AddThruster, AddSensor, AddRaySensor };
+enum class OpenMenu { None, File, Edit, Simulate, View, Terrain, Add };
+enum class RightTab { Robot, Train, Terrain, Render };
 
 struct SimParams {
     int population = 50;

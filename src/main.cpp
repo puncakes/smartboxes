@@ -1,8 +1,11 @@
 #include "simulation.h"
 #include "editor/editor.h"
 #include "util/thread_pool.h"
+#include "terrain/terrain.h"
+#include "terrain/terrain_generator.h"
 #include <iostream>
 #include <algorithm>
+#include <cstdio>
 
 using namespace mech;
 
@@ -11,6 +14,12 @@ int main(int argc, char** argv) {
     int generations = 100, width = 1000, height = 700;
     std::string strategyArg = "neat";
     std::string designPath, loadNetworkPath, saveNetworkPath;
+    std::string terrainPath, terrainGenSpec, fitnessPath, saveTerrainPath, screenshotPath;
+    int screenshotFrames = 60;
+    bool screenshotRun = false;
+    bool terrainRandom = false;
+    bool editTerrain = false;
+    std::string curriculumSpec;
     EvolutionConfig headlessConfig;
     headlessConfig.population = 150;
     headlessConfig.duration = 7.0;
@@ -38,6 +47,19 @@ int main(int argc, char** argv) {
         else if (arg == "--load-network" && i + 1 < argc) loadNetworkPath = argv[++i];
         else if (arg == "--save-network" && i + 1 < argc) saveNetworkPath = argv[++i];
         else if (arg == "--threads" && i + 1 < argc) ThreadPool::setSharedThreadCount(std::stoi(argv[++i]));
+        else if (arg == "--terrain" && i + 1 < argc) terrainPath = argv[++i];
+        else if (arg == "--terrain-gen" && i + 1 < argc) terrainGenSpec = argv[++i];
+        else if (arg == "--fitness" && i + 1 < argc) fitnessPath = argv[++i];
+        else if (arg == "--save-terrain" && i + 1 < argc) saveTerrainPath = argv[++i];
+        else if (arg == "--terrain-random") terrainRandom = true;
+        else if (arg == "--edit-terrain") editTerrain = true;
+        else if (arg == "--curriculum" && i + 1 < argc) curriculumSpec = argv[++i];
+        else if (arg == "--validate-every" && i + 1 < argc) headlessConfig.env.validateEvery = std::max(1, std::stoi(argv[++i]));
+        else if (arg == "--screenshot" && i + 1 < argc) screenshotPath = argv[++i];
+        else if (arg == "--screenshot-frames" && i + 1 < argc) screenshotFrames = std::max(1, std::stoi(argv[++i]));
+        else if (arg == "--screenshot-run") screenshotRun = true;
+        else if (arg == "--duration" && i + 1 < argc) headlessConfig.duration = std::max(0.5, std::stod(argv[++i]));
+        else if (arg == "--population" && i + 1 < argc) headlessConfig.population = std::max(2, std::stoi(argv[++i]));
         else if (arg == "--help" || arg == "-h") {
             std::cout << "NeuralMech CPP - NEAT Robot Evolution (OpenGL)\n"
                       << "Usage: neuralmech [options]\n"
@@ -49,9 +71,25 @@ int main(int argc, char** argv) {
                       << "  --sigma V        ES noise sigma (default 0.02)\n"
                       << "  --hidden N       ES hidden size (default 32)\n"
                       << "  --threads N      Simulation threads (default: performance cores)\n"
-                      << "  --design FILE    Robot design JSON for --headless (default: built-in walker)\n"
+                      << "  --design FILE    Robot design JSON (default: built-in walker)\n"
                       << "  --load-network F Seed --headless training from a saved network JSON\n"
                       << "  --save-network F Save the best network to F after --headless training\n"
+                      << "  --terrain FILE   Terrain JSON (neuralmech-terrain); default: flat 40 m ground\n"
+                      << "  --terrain-gen S  Generate terrain, e.g. hills,seed=3,difficulty=0.4,length=40\n"
+                      << "                   types: flat hills stairs gaps rubble slope mixed\n"
+                      << "  --terrain-random New procedural terrain every generation (type/length from\n"
+                      << "                   --terrain-gen, default hills); champion picked on fixed\n"
+                      << "                   validation terrains\n"
+                      << "  --curriculum A:B:N  With --terrain-random: difficulty A -> B over N generations\n"
+                      << "  --validate-every N  Generations between validation runs (default 5)\n"
+                      << "  --edit-terrain   Start the editor in terrain edit mode (Tab toggles)\n"
+                      << "  --save-terrain F Write the selected/generated terrain to F and exit\n"
+                      << "  --screenshot F   Editor: save a PNG of the window after N frames, then quit\n"
+                      << "  --screenshot-frames N  Frames before the screenshot (default 60)\n"
+                      << "  --screenshot-run Start a run before taking the screenshot\n"
+                      << "  --fitness FILE   Fitness config JSON for --headless (default: max height x10)\n"
+                      << "  --duration S     Episode length in seconds (default 7)\n"
+                      << "  --population N   Population size for --headless (default 150)\n"
                       << "  --width N        Window width\n"
                       << "  --height N       Window height\n";
             return 0;
@@ -59,6 +97,61 @@ int main(int argc, char** argv) {
     }
     if (strategyArg == "es" || strategyArg == "openai_es" || strategyArg == "OpenAI-ES") headlessConfig.strategy = EvoStrategyType::OpenAI_ES;
     else headlessConfig.strategy = EvoStrategyType::NEAT;
+
+    TerrainDesign terrain = TerrainDesign::flatDefault();
+    if (!terrainPath.empty()) {
+        std::string err;
+        if (!terrain.loadFromFile(terrainPath, &err)) {
+            std::cerr << "Failed to load terrain " << terrainPath << ": " << err << "\n";
+            return 1;
+        }
+    }
+    if (!terrainGenSpec.empty()) {
+        GeneratorParams gp;
+        std::string err;
+        if (!parseGeneratorSpec(terrainGenSpec, gp, &err)) {
+            std::cerr << "Bad --terrain-gen '" << terrainGenSpec << "': " << err << "\n";
+            return 1;
+        }
+        terrain = generateTerrain(gp);
+    }
+    if (terrainRandom) {
+        EnvironmentConfig& env = headlessConfig.env;
+        env.procedural = true;
+        if (!terrainGenSpec.empty()) {
+            parseGeneratorSpec(terrainGenSpec, env.gen); // already validated above
+            env.seed = env.gen.seed;
+        } else {
+            env.gen.type = TerrainGenType::Hills;
+        }
+        if (!curriculumSpec.empty()) {
+            double a = 0, b = 1; int n = 100;
+            if (std::sscanf(curriculumSpec.c_str(), "%lf:%lf:%d", &a, &b, &n) != 3) {
+                std::cerr << "Bad --curriculum '" << curriculumSpec << "' (expected start:end:generations)\n";
+                return 1;
+            }
+            env.curriculum.enabled = true;
+            env.curriculum.start = std::clamp(a, 0.0, 1.0);
+            env.curriculum.end = std::clamp(b, 0.0, 1.0);
+            env.curriculum.generations = std::max(1, n);
+        }
+    } else if (!curriculumSpec.empty()) {
+        std::cerr << "--curriculum needs --terrain-random\n";
+        return 1;
+    }
+    if (!saveTerrainPath.empty()) {
+        std::string err;
+        if (!terrain.saveToFile(saveTerrainPath, &err)) {
+            std::cerr << "Failed to save terrain: " << err << "\n";
+            return 1;
+        }
+        std::cout << "Saved terrain '" << terrain.name << "' to " << saveTerrainPath << "\n";
+        return 0;
+    }
+    if (!fitnessPath.empty() && !headlessConfig.fitness.loadFromFile(fitnessPath)) {
+        std::cerr << "Failed to load fitness config " << fitnessPath << "\n";
+        return 1;
+    }
 
     if (headless) {
         RobotDesign design;
@@ -90,18 +183,16 @@ int main(int argc, char** argv) {
             headlessConfig.strategy = info.strategy; // seeding switches strategy to the file's
             sim.runner().setSeedNetwork(std::move(net), info);
         }
-        // If strategy was selected via CLI, use that config; else sim.init will create default neat
-        if (headlessConfig.strategy == EvoStrategyType::OpenAI_ES) {
-            if (!sim.init(width, height, headless, &headlessConfig, designPtr)) {
-                std::cerr << "Failed to initialize simulation\n";
-                return 1;
-            }
-        } else {
-            if (!sim.init(width, height, headless, nullptr, designPtr)) {
-                std::cerr << "Failed to initialize simulation\n";
-                return 1;
-            }
+        sim.runner().setTerrain(terrain);
+        if (!sim.init(width, height, headless, &headlessConfig, designPtr)) {
+            std::cerr << "Failed to initialize simulation\n";
+            return 1;
         }
+        if (headlessConfig.env.procedural)
+            std::cout << "Terrain: procedural " << terrainGenTypeName(headlessConfig.env.gen.type)
+                      << " (new each generation, " << headlessConfig.env.validationTerrains << " validation terrains)\n";
+        else
+            std::cout << "Terrain: " << terrain.name << "\n";
         std::cout << "Running fast CPU training for " << generations << " generations (" << strategyName(headlessConfig.strategy) << ")...\n";
         sim.runTraining(generations);
         double best = 0;
@@ -126,6 +217,10 @@ int main(int argc, char** argv) {
         std::cerr << "Failed to initialize editor\n";
         return 1;
     }
+    editor.setTerrain(terrain);
+    if (!designPath.empty()) editor.loadDesign(designPath);
+    if (editTerrain) editor.toggleTerrainEdit();
+    if (!screenshotPath.empty()) editor.setScreenshot(screenshotPath, screenshotFrames, screenshotRun);
     std::cout << "=== Robot Editor Mode ===\n"
               << "Design your robot with mouse clicks/drags.\n"
               << "Top menu / toolbar for adding parts.\n"

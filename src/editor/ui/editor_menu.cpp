@@ -10,6 +10,7 @@ EditorMenu::EditorMenu() {
         {OpenMenu::Edit,     "Edit",     38},
         {OpenMenu::Simulate, "Simulate", 62},
         {OpenMenu::View,     "View",     38},
+        {OpenMenu::Terrain,  "Terrain",  52},
     };
 }
 
@@ -38,9 +39,12 @@ double EditorMenu::itemsHeight(const LayoutMetrics& lm, const std::vector<std::s
 
 std::vector<std::string> EditorMenu::itemsForMenu(OpenMenu menu, bool simRunning) const {
     if (menu == OpenMenu::File) return {"New","Save As...","Save","Load...",kSeparator,"Quit"};
-    if (menu == OpenMenu::Edit) return {"Undo [Ctrl+Z]","Redo [Ctrl+Y]",kSeparator,"Select [V]","Add Box [B]","Add Circle [C]","Add Joint [J]","Add Thruster [T]","Add Sensor [X]","Delete"};
+    if (menu == OpenMenu::Edit) return {"Undo [Ctrl+Z]","Redo [Ctrl+Y]",kSeparator,"Select [V]","Add Box [B]","Add Circle [C]","Add Joint [J]","Add Thruster [T]","Add Sensor [X]","Add Ray Sensor [Y]","Delete"};
     if (menu == OpenMenu::Simulate) return {simRunning ? "Stop [Space]" : "Run [Space]","Reset [R]","Gravity Earth","Gravity Low","Fitness Function...",
                                                kSeparator,"Save Best Network...","Load Network...","Watch Loaded Network","Clear Loaded Network"};
+    if (menu == OpenMenu::Terrain) return {"Flat","Hills","Stairs","Gaps","Rubble","Slope","Mixed",kSeparator,
+                                              "New Seed","Harder (+0.1)","Easier (-0.1)",kSeparator,"Load Terrain...","Save Terrain As...",
+                                              kSeparator,"Edit Terrain [Tab]","Add Obstacle","Add Finish Line"};
     if (menu == OpenMenu::View) return {"Home [H]","Zoom In","Zoom Out","Top View","Toggle Preview [P]","Preview Live/Replay [L]","Render Options..."};
     return {};
 }
@@ -63,7 +67,8 @@ void EditorMenu::dispatch(Editor& editor, OpenMenu menu, int idx) const {
         else if (idx==6){ editor.setTool(Tool::AddJoint); }
         else if (idx==7){ editor.setTool(Tool::AddThruster); }
         else if (idx==8){ editor.setTool(Tool::AddSensor); }
-        else if (idx==9){ editor.deleteSelected(); }
+        else if (idx==9){ editor.setTool(Tool::AddRaySensor); }
+        else if (idx==10){ editor.deleteSelected(); }
     } else if (menu == OpenMenu::Simulate){
         if (idx==0){ editor.toggleSimulation(); }
         else if (idx==1){ editor.resetSimulation(); }
@@ -75,6 +80,19 @@ void EditorMenu::dispatch(Editor& editor, OpenMenu menu, int idx) const {
         else if (idx==7){ editor.showNetworkLoadDialog(); }
         else if (idx==8){ editor.watchNetwork(); }
         else if (idx==9){ editor.clearNetwork(); }
+    } else if (menu == OpenMenu::Terrain){
+        if (idx>=0 && idx<=6){ editor.setTerrainType((TerrainGenType)idx); }
+        // idx 7: separator
+        else if (idx==8){ editor.newTerrainSeed(); }
+        else if (idx==9){ editor.adjustTerrainDifficulty(0.1); }
+        else if (idx==10){ editor.adjustTerrainDifficulty(-0.1); }
+        // idx 11: separator
+        else if (idx==12){ editor.showTerrainLoadDialog(); }
+        else if (idx==13){ editor.showTerrainSaveDialog(); }
+        // idx 14: separator
+        else if (idx==15){ editor.toggleTerrainEdit(); }
+        else if (idx==16){ editor.addTerrainObstacle(); }
+        else if (idx==17){ editor.addTerrainFinish(); }
     } else if (menu == OpenMenu::View){
         if (idx==0){ editor.resetCamera(); }
         else if (idx==1){ editor.zoomIn(); }

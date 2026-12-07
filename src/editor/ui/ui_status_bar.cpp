@@ -14,6 +14,7 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
     std::string mode;
     const SimulationRunner* runner = editor.getSimRunner();
     if (editor.isSimRunning()) mode = runner->isPlayback() ? "PLAYBACK" : "SIMULATING";
+    else if (editor.terrainEditMode()) mode = "TERRAIN";
     else {
         Tool t = editor.getTool();
         if (t==Tool::Select) mode="SELECT";
@@ -23,6 +24,7 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
             int jfb=editor.getJointFirstBody();
             mode="ADD JOINT [step "+std::to_string(jfb==-1?1:2)+"/2]";
         } else if (t==Tool::AddSensor) mode="ADD SENSOR";
+        else if (t==Tool::AddRaySensor) mode="ADD RAY SENSOR";
         else mode="ADD THRUSTER";
     }
     ui::drawLabel(renderer, px, y, layout.fontSmall(), "Mode: " + mode, 0.75,0.76,0.82);
@@ -40,6 +42,7 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
         else if (st==SelType::Joint) selStr="Selected Joint #"+std::to_string(sid);
         else if (st==SelType::Thruster) selStr="Selected Thruster #"+std::to_string(sid);
         else if (st==SelType::Sensor) selStr="Selected Sensor #"+std::to_string(sid);
+        else if (st==SelType::RaySensor) selStr="Selected Ray Sensor #"+std::to_string(sid);
         ui::drawLabel(renderer, px, y, layout.fontTiny(), selStr, 0.95,0.92,0.55);
     } else if (st==SelType::MultiPart){
         ui::drawLabel(renderer, px, y, layout.fontTiny(), "Multi-select "+std::to_string(editor.getMultiSelectedIds().size())+" parts", 0.95,0.92,0.55);

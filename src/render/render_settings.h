@@ -12,7 +12,7 @@ struct LayerStyle {
 };
 
 enum class RenderLayer {
-    Ground, GroundMarkers, Grid, Bodies, Joints, Thrusters, ThrusterFlames, Sensors, Count
+    Ground, GroundMarkers, Grid, Bodies, Joints, Thrusters, ThrusterFlames, Sensors, VisionRays, Count
 };
 constexpr int kRenderLayerCount = (int)RenderLayer::Count;
 

@@ -2,6 +2,7 @@
 #include "evolution/neat/neat_network_adapter.h"
 #include "evolution/openai_es/mlp_network.h"
 #include "util/mini_json.h"
+#include "robot/input_layout.h"
 #include <fstream>
 #include <sstream>
 #include <limits>
@@ -135,6 +136,7 @@ bool saveNetwork(const std::string& path, const INetwork& net, const NetworkFile
       << "  \"format\": \"" << kFormat << "\",\n"
       << "  \"version\": " << kVersion << ",\n"
       << "  \"strategy\": \"" << strategyName(neat ? EvoStrategyType::NEAT : EvoStrategyType::OpenAI_ES) << "\",\n"
+      << "  \"inputLayout\": " << kInputLayoutVersion << ",\n"
       << "  \"inputs\": " << net.inputCount() << ",\n"
       << "  \"outputs\": " << net.outputCount() << ",\n"
       << "  \"fitness\": " << meta.fitness << ",\n"
@@ -189,7 +191,14 @@ std::unique_ptr<INetwork> loadNetwork(const std::string& path, NetworkFileInfo* 
     meta.fitness = json::toDouble(json::extractValue(text, "fitness"), 0.0);
     meta.generation = json::toInt(json::extractValue(text, "generation"), -1);
     meta.design = json::extractValue(text, "design");
+    meta.inputLayout = json::toInt(json::extractValue(text, "inputLayout"), 1);
     meta.path = usedPath;
+    if (meta.inputLayout != kInputLayoutVersion) {
+        setErr(err, path + " was trained with input layout v" + std::to_string(meta.inputLayout) +
+                    "; this build uses v" + std::to_string(kInputLayoutVersion) +
+                    " (sensor inputs changed meaning) - retrain the network");
+        return nullptr;
+    }
     if (meta.inputs <= 0 || meta.outputs <= 0) {
         setErr(err, "network file has invalid input/output counts");
         return nullptr;

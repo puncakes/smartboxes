@@ -19,15 +19,15 @@ const std::vector<FitnessTermInfo>& fitnessTermCatalog() {
         {FitnessTermType::TargetSpeed,        "target_speed",         "Target Speed",      "-m/s",
          "Negative mean |vx - target|. Peaks at 0 when holding the target speed.", "Progress", true, "target m/s", 2.0, 1.0},
         {FitnessTermType::MaxHeight,          "max_height",           "Max Height",        "m",
-         "Highest chest y reached (legacy default objective).", "Posture", false, "", 10.0, 0.0},
+         "Highest chest y reached, relative to the terrain under it (legacy default objective).", "Posture", false, "", 10.0, 0.0},
         {FitnessTermType::AvgHeight,          "avg_height",           "Avg Height",        "m",
-         "Mean chest y. Rewards keeping the body raised off the ground.", "Posture", false, "", 1.0, 0.0},
+         "Mean chest y relative to the terrain under it. Rewards keeping the body raised.", "Posture", false, "", 1.0, 0.0},
         {FitnessTermType::Upright,            "upright",              "Upright",           "[-1,1]",
          "Mean cos(chest angle vs start). 1 = level, -1 = upside down.", "Posture", false, "", 1.0, 0.0},
         {FitnessTermType::SurvivalTime,       "survival_time",        "Survival Time",     "[0,1]",
-         "Fraction of the episode before the chest drops below fall y.", "Survival", true, "fall y (m)", 2.0, 0.3},
+         "Fraction of the episode before the chest drops below fall y (relative to the terrain) or into a gap.", "Survival", true, "fall y (m)", 2.0, 0.3},
         {FitnessTermType::FallPenalty,        "fall_penalty",         "Fall Penalty",      "0/1",
-         "1 if the chest ever dropped below fall y. Use a negative weight.", "Survival", true, "fall y (m)", -5.0, 0.3},
+         "1 if the chest ever dropped below fall y (relative to the terrain) or into a gap. Use a negative weight.", "Survival", true, "fall y (m)", -5.0, 0.3},
         {FitnessTermType::JointEffort,        "joint_effort",         "Joint Effort",      "[0,1]",
          "Mean |motor speed| / max motor speed across joints. Penalize for efficiency.", "Efficiency", false, "", -0.5, 0.0},
         {FitnessTermType::ThrusterUsage,      "thruster_usage",       "Thruster Usage",    "[0,1]",
@@ -38,6 +38,14 @@ const std::vector<FitnessTermInfo>& fitnessTermCatalog() {
          "Mean |chest vertical velocity|. Penalize for a smoother gait.", "Stability", false, "", -0.1, 0.0},
         {FitnessTermType::FootContact,        "foot_contact",         "Foot Contact",      "[0,1]",
          "Fraction of steps any contact sensor touches. 0 if no sensors.", "Stability", false, "", 0.5, 0.0},
+        {FitnessTermType::CourseProgress,     "course_progress",      "Course Progress",   "[0,1]",
+         "Furthest x reached as a fraction of the way from spawn to the terrain's finish line. 0 if the terrain has none.", "Terrain", false, "", 10.0, 0.0},
+        {FitnessTermType::FinishBonus,        "finish_bonus",         "Finish Bonus",      "[0,2]",
+         "1 for crossing the finish line, plus the fraction of the episode left when it was crossed.", "Terrain", false, "", 5.0, 0.0},
+        {FitnessTermType::Stuck,              "stuck",                "Stuck",             "[0,1]",
+         "Fraction of time spent in windows (param seconds) gaining < 0.1 m. Use a negative weight.", "Terrain", true, "window (s)", -2.0, 1.0},
+        {FitnessTermType::ChestContact,       "chest_contact",        "Chest Contact",     "[0,1]",
+         "Fraction of steps the chest (part 0) touches the terrain. Use a negative weight.", "Terrain", false, "", -2.0, 0.0},
     };
     return cat;
 }
@@ -63,6 +71,11 @@ double FitnessConfig::fallHeight() const {
     return 0.3;
 }
 
+double FitnessConfig::stuckWindow() const {
+    for (auto& t : terms) if (t.type == FitnessTermType::Stuck) return std::max(0.1, t.param);
+    return 1.0;
+}
+
 double FitnessConfig::targetSpeed() const {
     for (auto& t : terms) if (t.type == FitnessTermType::TargetSpeed) return t.param;
     return 1.0;
@@ -74,13 +87,21 @@ void FitnessConfig::accumulate(FitnessStats& s, const FitnessSample& in) const {
         s.startPos = in.chestPos;
         s.lastPos = in.chestPos;
         s.startAngle = in.chestAngle;
-        s.maxX = in.chestPos.x;
-        s.maxY = in.chestPos.y;
+        s.groundOffset = in.hasGround ? in.groundOffset : 0.0;
+        s.maxY = in.chestPos.y - s.groundOffset;
+        s.courseStart = in.startX;
+        s.finishX = in.finishX;
+        s.windowStartTime = 0.0;
+        s.windowStartMaxX = in.chestPos.x;
     }
     s.time += in.dt;
     s.steps++;
 
-    if (!s.fallen && in.chestPos.y < fallHeight()) {
+    if (in.hasGround) s.groundOffset = in.groundOffset;
+    // Chest height relative to the ground under it (legacy absolute y on flat ground).
+    const double relY = in.chestPos.y - s.groundOffset;
+
+    if (!s.fallen && (relY < fallHeight() || in.belowKill)) {
         s.fallen = true;
         s.fallTime = s.time;
     }
@@ -94,8 +115,20 @@ void FitnessConfig::accumulate(FitnessStats& s, const FitnessSample& in) const {
 
     s.lastPos = in.chestPos;
     s.maxX = std::max(s.maxX, in.chestPos.x);
-    s.maxY = std::max(s.maxY, in.chestPos.y);
-    s.sumY += in.chestPos.y;
+    s.maxY = std::max(s.maxY, relY);
+    s.sumY += relY;
+    if (!s.reachedFinish && std::isfinite(s.finishX) && in.chestPos.x >= s.finishX) {
+        s.reachedFinish = true;
+        s.finishTime = s.time;
+    }
+    // Progress windows: a window that gains < 0.1 m counts as stuck.
+    const double window = stuckWindow();
+    if (s.time - s.windowStartTime >= window) {
+        if (s.maxX - s.windowStartMaxX < 0.1 && !s.reachedFinish) s.stuckTime += s.time - s.windowStartTime;
+        s.windowStartTime = s.time;
+        s.windowStartMaxX = s.maxX;
+    }
+    if (in.chestContact) s.chestContactSteps++;
     s.sumUpright += std::cos(in.chestAngle - s.startAngle);
     s.sumJointEffort += in.jointEffort;
     s.sumThrust += in.thrustUsage;
@@ -124,8 +157,39 @@ double FitnessConfig::termValue(const FitnessTerm& t, const FitnessStats& s) {
         case FitnessTermType::AngularJitter:      return s.sumAbsAngVel / n;
         case FitnessTermType::VerticalBounce:     return s.sumAbsVy / n;
         case FitnessTermType::FootContact:        return s.contactSteps / n;
+        case FitnessTermType::CourseProgress: {
+            const double len = s.finishX - s.courseStart;
+            if (!std::isfinite(len) || len <= 1e-6) return 0.0;
+            return std::clamp((s.maxX - s.courseStart) / len, 0.0, 1.0);
+        }
+        case FitnessTermType::FinishBonus:
+            return s.reachedFinish ? 1.0 + std::max(0.0, s.time - s.finishTime) / time : 0.0;
+        case FitnessTermType::Stuck: {
+            // Count a fallen robot's frozen remainder as stuck too.
+            double stuck = s.stuckTime;
+            if (s.fallen) stuck = std::max(stuck, s.time - s.fallTime);
+            return std::clamp(stuck / time, 0.0, 1.0);
+        }
+        case FitnessTermType::ChestContact:       return s.chestContactSteps / n;
     }
     return 0.0;
+}
+
+int FitnessConfig::episodeSteps(double duration, double dt) {
+    if (dt <= 0.0) return 0;
+    int n = 0;
+    for (double t = 0.0; t < duration; t += dt) ++n; // same float accumulation as the runner
+    return n;
+}
+
+void FitnessConfig::padToSteps(FitnessStats& s, int targetSteps, double dt) const {
+    if (!s.started || dt <= 0.0) return;
+    const double target = std::fabs(targetSpeed());
+    for (int i = s.steps; i < targetSteps; ++i) { // frozen steps, as in accumulate()
+        s.time += dt;
+        s.steps++;
+        s.sumSpeedErr += target;
+    }
 }
 
 double FitnessConfig::evaluate(const FitnessStats& s) const {
@@ -210,7 +274,7 @@ bool FitnessConfig::loadFromFile(const std::string& path) {
 }
 
 const std::vector<std::string>& FitnessConfig::presetNames() {
-    static const std::vector<std::string> names = {"Walk 1m/s", "Efficient", "Jump", "Default"};
+    static const std::vector<std::string> names = {"Walk 1m/s", "Efficient", "Jump", "Terrain", "Default"};
     return names;
 }
 
@@ -239,6 +303,20 @@ FitnessConfig FitnessConfig::preset(const std::string& name) {
             {T::FallPenalty,     true, -5.0, 0.3},
             {T::JointEffort,     true, -1.0, 0.0},
             {T::ThrusterUsage,   true, -2.0, 0.0},
+        };
+    } else if (name == "Terrain") {
+        // Keep in sync with fitness_terrain_walk.json
+        c.stopScoringOnFall = true;
+        c.terms = {
+            {T::CourseProgress,  true, 10.0, 0.0},
+            {T::FinishBonus,     true,  5.0, 0.0},
+            {T::Upright,         true,  1.0, 0.0},
+            {T::SurvivalTime,    true,  2.0, 0.3},
+            {T::FallPenalty,     true, -3.0, 0.3},
+            {T::Stuck,           true, -2.0, 1.0},
+            {T::ChestContact,    true, -2.0, 0.0},
+            {T::JointEffort,     true, -0.1, 0.0},
+            {T::ThrusterUsage,   true, -1.0, 0.0},
         };
     } else if (name == "Jump") {
         c.terms = {
