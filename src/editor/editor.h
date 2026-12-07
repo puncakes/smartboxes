@@ -31,6 +31,11 @@ public:
     void loadDesignQuick();
     void showSaveDialog();
     void showLoadDialog();
+    void showFitnessEditor();
+    void showFitnessSaveDialog();
+    void showFitnessLoadDialog();
+    void saveFitness(const std::string& filename);
+    void loadFitness(const std::string& filename);
     void setTool(Tool t);
     void toggleSimulation();
     void resetSimulation();

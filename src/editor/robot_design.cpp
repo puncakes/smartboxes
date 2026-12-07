@@ -1,5 +1,7 @@
 #include "editor/robot_design.h"
 #include "physics.h"
+#include "util/mini_json.h"
+#include <functional>
 #include <fstream>
 #include <sstream>
 #include <iostream>
@@ -412,41 +414,9 @@ std::string RobotDesign::toJsonString() const {
     return oss.str();
 }
 
-static std::string extractJsonValue(const std::string& obj, const std::string& key) {
-    std::string qkey = "\"" + key + "\"";
-    size_t p = obj.find(qkey);
-    if (p==std::string::npos) return "";
-    p = obj.find(":", p);
-    if (p==std::string::npos) return "";
-    p++;
-    while (p<obj.size() && isspace(obj[p])) p++;
-    if (p>=obj.size()) return "";
-    if (obj[p]=='"') {
-        size_t start = p+1;
-        size_t end = obj.find('"', start);
-        // handle escaped
-        while (end!=std::string::npos && obj[end-1]=='\\') end = obj.find('"', end+1);
-        if (end==std::string::npos) return "";
-        return obj.substr(start, end-start);
-    } else {
-        size_t start = p;
-        size_t end = start;
-        while (end<obj.size() && obj[end]!=',' && obj[end]!='}' && obj[end]!=']') end++;
-        // trim
-        while (start<end && isspace(obj[start])) start++;
-        while (end>start && isspace(obj[end-1])) end--;
-        return obj.substr(start, end-start);
-    }
-}
-
-static double toDouble(const std::string& s, double def=0){
-    if (s.empty()) return def;
-    try { return std::stod(s); } catch(...){ return def; }
-}
-static int toInt(const std::string& s, int def=0){
-    if (s.empty()) return def;
-    try { return std::stoi(s); } catch(...){ return def; }
-}
+using json::toDouble;
+using json::toInt;
+static std::string extractJsonValue(const std::string& obj, const std::string& key) { return json::extractValue(obj, key); }
 
 bool RobotDesign::fromJsonString(const std::string& json) {
     clear();
@@ -472,34 +442,8 @@ bool RobotDesign::fromJsonString(const std::string& json) {
         }
     }
 
-    // parts array
-    auto parseArrayObjects = [&](const std::string& key, auto callback){
-        size_t kp = json.find("\""+key+"\"");
-        if (kp==std::string::npos) return;
-        size_t lb = json.find('[', kp);
-        if (lb==std::string::npos) return;
-        size_t rb = lb;
-        int depth=0;
-        for (size_t i=lb;i<json.size();++i){
-            if (json[i]=='[') depth++;
-            else if (json[i]==']') { depth--; if (depth==0){ rb=i; break; } }
-        }
-        std::string arr = json.substr(lb+1, rb-lb-1);
-        // iterate objects {...}
-        size_t pos=0;
-        while (pos<arr.size()){
-            size_t ob = arr.find('{', pos);
-            if (ob==std::string::npos) break;
-            int d=0;
-            size_t oe=ob;
-            for (size_t i=ob;i<arr.size();++i){
-                if (arr[i]=='{') d++;
-                else if (arr[i]=='}'){ d--; if (d==0){ oe=i; break; } }
-            }
-            std::string obj = arr.substr(ob, oe-ob+1);
-            callback(obj);
-            pos = oe+1;
-        }
+    auto parseArrayObjects = [&](const std::string& key, const std::function<void(const std::string&)>& cb){
+        mech::json::forEachArrayObject(json, key, cb);
     };
 
     parseArrayObjects("parts", [&](const std::string& obj){

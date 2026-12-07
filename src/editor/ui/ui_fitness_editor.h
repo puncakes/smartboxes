@@ -1,0 +1,59 @@
+#pragma once
+#include "editor/ui/ui_types.h"
+#include "evolution/fitness_config.h"
+#include <string>
+#include <vector>
+
+namespace mech {
+class Renderer;
+class Editor;
+
+// Modal editor for the weighted-sum fitness function (SimParams::fitness).
+// Geometry is produced by build() and shared by render + hit testing.
+class FitnessEditor {
+public:
+    bool isVisible() const { return _visible; }
+    void show() { _visible = true; _editRow = -1; }
+    void hide() { _visible = false; _editRow = -1; }
+    bool isEditing() const { return _editRow >= 0; }
+
+    void render(Renderer& renderer, const LayoutMetrics& lm, Editor& editor);
+    // All return true when consumed (modal consumes everything while visible).
+    bool handleMouseButton(Editor& editor, int button, int action, double mx, double my, const LayoutMetrics& lm);
+    bool handleKey(Editor& editor, int key);
+    bool handleChar(unsigned int cp);
+    bool handleScroll(Editor& editor, double yoff, double mx, double my, const LayoutMetrics& lm);
+
+private:
+    enum class Hit {
+        None, Toggle, Weight, Param, Remove, CatalogItem, StopOnFall, Preset,
+        Save, Load, Reset, Close, Panel
+    };
+    struct Widget { Hit hit; int index; UIRect rect; };
+    struct TermRow { int termIndex; UIRect row, toggle, weight, param, remove; bool hasParam; };
+    struct CatalogRow { int catalogIndex; bool isHeader; std::string label; UIRect rect; };
+    struct Geometry {
+        UIRect dialog, termList, catalog;
+        double titleY, formulaY, footerHintY, noteY;
+        double rowH;
+        int visibleTermRows, visibleCatalogRows;
+        std::vector<TermRow> termRows;
+        std::vector<Widget> widgets;   // buttons + toggles outside the lists
+        std::vector<CatalogRow> catalogRows;
+    };
+    Geometry build(const LayoutMetrics& lm, const FitnessConfig& cfg) const;
+    Hit hitTest(const Geometry& g, double mx, double uiY, int& index) const;
+
+    void beginEdit(int row, bool isParam, const FitnessConfig& cfg);
+    void commitEdit(FitnessConfig& cfg);
+    void cancelEdit() { _editRow = -1; }
+
+    bool _visible = false;
+    int _termScroll = 0;
+    int _catalogScroll = 0;
+    int _editRow = -1;
+    bool _editIsParam = false;
+    std::string _editBuf;
+};
+
+} // namespace mech

@@ -3,6 +3,7 @@
 #include "physics.h"
 #include "evolution/i_network.h"
 #include "neat/neat_genome.h"
+#include "evolution/fitness_config.h"
 #include <vector>
 #include <cstdint>
 #include <memory>
@@ -30,8 +31,9 @@ public:
     std::vector<double> getInputs() const;
     void applyOutputs(const std::vector<double>& outputs);
 
-    void updateScore();
-    void finalizeScore();
+    // Accumulate one step of fitness stats and refresh fitness().
+    void updateScore(const FitnessConfig& cfg);
+    void finalizeScore(const FitnessConfig& cfg);
 
     double fitness() const { return _network ? _network->fitness() : 0.0; }
     void setFitness(double f) { if (_network) _network->setFitness(f); }
@@ -56,8 +58,7 @@ public:
 private:
     std::unique_ptr<INetwork> _network;
     double _currentFitness = 0.0;
-    double _recordHeight = 0.0;
-    bool _recordHeightSet = false;
+    FitnessStats _stats;
 
     PhysicsWorld* world = nullptr;
     uint32_t chestBodyId = 0;

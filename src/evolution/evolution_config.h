@@ -1,6 +1,7 @@
 #pragma once
 #include "mech_math.h"
 #include "evolution/evolution_strategy_type.h"
+#include "evolution/fitness_config.h"
 
 namespace mech {
 
@@ -13,6 +14,8 @@ struct EvolutionConfig {
     Vec2 gravity = Vec2(0, -9.81);
     int generations = 0;        // 0 = run forever
     bool useSineBlend = false;  // for editor single-robot demo
+
+    FitnessConfig fitness;      // weighted-sum fitness (default: legacy max height x10)
 
     // NEAT-specific
     struct NeatParams {

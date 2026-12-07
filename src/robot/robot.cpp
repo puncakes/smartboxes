@@ -102,6 +102,7 @@ void Robot::buildDefault(PhysicsWorld& world_, double startX, double startY, int
 
     addChestThruster(world_, chest, Vec2(-0.3, 0.0), thrusterIndices);
     addChestThruster(world_, chest, Vec2(0.3, 0.0), thrusterIndices);
+    _stats = FitnessStats{};
 }
 
 void Robot::buildFromDesign(PhysicsWorld& world_, const RobotDesign& design,
@@ -185,8 +186,7 @@ void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& desig
         world->addJoint(j);
         sensorIndices.push_back(raw->id);
     }
-    _recordHeightSet = false;
-    _recordHeight = 0;
+    _stats = FitnessStats{};
     _currentFitness = 0;
     setFitness(0);
 }
@@ -273,17 +273,42 @@ void Robot::applyOutputs(const std::vector<double>& outputs) {
 // Scoring
 // ---------------------------------------------------------------------------
 
-void Robot::updateScore() {
-    const Vec2 pos = getPosition();
-    if (!_recordHeightSet) {
-        _recordHeight = pos.y;
-        _recordHeightSet = true;
-    } else if (pos.y > _recordHeight) {
-        _recordHeight = pos.y;
+void Robot::updateScore(const FitnessConfig& cfg) {
+    auto* chest = bodyById(chestBodyId);
+    if (!chest) return;
+    FitnessSample in;
+    in.chestPos = chest->position;
+    in.chestVel = chest->velocity;
+    in.chestAngle = chest->angle;
+    in.chestAngVel = chest->angularVelocity;
+    in.dt = world ? world->timeStep : 1.0 / 60.0;
+
+    int nJ = 0;
+    for (auto idx : hingeJointIndices) {
+        if (auto* h = jointByIndex(idx); h && h->maxMotorSpeed > 1e-9) {
+            in.jointEffort += std::min(std::fabs(h->motorSpeed) / h->maxMotorSpeed, 1.0);
+            ++nJ;
+        }
     }
-    setFitness(_recordHeight * 10.0);
+    if (nJ) in.jointEffort /= nJ;
+
+    int nT = 0;
+    for (auto idx : thrusterIndices) {
+        if (auto* t = thrusterByIndex(idx); t && t->maxForce > 1e-9) {
+            in.thrustUsage += std::clamp(t->force / t->maxForce, 0.0, 1.0);
+            ++nT;
+        }
+    }
+    if (nT) in.thrustUsage /= nT;
+
+    for (auto id : sensorIndices) {
+        if (auto* b = bodyById(id); b && b->touching) { in.anyContact = true; break; }
+    }
+
+    cfg.accumulate(_stats, in);
+    setFitness(cfg.evaluate(_stats));
 }
 
-void Robot::finalizeScore() { setFitness(_recordHeight * 10.0); }
+void Robot::finalizeScore(const FitnessConfig& cfg) { setFitness(cfg.evaluate(_stats)); }
 
 } // namespace mech

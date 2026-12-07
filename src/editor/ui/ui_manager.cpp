@@ -42,16 +42,24 @@ LayoutMetrics UIManager::layout() const {
     return lm;
 }
 
-void UIManager::showSaveDialog(const std::string& curFilename){
-    _editingField=false; _editBuffer.clear();
-    _fileDialog.showSave(curFilename);
+void UIManager::showSaveDialog(){
+    _editingField=false; _editBuffer.clear(); _openMenu=OpenMenu::None;
+    _fileDialog.show(true, FileDialogPurpose::Design);
 }
-void UIManager::showLoadDialog(const std::string& curFilename){
-    _editingField=false; _editBuffer.clear();
-    _fileDialog.showLoad(curFilename);
+void UIManager::showLoadDialog(){
+    _editingField=false; _editBuffer.clear(); _openMenu=OpenMenu::None;
+    _fileDialog.show(false, FileDialogPurpose::Design);
 }
 void UIManager::closeDialogs(){
     _fileDialog.hide();
+}
+void UIManager::confirmFileDialog(const std::string& fn, bool save){
+    if (!_editor) return;
+    if (_fileDialog.purpose() == FileDialogPurpose::Fitness) {
+        if (save) _editor->saveFitness(fn); else _editor->loadFitness(fn);
+    } else {
+        if (save) _editor->saveDesign(fn); else _editor->loadDesign(fn);
+    }
 }
 
 void UIManager::beginEditField(const std::string& fieldName, const std::string& currentValue, int partId){
@@ -63,7 +71,6 @@ void UIManager::beginEditField(const std::string& fieldName, const std::string& 
 void UIManager::cancelEdit(){
     _editingField=false;
     _editBuffer.clear();
-    _fileDialog.setEditing(false);
 }
 void UIManager::applyEditBuffer(){
     if (!_editingField) return;
@@ -81,12 +88,15 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
 
     // File dialog modal takes absolute priority
     if (_fileDialog.isVisible()){
-        std::string outFn; bool doSave=false, doLoad=false;
-        // handler consumes all events while visible
-        bool consumed = _fileDialog.handleMouseButton(button,action,mods,mx,my,lm,outFn,doSave,doLoad);
-        if (doSave && _editor) _editor->saveDesign(outFn);
-        if (doLoad && _editor) _editor->loadDesign(outFn);
+        std::string outPath; bool save=false, confirmed=false;
+        bool consumed = _fileDialog.handleMouseButton(button,action,mx,my,lm,outPath,save,confirmed);
+        if (confirmed) confirmFileDialog(outPath, save);
         return consumed;
+    }
+
+    // Fitness editor modal
+    if (_fitnessEditor.isVisible() && _editor){
+        return _fitnessEditor.handleMouseButton(*_editor, button, action, mx, my, lm);
     }
 
     // Top bar + dropdown via MenuBar
@@ -148,55 +158,24 @@ bool UIManager::onKey(int key,int scancode,int action,int mods){
 
     // Dialog modal priority
     if (_fileDialog.isVisible()){
-        if (key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER){
-            if (_fileDialog.isEditingFilename()){
-                std::string fn = _fileDialog.filenameEditBuf();
-                _fileDialog.setFilename(fn);
-                _fileDialog.setEditing(false);
-                if (_fileDialog.isSaveDialog() && _editor) _editor->saveDesign(fn);
-                else if (_fileDialog.isLoadDialog() && _editor) _editor->loadDesign(fn);
-            } else {
-                std::string fn = _fileDialog.filename();
-                if (_fileDialog.isSaveDialog() && _editor) _editor->saveDesign(fn);
-                else if (_fileDialog.isLoadDialog() && _editor) _editor->loadDesign(fn);
-            }
-            return true;
-        } else if (key==GLFW_KEY_ESCAPE){
-            _editingField=false; _editBuffer.clear();
-            _fileDialog.setEditing(false);
-            _fileDialog.hide();
-            return true;
-        } else if (key==GLFW_KEY_BACKSPACE){
-            if (_fileDialog.isEditingFilename() && !_fileDialog.editBufRef().empty()){
-                _fileDialog.editBufRef().pop_back();
-            }
-            return true;
-        }
+        std::string outPath; bool save=false, confirmed=false;
+        _fileDialog.handleKey(key, outPath, save, confirmed);
+        if (confirmed) confirmFileDialog(outPath, save);
         return true; // modal consumes
     }
 
-    if (_editingField || _fileDialog.isEditingFilename()){
+    if (_fitnessEditor.isVisible() && _editor){
+        return _fitnessEditor.handleKey(*_editor, key);
+    }
+
+    if (_editingField){
         if (key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER){
-            if (_fileDialog.isEditingFilename()){
-                _fileDialog.setFilename(_fileDialog.filenameEditBuf());
-                _fileDialog.setEditing(false);
-                if (_fileDialog.isSaveDialog() && _editor) _editor->saveDesign(_fileDialog.filename());
-                else if (_fileDialog.isLoadDialog() && _editor) _editor->loadDesign(_fileDialog.filename());
-            } else {
-                applyEditBuffer();
-            }
-            return true;
+            applyEditBuffer();
         } else if (key==GLFW_KEY_ESCAPE){
-            _editingField=false; _fileDialog.setEditing(false);
+            _editingField=false;
             _editBuffer.clear();
-            return true;
         } else if (key==GLFW_KEY_BACKSPACE){
-            if (_fileDialog.isEditingFilename()){
-                if (!_fileDialog.editBufRef().empty()) _fileDialog.editBufRef().pop_back();
-            } else {
-                if (!_editBuffer.empty()) _editBuffer.pop_back();
-            }
-            return true;
+            if (!_editBuffer.empty()) _editBuffer.pop_back();
         }
         return true;
     }
@@ -215,22 +194,14 @@ bool UIManager::onChar(unsigned int cp){
         if (_libraryPanel.handleChar(cp)) return true;
     }
     if (_fileDialog.isVisible()){
-        if (_fileDialog.isEditingFilename() && cp>=32 && cp<127){
-            _fileDialog.editBufRef().push_back((char)cp);
-            return true;
-        }
-        return true;
+        return _fileDialog.handleChar(cp);
+    }
+    if (_fitnessEditor.isVisible()){
+        return _fitnessEditor.handleChar(cp);
     }
     if (_editingField){
         if (cp>=32 && cp<127){
             _editBuffer.push_back((char)cp);
-            return true;
-        }
-        return true;
-    }
-    if (_fileDialog.isEditingFilename()){
-        if (cp>=32 && cp<127){
-            _fileDialog.editBufRef().push_back((char)cp);
             return true;
         }
         return true;
@@ -242,6 +213,8 @@ bool UIManager::onScroll(double xoff,double yoff){
     // Let library panel consume scroll when hovering left panel
     if (_renderer && _renderer->window()){
         double mx,my; glfwGetCursorPos(_renderer->window(), &mx,&my);
+        if (_fileDialog.isVisible()) return _fileDialog.handleScroll(yoff, mx, my, layout());
+        if (_fitnessEditor.isVisible() && _editor) return _fitnessEditor.handleScroll(*_editor, yoff, mx, my, layout());
         if (_libraryPanel.handleScroll(xoff,yoff,mx,my,layout())) return true;
     }
     return false;
@@ -253,7 +226,7 @@ bool UIManager::isPointOverUI(double mx,double my) const {
     if (mx < lm.leftPanelW() && my >= lm.statusH() && my < lm.winH - lm.topBarH()) return true;
     if (mx >= lm.rightPanelX0() && my >= lm.statusH() && my < lm.winH - lm.topBarH()) return true;
     if (my < lm.statusH()) return true;
-    if (_fileDialog.isVisible()) return true;
+    if (_fileDialog.isVisible() || _fitnessEditor.isVisible()) return true;
     return false;
 }
 
@@ -287,6 +260,7 @@ void UIManager::render(){
     if (_openMenu!=OpenMenu::None){
         _menuBar.renderDropdown(*_renderer, lm, _openMenu, _editor->isSimRunning());
     }
+    if (_fitnessEditor.isVisible()) _fitnessEditor.render(*_renderer, lm, *_editor);
     if (_fileDialog.isVisible()) _fileDialog.render(*_renderer, lm);
 }
 

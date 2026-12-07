@@ -65,6 +65,20 @@ bool drawTextField(Renderer& renderer, const UIRect& r,
     return hover;
 }
 
+std::string fitText(const std::string& s, double scale, double maxW) {
+    if (measureText(s, scale) <= maxW) return s;
+    std::string t = s;
+    while (t.size() > 1 && measureText(t + "...", scale) > maxW) t.pop_back();
+    return t + "...";
+}
+
+std::string fitTextLeft(const std::string& s, double scale, double maxW) {
+    if (measureText(s, scale) <= maxW) return s;
+    std::string t = s;
+    while (t.size() > 1 && measureText("..." + t, scale) > maxW) t.erase(0, 1);
+    return "..." + t;
+}
+
 void fillRect(Renderer& r, const UIRect& rc, double cr,double cg,double cb,double ca) {
     drawUIRect(r, rc.x, rc.y, rc.w, rc.h, cr,cg,cb,ca);
 }

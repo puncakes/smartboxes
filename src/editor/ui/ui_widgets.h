@@ -33,6 +33,11 @@ bool drawTextField(Renderer& renderer, const UIRect& r,
                    const std::string& editBuffer,
                    double winW, double winH, double uiScale);
 
+// Shorten text with a trailing "..." (fitText) or leading "..." (fitTextLeft,
+// e.g. for paths) so it fits within maxW pixels at the given scale.
+std::string fitText(const std::string& s, double scale, double maxW);
+std::string fitTextLeft(const std::string& s, double scale, double maxW);
+
 // Generic rect/outline/line wrappers that keep UI code concise
 void fillRect(Renderer& r, const UIRect& rc, double cr,double cg,double cb,double ca=1.0);
 void outlineRect(Renderer& r, const UIRect& rc, double cr,double cg,double cb,double ca=1.0, double thickness=1.0);

@@ -1,45 +1,105 @@
 #pragma once
 #include "editor/ui/ui_types.h"
+#include <filesystem>
 #include <string>
+#include <vector>
 
 namespace mech {
 class Renderer;
 
+enum class FileDialogPurpose { Design, Fitness };
+
+// Modal file browser used for Save/Load of robot designs and fitness functions.
+// Folder, filename and recent files are remembered separately per purpose.
 class FileDialog {
 public:
-    bool isVisible() const { return _showSave || _showLoad; }
-    bool isSaveDialog() const { return _showSave; }
-    bool isLoadDialog() const { return _showLoad; }
-    bool isEditingFilename() const { return _editingFilename; }
-    const std::string& filenameEditBuf() const { return _filenameEditBuf; }
-    const std::string& filename() const { return _filename; }
+    FileDialog();
 
-    void showSave(const std::string& cur) { _showSave=true; _showLoad=false; _filename=cur; _filenameEditBuf=cur; _editingFilename=false; }
-    void showLoad(const std::string& cur) { _showLoad=true; _showSave=false; _filename=cur; _filenameEditBuf=cur; _editingFilename=false; }
-    void hide() { _showSave=false; _showLoad=false; _editingFilename=false; }
-    void setFilename(const std::string& f) { _filename=f; }
-    void setEditBuf(const std::string& b) { _filenameEditBuf=b; }
-    void setEditing(bool e) { _editingFilename=e; }
-    std::string& editBufRef() { return _filenameEditBuf; }
-    std::string& filenameRef() { return _filename; }
+    bool isVisible() const { return _visible; }
+    bool isSaveDialog() const { return _visible && _save; }
+    FileDialogPurpose purpose() const { return _purpose; }
 
-    // Geometry helpers – must match rendering and hit test
-    UIRect dialogRect(const LayoutMetrics& layout) const;
-    UIRect fieldRect(const LayoutMetrics& layout) const;
-    UIRect okButtonRect(const LayoutMetrics& layout) const;
-    UIRect cancelButtonRect(const LayoutMetrics& layout) const;
+    void show(bool save, FileDialogPurpose p);
+    void hide() { _visible = false; }
 
-    void render(Renderer& renderer, const LayoutMetrics& layout);
-    // returns true if consumed; handles clicks inside dialog, updates buffers via manager state
-    bool handleMouseButton(int button,int action,int mods,double mx,double my, const LayoutMetrics& layout,
-                           std::string& outFilename, bool& doSave, bool& doLoad);
+    // Last confirmed path per purpose (relative default until first confirm).
+    const std::string& designFilename() const { return state(FileDialogPurpose::Design).lastPath; }
+    const std::string& fitnessFilename() const { return state(FileDialogPurpose::Fitness).lastPath; }
+
+    void render(Renderer& renderer, const LayoutMetrics& lm);
+    // All handlers consume input while visible. On confirm they set outPath
+    // (absolute) + outSave, hide the dialog and return true via `confirmed`.
+    bool handleMouseButton(int button, int action, double mx, double my, const LayoutMetrics& lm,
+                           std::string& outPath, bool& outSave, bool& confirmed);
+    bool handleKey(int key, std::string& outPath, bool& outSave, bool& confirmed);
+    bool handleChar(unsigned int cp);
+    bool handleScroll(double yoff, double mx, double my, const LayoutMetrics& lm);
 
 private:
-    bool _showSave = false;
-    bool _showLoad = false;
-    bool _editingFilename = false;
-    std::string _filename = "robot.json";
-    std::string _filenameEditBuf = "robot.json";
+    using Path = std::filesystem::path;
+
+    struct Entry {
+        std::string name;
+        bool isDir = false;
+        bool isParent = false;   // ".."
+        std::string size;        // formatted, files only
+        std::string modified;    // formatted
+    };
+    struct Place {
+        std::string label;
+        Path dir;
+        std::string file;        // for Recent entries
+        bool isHeader = false;
+    };
+    struct PurposeState {
+        Path dir;                // empty until first open
+        std::string filename;
+        std::string lastPath;
+        std::vector<std::string> recent;
+    };
+
+    enum class Hit { None, Panel, Back, Up, Place, Entry, Name, JsonOnly, Ok, Cancel };
+    struct Geometry {
+        UIRect dialog, back, up, places, list, listHeader, name, jsonOnly, jsonHit, ok, cancel;
+        double titleY = 0, pathY = 0, messageY = 0, rowH = 0, placeRowH = 0;
+        int visibleRows = 1;
+        double sizeColX = 0, dateColX = 0;
+    };
+    Geometry build(const LayoutMetrics& lm) const;
+    Hit hitTest(const Geometry& g, double mx, double uiY, int& index) const;
+
+    PurposeState& state(FileDialogPurpose p) { return _states[(int)p]; }
+    const PurposeState& state(FileDialogPurpose p) const { return _states[(int)p]; }
+
+    void refresh();
+    void buildPlaces();
+    bool navigate(const Path& dir, bool pushHistory = true);
+    void select(int index);
+    void ensureVisible();
+    bool confirm(std::string& outPath, bool& outSave);
+    void setMessage(const std::string& m, bool error) { _message = m; _messageIsError = error; }
+    int  maxScroll() const;
+
+    PurposeState _states[2];
+    bool _visible = false;
+    bool _save = false;
+    FileDialogPurpose _purpose = FileDialogPurpose::Design;
+
+    Path _dir;
+    std::vector<Entry> _entries;
+    std::vector<Place> _places;
+    std::vector<Path> _backStack;
+    int _selected = -1;
+    bool _dirSelectedLast = false;  // Enter opens selected folder unless the name was typed since
+    int _scroll = 0;
+    int _visibleRows = 10;          // updated from geometry each render
+    std::string _nameBuf;
+    bool _jsonOnly = true;
+    std::string _message;
+    bool _messageIsError = false;
+    bool _pendingOverwrite = false;
+    double _lastClickTime = -1.0;
+    int _lastClickIndex = -1;
 };
 
 } // namespace mech

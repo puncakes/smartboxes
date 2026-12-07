@@ -3,100 +3,560 @@
 #include "editor/ui_text.h"
 #include "render/renderer.h"
 #include <GLFW/glfw3.h>
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cstdlib>
+#include <ctime>
+#include <sstream>
+#include <iomanip>
+
+namespace fs = std::filesystem;
 
 namespace mech {
 
-UIRect FileDialog::dialogRect(const LayoutMetrics& layout) const {
-    double dw=layout.wPct(440), dh=layout.hPct(190);
-    double dx = (layout.winW - dw)*0.5;
-    double dy = (layout.winH - dh)*0.5;
-    return UIRect{dx,dy,dw,dh};
-}
-UIRect FileDialog::fieldRect(const LayoutMetrics& layout) const {
-    auto d = dialogRect(layout);
-    return UIRect{d.x+layout.wPct(14), d.y+d.h-layout.hPct(80), d.w-layout.wPct(28), layout.hPct(24)};
-}
-UIRect FileDialog::okButtonRect(const LayoutMetrics& layout) const {
-    auto d = dialogRect(layout);
-    return UIRect{d.x+d.w-layout.wPct(220), d.y+layout.hPct(18), layout.wPct(90), layout.hPct(28)};
-}
-UIRect FileDialog::cancelButtonRect(const LayoutMetrics& layout) const {
-    auto d = dialogRect(layout);
-    return UIRect{d.x+d.w-layout.wPct(110), d.y+layout.hPct(18), layout.wPct(90), layout.hPct(28)};
+namespace {
+constexpr double kDoubleClickSec = 0.35;
+constexpr size_t kMaxRecent = 5;
+
+std::string lower(std::string s) {
+    for (auto& c : s) c = (char)std::tolower((unsigned char)c);
+    return s;
 }
 
-void FileDialog::render(Renderer& renderer, const LayoutMetrics& layout) {
-    if (!isVisible()) return;
-    // dim background
-    drawUIRect(renderer, 0,0,layout.winW,layout.winH, 0,0,0,0.45);
-    auto d = dialogRect(layout);
-    drawUIRect(renderer, d.x, d.y, d.w, d.h, 0.16,0.17,0.22,1);
-    drawUIRectOutline(renderer, d.x, d.y, d.w, d.h, 0.30,0.31,0.38,1,1);
-    std::string title = _showSave ? "Save Robot Design" : "Load Robot Design";
-    drawText(renderer, d.x+layout.wPct(14), d.y+d.h-layout.hPct(28), layout.fontTitle(), title, 0.95,0.96,0.98,1);
-    drawUILine(renderer, d.x+layout.wPct(12), d.y+d.h-layout.hPct(34), d.x+d.w-layout.wPct(12), d.y+d.h-layout.hPct(34), 0.25,0.26,0.32,1,1);
-    drawText(renderer, d.x+layout.wPct(14), d.y+d.h-layout.hPct(52), layout.fontSmall(), "Filename:", 0.7,0.71,0.76,1);
-    auto f = fieldRect(layout);
-    std::string shown = _editingFilename ? _filenameEditBuf : _filename;
-    bool fieldActive = _editingFilename;
-    {
-        double bgR=fieldActive?0.18:0.12, bgG=fieldActive?0.19:0.12, bgB=fieldActive?0.24:0.15;
-        drawUIRect(renderer, f.x, f.y, f.w, f.h, bgR,bgG,bgB,1);
-        drawUIRectOutline(renderer, f.x, f.y, f.w, f.h, fieldActive?0.45:0.32, fieldActive?0.65:0.33, fieldActive?0.95:0.38,1,1);
-        std::string disp = shown;
-        if (fieldActive && ((int)(glfwGetTime()*2)%2==0)) disp += "|";
-        double scale=layout.fontSmall();
-        double maxW = f.w - layout.wPct(10);
-        double tw = measureText(disp, scale);
-        if (tw > maxW){
-            while (disp.size()>1 && measureText(disp,scale)>maxW) disp.erase(0,1);
+std::string formatSize(std::uintmax_t b) {
+    std::ostringstream o;
+    if (b < 1024) o << b << " B";
+    else if (b < 1024 * 1024) o << std::fixed << std::setprecision(1) << b / 1024.0 << " KB";
+    else o << std::fixed << std::setprecision(1) << b / (1024.0 * 1024.0) << " MB";
+    return o.str();
+}
+
+std::string formatTime(fs::file_time_type ft) {
+    using namespace std::chrono;
+    auto sys = time_point_cast<system_clock::duration>(ft - fs::file_time_type::clock::now() + system_clock::now());
+    std::time_t t = system_clock::to_time_t(sys);
+    std::tm tm{};
+    localtime_r(&t, &tm);
+    char buf[32];
+    std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M", &tm);
+    return buf;
+}
+
+std::string trim(const std::string& s) {
+    size_t a = s.find_first_not_of(" \t"), b = s.find_last_not_of(" \t");
+    return a == std::string::npos ? "" : s.substr(a, b - a + 1);
+}
+
+fs::path normalized(const fs::path& p) {
+    std::error_code ec;
+    fs::path abs = fs::absolute(p, ec);
+    if (ec) abs = p;
+    fs::path w = fs::weakly_canonical(abs, ec);
+    return ec ? abs.lexically_normal() : w;
+}
+} // namespace
+
+FileDialog::FileDialog() {
+    state(FileDialogPurpose::Design).lastPath = "robot.json";
+    state(FileDialogPurpose::Design).filename = "robot.json";
+    state(FileDialogPurpose::Fitness).lastPath = "fitness.json";
+    state(FileDialogPurpose::Fitness).filename = "fitness.json";
+}
+
+// ---------------------------------------------------------------------------
+// State / filesystem
+// ---------------------------------------------------------------------------
+void FileDialog::show(bool save, FileDialogPurpose p) {
+    _visible = true;
+    _save = save;
+    _purpose = p;
+    auto& st = state(p);
+    if (st.dir.empty()) {
+        std::error_code ec;
+        fs::path last = normalized(st.lastPath);
+        st.dir = fs::is_directory(last.parent_path(), ec) ? last.parent_path() : fs::current_path(ec);
+    }
+    _dir = st.dir;
+    _nameBuf = st.filename;
+    _backStack.clear();
+    _scroll = 0;
+    _pendingOverwrite = false;
+    _lastClickIndex = -1;
+    setMessage("", false);
+    buildPlaces();
+    refresh();
+    for (int i = 0; i < (int)_entries.size(); ++i)
+        if (!_entries[i].isDir && _entries[i].name == _nameBuf) { _selected = i; ensureVisible(); break; }
+}
+
+void FileDialog::buildPlaces() {
+    _places.clear();
+    std::error_code ec;
+    fs::path cwd = fs::current_path(ec);
+    if (!ec) _places.push_back({"Working dir", cwd, "", false});
+    for (fs::path p = cwd; !p.empty(); p = p.parent_path()) {
+        if (fs::exists(p / "CMakeLists.txt", ec)) {
+            if (p != cwd) _places.push_back({"Project", p, "", false});
+            break;
         }
-        drawText(renderer, f.x+layout.wPct(6), f.y+layout.hPct(7), scale, disp, 0.92,0.93,0.95,1);
+        if (p == p.parent_path()) break;
     }
-    drawText(renderer, d.x+layout.wPct(14), d.y+d.h-layout.hPct(92), layout.fontTiny(), "Press Enter to confirm, Esc to cancel", 0.55,0.56,0.62,1);
-    auto okR = okButtonRect(layout);
-    auto cancelR = cancelButtonRect(layout);
-    ui::drawButton(renderer, okR, _showSave?"Save":"Load", false, layout.uiScale, layout.winH);
-    ui::drawButton(renderer, cancelR, "Cancel", false, layout.uiScale, layout.winH);
-    drawText(renderer, d.x+layout.wPct(14), d.y+layout.hPct(26), layout.fontTiny(), "File saved in current working dir.", 0.5,0.51,0.57,1);
+    if (const char* home = std::getenv("HOME")) _places.push_back({"Home", fs::path(home), "", false});
+    const auto& recent = state(_purpose).recent;
+    if (!recent.empty()) {
+        _places.push_back({"Recent", {}, "", true});
+        for (auto& r : recent) {
+            fs::path rp(r);
+            _places.push_back({rp.filename().string(), rp.parent_path(), rp.filename().string(), false});
+        }
+    }
 }
 
-bool FileDialog::handleMouseButton(int button,int action,int mods,double mx,double my, const LayoutMetrics& layout,
-                                   std::string& outFilename, bool& doSave, bool& doLoad) {
-    (void)mods;
-    bool isPress = (action==GLFW_PRESS);
-    if (button!=GLFW_MOUSE_BUTTON_LEFT) return false;
-    double uiY = layout.winH - my;
-    doSave=false; doLoad=false;
-    if (!isPress) return true; // consume release while modal
+void FileDialog::refresh() {
+    _entries.clear();
+    _selected = -1;
+    _dirSelectedLast = false;
+    if (_dir.has_parent_path() && _dir != _dir.root_path())
+        _entries.push_back({"..", true, true, "", ""});
 
-    // geometry exactly as render
-    auto field = fieldRect(layout);
-    auto dialogR = dialogRect(layout);
-    auto okBtn = okButtonRect(layout);
-    auto cancelBtn = cancelButtonRect(layout);
+    std::vector<Entry> dirs, files;
+    std::error_code ec;
+    fs::directory_iterator it(_dir, ec);
+    if (ec) {
+        setMessage("Cannot read folder: " + ec.message(), true);
+        return;
+    }
+    for (; it != fs::directory_iterator(); it.increment(ec)) {
+        if (ec) break;
+        const auto& de = *it;
+        std::string name = de.path().filename().string();
+        if (name.empty() || name[0] == '.') continue;
+        std::error_code ec2;
+        bool isDir = de.is_directory(ec2);
+        Entry e;
+        e.name = name;
+        e.isDir = isDir;
+        auto ft = de.last_write_time(ec2);
+        if (!ec2) e.modified = formatTime(ft);
+        if (isDir) {
+            dirs.push_back(e);
+        } else {
+            if (_jsonOnly && lower(de.path().extension().string()) != ".json") continue;
+            auto sz = de.file_size(ec2);
+            if (!ec2) e.size = formatSize(sz);
+            files.push_back(e);
+        }
+    }
+    auto byName = [](const Entry& a, const Entry& b) { return lower(a.name) < lower(b.name); };
+    std::sort(dirs.begin(), dirs.end(), byName);
+    std::sort(files.begin(), files.end(), byName);
+    _entries.insert(_entries.end(), dirs.begin(), dirs.end());
+    _entries.insert(_entries.end(), files.begin(), files.end());
+    _scroll = std::clamp(_scroll, 0, maxScroll());
+}
 
-    if (field.contains(mx, uiY)) {
-        if (!_editingFilename) _filenameEditBuf = _filename;
-        _editingFilename = true;
-        return true;
+bool FileDialog::navigate(const Path& target, bool pushHistory) {
+    std::error_code ec;
+    fs::path dir = normalized(target);
+    if (!fs::is_directory(dir, ec)) {
+        setMessage("Not a folder: " + target.string(), true);
+        return false;
     }
-    if (okBtn.contains(mx, uiY)) {
-        if (_editingFilename) { _filename = _filenameEditBuf; _editingFilename=false; }
-        outFilename = _filename;
-        if (_showSave) doSave=true; else doLoad=true;
-        hide();
-        return true;
+    if (pushHistory && dir != _dir) _backStack.push_back(_dir);
+    fs::path prev = _dir;
+    _dir = dir;
+    _scroll = 0;
+    _pendingOverwrite = false;
+    setMessage("", false);
+    refresh();
+    // When going up, select the folder we came from.
+    for (int i = 0; i < (int)_entries.size(); ++i)
+        if (_entries[i].isDir && !_entries[i].isParent && _dir / _entries[i].name == prev) { _selected = i; _dirSelectedLast = true; ensureVisible(); break; }
+    return true;
+}
+
+int FileDialog::maxScroll() const { return std::max(0, (int)_entries.size() - _visibleRows); }
+
+void FileDialog::ensureVisible() {
+    if (_selected < 0) return;
+    if (_selected < _scroll) _scroll = _selected;
+    else if (_selected >= _scroll + _visibleRows) _scroll = _selected - _visibleRows + 1;
+    _scroll = std::clamp(_scroll, 0, maxScroll());
+}
+
+void FileDialog::select(int index) {
+    if (index < 0 || index >= (int)_entries.size()) return;
+    _selected = index;
+    const Entry& e = _entries[index];
+    _dirSelectedLast = e.isDir;
+    if (!e.isDir) {
+        _nameBuf = e.name;
+        _pendingOverwrite = false;
+        setMessage("", false);
     }
-    if (cancelBtn.contains(mx, uiY)) {
-        hide();
-        return true;
+    ensureVisible();
+}
+
+bool FileDialog::confirm(std::string& outPath, bool& outSave) {
+    // A highlighted folder (not overridden by typing) opens instead of confirming.
+    if (_dirSelectedLast && _selected >= 0 && _selected < (int)_entries.size() && _entries[_selected].isDir) {
+        navigate(_dir / _entries[_selected].name);
+        return false;
     }
-    if (dialogR.contains(mx, uiY)) {
-        _editingFilename = false;
-        return true;
+    std::string name = trim(_nameBuf);
+    if (name.empty()) { setMessage("Enter a file name.", true); return false; }
+
+    fs::path p(name);
+    if (p.is_relative()) p = _dir / p;
+    std::error_code ec;
+    if (fs::is_directory(p, ec)) {
+        if (navigate(p)) _nameBuf.clear();
+        return false;
     }
-    return true; // dim background consumes
+    if (_save) {
+        if (!p.has_extension()) p += ".json";
+        if (!fs::is_directory(p.parent_path(), ec)) { setMessage("Folder does not exist: " + p.parent_path().string(), true); return false; }
+        if (fs::exists(p, ec) && !_pendingOverwrite) {
+            _pendingOverwrite = true;
+            setMessage("Overwrite " + p.filename().string() + "? Press Save again to confirm.", false);
+            return false;
+        }
+    } else if (!fs::is_regular_file(p, ec)) {
+        setMessage("File not found: " + p.filename().string(), true);
+        return false;
+    }
+
+    p = normalized(p);
+    outPath = p.string();
+    outSave = _save;
+    auto& st = state(_purpose);
+    st.dir = p.parent_path();
+    st.filename = p.filename().string();
+    st.lastPath = outPath;
+    st.recent.erase(std::remove(st.recent.begin(), st.recent.end(), outPath), st.recent.end());
+    st.recent.insert(st.recent.begin(), outPath);
+    if (st.recent.size() > kMaxRecent) st.recent.resize(kMaxRecent);
+    hide();
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Geometry (shared by render + hit test)
+// ---------------------------------------------------------------------------
+FileDialog::Geometry FileDialog::build(const LayoutMetrics& lm) const {
+    Geometry g;
+    double dw = std::min(lm.wPct(720), lm.winW - lm.wPct(20));
+    double dh = std::min(lm.hPct(480), lm.winH - lm.hPct(20));
+    g.dialog = UIRect{(lm.winW - dw) * 0.5, (lm.winH - dh) * 0.5, dw, dh};
+    const UIRect& d = g.dialog;
+    double pad = lm.wPct(14);
+    double top = d.y + d.h;
+    double btnH = lm.hPct(22);
+
+    g.titleY = top - lm.hPct(26);
+    double toolY = top - lm.hPct(60);
+    g.back = UIRect{d.x + pad, toolY, lm.wPct(26), btnH};
+    g.up = UIRect{g.back.x + g.back.w + lm.wPct(4), toolY, lm.wPct(26), btnH};
+    g.pathY = toolY + (btnH - 7 * lm.fontSmall()) * 0.5;
+
+    double listTop = toolY - lm.hPct(8);
+    double listBottom = d.y + lm.hPct(84);
+    double placesW = lm.wPct(140);
+    g.places = UIRect{d.x + pad, listBottom, placesW, listTop - listBottom};
+    double lx = g.places.x + placesW + lm.wPct(8);
+    double headerH = lm.hPct(18);
+    g.listHeader = UIRect{lx, listTop - headerH, d.x + d.w - pad - lx, headerH};
+    g.list = UIRect{lx, listBottom, g.listHeader.w, listTop - headerH - listBottom};
+    g.rowH = lm.hPct(20);
+    g.placeRowH = lm.hPct(20);
+    g.visibleRows = std::max(1, (int)(g.list.h / g.rowH));
+    double dateW = measureText("0000-00-00 00:00", lm.fontTiny()) + lm.wPct(14);
+    g.dateColX = g.list.x + g.list.w - dateW;
+    g.sizeColX = g.dateColX - lm.wPct(70);
+
+    double nameY = d.y + lm.hPct(48);
+    double labelW = measureText("Name:", lm.fontSmall()) + lm.wPct(10);
+    double cb = btnH * 0.6;
+    double jsonW = cb + lm.wPct(8) + measureText(".json only", lm.fontSmall());
+    g.jsonOnly = UIRect{d.x + d.w - pad - jsonW, nameY + (btnH - cb) * 0.5, cb, cb};
+    g.jsonHit = UIRect{g.jsonOnly.x, nameY, jsonW, btnH};
+    g.name = UIRect{d.x + pad + labelW, nameY, g.jsonOnly.x - lm.wPct(16) - (d.x + pad + labelW), btnH};
+
+    double bw = lm.wPct(80);
+    double by = d.y + lm.hPct(14);
+    g.cancel = UIRect{d.x + d.w - pad - bw, by, bw, btnH + lm.hPct(2)};
+    g.ok = UIRect{g.cancel.x - lm.wPct(8) - bw, by, bw, btnH + lm.hPct(2)};
+    g.messageY = by + (g.ok.h - 7 * lm.fontTiny()) * 0.5;
+    return g;
+}
+
+FileDialog::Hit FileDialog::hitTest(const Geometry& g, double mx, double uiY, int& index) const {
+    index = -1;
+    if (g.back.contains(mx, uiY)) return Hit::Back;
+    if (g.up.contains(mx, uiY)) return Hit::Up;
+    if (g.ok.contains(mx, uiY)) return Hit::Ok;
+    if (g.cancel.contains(mx, uiY)) return Hit::Cancel;
+    if (g.name.contains(mx, uiY)) return Hit::Name;
+    if (g.jsonHit.contains(mx, uiY)) return Hit::JsonOnly;
+    if (g.places.contains(mx, uiY)) {
+        int i = (int)((g.places.y + g.places.h - uiY) / g.placeRowH);
+        if (i >= 0 && i < (int)_places.size() && !_places[i].isHeader) { index = i; return Hit::Place; }
+        return Hit::Panel;
+    }
+    if (g.list.contains(mx, uiY)) {
+        int i = _scroll + (int)((g.list.y + g.list.h - uiY) / g.rowH);
+        if (i >= 0 && i < (int)_entries.size() && i < _scroll + g.visibleRows) { index = i; return Hit::Entry; }
+        return Hit::Panel;
+    }
+    if (g.dialog.contains(mx, uiY)) return Hit::Panel;
+    return Hit::None;
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+void FileDialog::render(Renderer& r, const LayoutMetrics& lm) {
+    if (!_visible) return;
+    Geometry g = build(lm);
+    _visibleRows = g.visibleRows;
+    _scroll = std::clamp(_scroll, 0, maxScroll());
+    const UIRect& d = g.dialog;
+    double pad = lm.wPct(14);
+    double mx, my; glfwGetCursorPos(r.window(), &mx, &my);
+    double uiY = lm.winH - my;
+    double fs = lm.fontSmall(), ft = lm.fontTiny();
+
+    drawUIRect(r, 0, 0, lm.winW, lm.winH, 0, 0, 0, 0.45);
+    drawUIRect(r, d.x, d.y, d.w, d.h, 0.16, 0.17, 0.22, 1);
+    drawUIRectOutline(r, d.x, d.y, d.w, d.h, 0.30, 0.31, 0.38, 1, 1);
+
+    const char* what = (_purpose == FileDialogPurpose::Fitness) ? "Fitness Function" : "Robot Design";
+    drawText(r, d.x + pad, g.titleY, lm.fontTitle(), std::string(_save ? "Save " : "Load ") + what, 0.95, 0.96, 0.98, 1);
+    double sepY = g.titleY - lm.hPct(8);
+    drawUILine(r, d.x + lm.wPct(12), sepY, d.x + d.w - lm.wPct(12), sepY, 0.25, 0.26, 0.32, 1, 1);
+
+    // Toolbar: back / up / path
+    ui::drawButton(r, g.back, "<", false, lm.uiScale, lm.winH);
+    ui::drawButton(r, g.up, "^", false, lm.uiScale, lm.winH);
+    if (_backStack.empty()) drawUIRect(r, g.back.x, g.back.y, g.back.w, g.back.h, 0.16, 0.17, 0.22, 0.6);
+    double pathX = g.up.x + g.up.w + lm.wPct(10);
+    drawText(r, pathX, g.pathY, fs, ui::fitTextLeft(_dir.string(), fs, d.x + d.w - pad - pathX), 0.80, 0.82, 0.88, 1);
+
+    // Panels
+    for (const UIRect* b : {&g.places, &g.list}) {
+        drawUIRect(r, b->x, b->y, b->w, b->h, 0.12, 0.125, 0.155, 1);
+        drawUIRectOutline(r, b->x, b->y, b->w, b->h, Theme::SubBorderR, Theme::SubBorderG, Theme::SubBorderB, 1, 1);
+    }
+
+    // Places
+    for (int i = 0; i < (int)_places.size(); ++i) {
+        double y = g.places.y + g.places.h - (i + 1) * g.placeRowH;
+        if (y < g.places.y) break;
+        UIRect row{g.places.x, y, g.places.w, g.placeRowH};
+        const Place& p = _places[i];
+        double ty = y + (g.placeRowH - 7 * fs) * 0.5;
+        if (p.isHeader) {
+            drawText(r, row.x + lm.wPct(6), y + (g.placeRowH - 7 * ft) * 0.5, ft, p.label, 0.55, 0.62, 0.80, 1);
+            continue;
+        }
+        bool current = p.file.empty() && p.dir == _dir;
+        bool hov = row.contains(mx, uiY);
+        if (current) drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, 0.22, 0.27, 0.36, 1);
+        else if (hov) drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, 0.19, 0.20, 0.26, 1);
+        double indent = p.file.empty() ? lm.wPct(8) : lm.wPct(14);
+        drawText(r, row.x + indent, ty, fs, ui::fitText(p.label, fs, row.w - indent - lm.wPct(4)), hov || current ? 0.97 : 0.82, hov || current ? 0.97 : 0.83, 0.88, 1);
+    }
+
+    // List header
+    double hy = g.listHeader.y + (g.listHeader.h - 7 * ft) * 0.5;
+    drawText(r, g.listHeader.x + lm.wPct(6), hy, ft, "Name", 0.6, 0.62, 0.68, 1);
+    drawText(r, g.sizeColX, hy, ft, "Size", 0.6, 0.62, 0.68, 1);
+    drawText(r, g.dateColX, hy, ft, "Modified", 0.6, 0.62, 0.68, 1);
+
+    // Entries
+    double scrollW = (int)_entries.size() > g.visibleRows ? lm.wPct(6) : 0;
+    double icon = g.rowH * 0.45;
+    for (int i = _scroll; i < (int)_entries.size() && i < _scroll + g.visibleRows; ++i) {
+        const Entry& e = _entries[i];
+        double y = g.list.y + g.list.h - (i - _scroll + 1) * g.rowH;
+        UIRect row{g.list.x, y, g.list.w - scrollW, g.rowH};
+        bool sel = (i == _selected);
+        bool hov = row.contains(mx, uiY);
+        if (sel) drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, 0.24, 0.32, 0.46, 1);
+        else if (hov) drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, 0.18, 0.19, 0.25, 1);
+        double ix = row.x + lm.wPct(6), iy = y + (g.rowH - icon) * 0.5;
+        if (e.isDir) drawUIRect(r, ix, iy, icon * 1.2, icon, 0.85, 0.68, 0.32, 1);
+        else drawUIRect(r, ix + icon * 0.1, iy, icon, icon, 0.45, 0.65, 0.90, 1);
+        double nx = ix + icon * 1.2 + lm.wPct(8);
+        double ty = y + (g.rowH - 7 * fs) * 0.5;
+        double c = sel || hov ? 0.98 : 0.86;
+        std::string label = e.isDir && !e.isParent ? e.name + "/" : e.name;
+        drawText(r, nx, ty, fs, ui::fitText(label, fs, g.sizeColX - nx - lm.wPct(8)), c, c, c + 0.02, 1);
+        double tty = y + (g.rowH - 7 * ft) * 0.5;
+        if (!e.size.empty()) drawText(r, g.sizeColX, tty, ft, e.size, 0.62, 0.64, 0.70, 1);
+        if (!e.modified.empty()) drawText(r, g.dateColX, tty, ft, e.modified, 0.62, 0.64, 0.70, 1);
+    }
+    bool onlyParent = _entries.size() == (_entries.empty() || !_entries[0].isParent ? 0u : 1u);
+    if (onlyParent && _message.empty()) {
+        std::string empty = _jsonOnly ? "(no folders or .json files here)" : "(empty folder)";
+        drawText(r, g.list.x + lm.wPct(10), g.list.y + g.list.h - (_entries.size() + 1.5) * g.rowH, fs, empty, 0.5, 0.51, 0.57, 1);
+    }
+    if (scrollW > 0) {
+        UIRect track{g.list.x + g.list.w - scrollW, g.list.y, scrollW, g.list.h};
+        drawUIRect(r, track.x, track.y, track.w, track.h, 0.15, 0.16, 0.20, 1);
+        double frac = (double)g.visibleRows / _entries.size();
+        double th = std::max(track.h * frac, lm.hPct(12));
+        double pos = maxScroll() > 0 ? (double)_scroll / maxScroll() : 0.0;
+        double tyTop = track.y + track.h - pos * (track.h - th);
+        drawUIRect(r, track.x + 1, tyTop - th, track.w - 2, th, 0.35, 0.37, 0.45, 1);
+    }
+
+    // Name field (always active) + filter
+    drawText(r, d.x + pad, g.name.y + (g.name.h - 7 * fs) * 0.5, fs, "Name:", 0.75, 0.76, 0.82, 1);
+    ui::drawTextField(r, g.name, _nameBuf, true, _nameBuf, lm.winW, lm.winH, lm.uiScale);
+    {
+        const UIRect& cb = g.jsonOnly;
+        drawUIRect(r, cb.x, cb.y, cb.w, cb.h, Theme::FieldBgR, Theme::FieldBgG, Theme::FieldBgB, 1);
+        drawUIRectOutline(r, cb.x, cb.y, cb.w, cb.h, Theme::FieldBorderR, Theme::FieldBorderG, Theme::FieldBorderB, 1, 1);
+        if (_jsonOnly) {
+            double in = cb.w * 0.22;
+            drawUIRect(r, cb.x + in, cb.y + in, cb.w - 2 * in, cb.h - 2 * in, Theme::BtnActiveR, Theme::BtnActiveG + 0.15, Theme::BtnActiveB, 1);
+        }
+        drawText(r, cb.x + cb.w + lm.wPct(8), cb.y + (cb.h - 7 * fs) * 0.5, fs, ".json only", 0.82, 0.83, 0.88, 1);
+    }
+
+    // Message + buttons
+    std::string msg = _message;
+    double mr = 0.55, mg = 0.56, mb = 0.62;
+    if (msg.empty()) msg = "Double-click to open. Enter to confirm, Esc to cancel.";
+    else if (_messageIsError) { mr = 0.95; mg = 0.45; mb = 0.42; }
+    else { mr = 0.95; mg = 0.75; mb = 0.35; }
+    drawText(r, d.x + pad, g.messageY, ft, ui::fitText(msg, ft, g.ok.x - d.x - 2 * pad), mr, mg, mb, 1);
+    ui::drawButton(r, g.ok, _save ? "Save" : "Load", _pendingOverwrite, lm.uiScale, lm.winH);
+    ui::drawButton(r, g.cancel, "Cancel", false, lm.uiScale, lm.winH);
+}
+
+// ---------------------------------------------------------------------------
+// Input
+// ---------------------------------------------------------------------------
+bool FileDialog::handleMouseButton(int button, int action, double mx, double my, const LayoutMetrics& lm,
+                                   std::string& outPath, bool& outSave, bool& confirmed) {
+    confirmed = false;
+    if (!_visible) return false;
+    if (button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS) return true;
+    Geometry g = build(lm);
+    int idx = -1;
+    Hit hit = hitTest(g, mx, lm.winH - my, idx);
+    double now = glfwGetTime();
+
+    switch (hit) {
+        case Hit::Back:
+            if (!_backStack.empty()) { fs::path p = _backStack.back(); _backStack.pop_back(); navigate(p, false); }
+            break;
+        case Hit::Up:
+            if (_dir.has_parent_path() && _dir != _dir.root_path()) navigate(_dir.parent_path());
+            break;
+        case Hit::Place: {
+            const Place& p = _places[idx];
+            if (navigate(p.dir) && !p.file.empty()) {
+                for (int i = 0; i < (int)_entries.size(); ++i)
+                    if (!_entries[i].isDir && _entries[i].name == p.file) { select(i); break; }
+                _nameBuf = p.file;
+                _dirSelectedLast = false;
+            }
+            break;
+        }
+        case Hit::Entry: {
+            bool dbl = (idx == _lastClickIndex && now - _lastClickTime < kDoubleClickSec);
+            const Entry e = _entries[idx];
+            if (e.isParent) {                         // ".." opens on single click
+                navigate(_dir.parent_path());
+                _lastClickIndex = -1;
+                return true;
+            }
+            select(idx);
+            if (dbl) {
+                _lastClickIndex = -1;
+                if (e.isDir) navigate(_dir / e.name);
+                else { _dirSelectedLast = false; confirmed = confirm(outPath, outSave); }
+                return true;
+            }
+            break;
+        }
+        case Hit::JsonOnly:
+            _jsonOnly = !_jsonOnly;
+            refresh();
+            break;
+        case Hit::Ok:
+            confirmed = confirm(outPath, outSave);
+            break;
+        case Hit::Cancel:
+            hide();
+            break;
+        default: break;
+    }
+    _lastClickIndex = (hit == Hit::Entry) ? idx : -1;
+    _lastClickTime = now;
+    return true;
+}
+
+bool FileDialog::handleKey(int key, std::string& outPath, bool& outSave, bool& confirmed) {
+    confirmed = false;
+    if (!_visible) return false;
+    switch (key) {
+        case GLFW_KEY_ENTER:
+        case GLFW_KEY_KP_ENTER:
+            if (_dirSelectedLast && _selected >= 0 && _entries[_selected].isParent) {
+                navigate(_dir.parent_path());
+            } else {
+                confirmed = confirm(outPath, outSave);
+            }
+            break;
+        case GLFW_KEY_ESCAPE:
+            hide();
+            break;
+        case GLFW_KEY_BACKSPACE:
+            if (!_nameBuf.empty()) _nameBuf.pop_back();
+            _dirSelectedLast = false;
+            _pendingOverwrite = false;
+            break;
+        case GLFW_KEY_UP:
+            if (!_entries.empty()) select(_selected <= 0 ? 0 : _selected - 1);
+            break;
+        case GLFW_KEY_DOWN:
+            if (!_entries.empty()) select(std::min(_selected + 1, (int)_entries.size() - 1));
+            break;
+        case GLFW_KEY_PAGE_UP:
+            if (!_entries.empty()) select(std::max(0, _selected - _visibleRows));
+            break;
+        case GLFW_KEY_PAGE_DOWN:
+            if (!_entries.empty()) select(std::min((int)_entries.size() - 1, std::max(0, _selected) + _visibleRows));
+            break;
+        default: break;
+    }
+    return true;
+}
+
+bool FileDialog::handleChar(unsigned int cp) {
+    if (!_visible) return false;
+    if (cp >= 32 && cp < 127) {
+        _nameBuf.push_back((char)cp);
+        _dirSelectedLast = false;
+        _pendingOverwrite = false;
+        setMessage("", false);
+    }
+    return true;
+}
+
+bool FileDialog::handleScroll(double yoff, double mx, double my, const LayoutMetrics& lm) {
+    if (!_visible) return false;
+    Geometry g = build(lm);
+    if (g.list.contains(mx, lm.winH - my)) {
+        int step = yoff > 0 ? -2 : (yoff < 0 ? 2 : 0);
+        _scroll = std::clamp(_scroll + step, 0, maxScroll());
+    }
+    return true;
 }
 
 } // namespace mech

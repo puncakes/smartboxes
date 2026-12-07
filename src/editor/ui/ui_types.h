@@ -127,6 +127,8 @@ struct SimParams {
     bool esRankNorm = true;
     int esHiddenSize = 32;
 
+    FitnessConfig fitness;
+
     EvolutionConfig toEvolutionConfig() const {
         EvolutionConfig c;
         c.strategy = strategy;
@@ -147,6 +149,7 @@ struct SimParams {
         c.es.useAdam = esUseAdam;
         c.es.rankNormalization = esRankNorm;
         c.es.hiddenSize = esHiddenSize;
+        c.fitness = fitness;
         // ES population must be even when mirrored
         if (c.strategy == EvoStrategyType::OpenAI_ES && c.es.mirroredSampling && (c.population % 2 == 1))
             c.population++;

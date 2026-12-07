@@ -237,9 +237,21 @@ void Editor::loadDesign(const std::string& filename){
 }
 void Editor::saveDesignQuick(){ saveDesign(getFilename()); }
 void Editor::loadDesignQuick(){ loadDesign(getFilename()); }
-void Editor::showSaveDialog(){ _uiManager.showSaveDialog(getFilename()); }
-void Editor::showLoadDialog(){ _uiManager.showLoadDialog(getFilename()); }
+void Editor::showSaveDialog(){ _uiManager.showSaveDialog(); }
+void Editor::showLoadDialog(){ _uiManager.showLoadDialog(); }
 std::string Editor::getFilename() const { return _uiManager.getFilename(); }
+
+void Editor::showFitnessEditor(){ _uiManager.showFitnessEditor(); }
+void Editor::showFitnessSaveDialog(){ _uiManager.showFitnessSaveDialog(); }
+void Editor::showFitnessLoadDialog(){ _uiManager.showFitnessLoadDialog(); }
+void Editor::saveFitness(const std::string& filename){
+    if (_simParams.fitness.saveToFile(filename)) std::cout<<"Saved fitness function to "<<filename<<"\n";
+    else std::cerr<<"Failed to save fitness function "<<filename<<"\n";
+}
+void Editor::loadFitness(const std::string& filename){
+    if (_simParams.fitness.loadFromFile(filename)) std::cout<<"Loaded fitness function from "<<filename<<"\n";
+    else std::cerr<<"Failed to load fitness function "<<filename<<" (missing file, or unknown term type)\n";
+}
 
 void Editor::setTool(Tool t){
     _tool = t;

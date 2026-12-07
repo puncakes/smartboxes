@@ -5,6 +5,7 @@
 #include "editor/ui/ui_properties_panel.h"
 #include "editor/ui/ui_status_bar.h"
 #include "editor/ui/ui_file_dialog.h"
+#include "editor/ui/ui_fitness_editor.h"
 #include <string>
 #include <GLFW/glfw3.h>
 
@@ -29,16 +30,18 @@ public:
     double uiScale() const { return _uiScale; }
 
     // Dialog controls – called by Editor/menu
-    void showSaveDialog(const std::string& curFilename);
-    void showLoadDialog(const std::string& curFilename);
+    void showSaveDialog();
+    void showLoadDialog();
+    void showFitnessSaveDialog() { _fileDialog.show(true, FileDialogPurpose::Fitness); }
+    void showFitnessLoadDialog() { _fileDialog.show(false, FileDialogPurpose::Fitness); }
+    void showFitnessEditor() { _openMenu = OpenMenu::None; _editingField = false; _fitnessEditor.show(); }
+    bool isFitnessEditorVisible() const { return _fitnessEditor.isVisible(); }
     bool isDialogVisible() const { return _fileDialog.isVisible(); }
-    bool isDialogEditing() const { return _fileDialog.isEditingFilename(); }
-    std::string& filenameEditBuf() { return _fileDialog.editBufRef(); }
-    std::string getFilename() const { return _fileDialog.filename(); }
+    std::string getFilename() const { return _fileDialog.designFilename(); }
 
     // Editing field (properties)
     bool isEditingField() const { return _editingField; }
-    bool isEditingAny() const { return _editingField || _fileDialog.isEditingFilename(); }
+    bool isEditingAny() const { return _editingField || _fileDialog.isVisible() || _fitnessEditor.isVisible(); }
     const std::string& getEditFieldName() const { return _editFieldName; }
     const std::string& getEditBuffer() const { return _editBuffer; }
     std::string& editBufferRef() { return _editBuffer; }
@@ -74,6 +77,7 @@ private:
 
     OpenMenu _openMenu = OpenMenu::None;
     FileDialog _fileDialog;
+    FitnessEditor _fitnessEditor;
 
     bool _editingField = false;
     std::string _editFieldName;
@@ -86,6 +90,7 @@ private:
     StatusBar _statusBar;
 
     void closeDialogs();
+    void confirmFileDialog(const std::string& filename, bool save); // routes by purpose
     friend class LibraryPanel;
 };
 

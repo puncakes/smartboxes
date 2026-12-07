@@ -29,7 +29,7 @@ double EditorMenu::rowHeight(const LayoutMetrics& lm) const {
 std::vector<std::string> EditorMenu::itemsForMenu(OpenMenu menu, bool simRunning) const {
     if (menu == OpenMenu::File) return {"New","Save...","Load...","Save (quick)","Load (quick)"};
     if (menu == OpenMenu::Edit) return {"Select [V]","Add Box [B]","Add Circle [C]","Add Joint [J]","Add Thruster [T]","Add Sensor [X]","Delete"};
-    if (menu == OpenMenu::Simulate) return {simRunning ? "Stop [Space]" : "Run [Space]","Reset [R]","Gravity Earth","Gravity Low"};
+    if (menu == OpenMenu::Simulate) return {simRunning ? "Stop [Space]" : "Run [Space]","Reset [R]","Gravity Earth","Gravity Low","Fitness Function..."};
     if (menu == OpenMenu::View) return {"Home [H]","Zoom In","Zoom Out","Top View"};
     return {};
 }
@@ -54,6 +54,7 @@ void EditorMenu::dispatch(Editor& editor, OpenMenu menu, int idx) const {
         else if (idx==1){ editor.resetSimulation(); }
         else if (idx==2){ editor.setGravity(Vec2(0,-9.81)); }
         else if (idx==3){ editor.setGravity(Vec2(0,-3.0)); }
+        else if (idx==4){ editor.showFitnessEditor(); }
     } else if (menu == OpenMenu::View){
         if (idx==0){ editor.resetCamera(); }
         else if (idx==1){ editor.zoomIn(); }

@@ -11,6 +11,7 @@ find_package(box2d CONFIG REQUIRED)
 set(SOURCES
   src/main.cpp
   src/mech_math.cpp
+  src/util/mini_json.cpp
   src/physics.cpp
   src/neat/neat_genome.cpp
   src/neat/roulette_wheel.cpp
@@ -38,6 +39,8 @@ set(SOURCES
   src/evolution/openai_es/mlp_network.cpp
   src/evolution/openai_es/openai_es_strategy.cpp
   src/evolution/strategy_factory.cpp
+  src/evolution/fitness_config.cpp
+  src/editor/ui/ui_fitness_editor.cpp
 )
 
 add_executable(neuralmech ${SOURCES})

@@ -74,7 +74,7 @@ void SimulationRunner::rebuildFromGa(PhysicsWorld& world) {
 }
 
 void SimulationRunner::evolvePopulation(PhysicsWorld& world) {
-    for (auto& r : _population) r.finalizeScore();
+    for (auto& r : _population) r.finalizeScore(_config.fitness);
     std::vector<double> fits;
     fits.reserve(_population.size());
     for (auto& r : _population) fits.push_back(r.fitness());
@@ -174,7 +174,7 @@ bool SimulationRunner::stepWithInput(PhysicsWorld& world, double dt, bool wPress
                 auto inputs = robot.getInputs();
                 auto outputs = robot.network().compute(inputs);
                 robot.applyOutputs(outputs);
-                robot.updateScore();
+                robot.updateScore(_config.fitness);
             }
             world.step();
         } else {
@@ -203,7 +203,7 @@ bool SimulationRunner::stepWithInput(PhysicsWorld& world, double dt, bool wPress
         }
 
         _singleRobot->applyOutputs(outputs);
-        _singleRobot->updateScore();
+        _singleRobot->updateScore(_config.fitness);
         world.step();
         _totalTime += dt;
     }
@@ -218,7 +218,7 @@ void SimulationRunner::runGenerations(PhysicsWorld& world, int count) {
                 auto inputs = robot.getInputs();
                 auto outputs = robot.network().compute(inputs);
                 robot.applyOutputs(outputs);
-                robot.updateScore();
+                robot.updateScore(_config.fitness);
             }
             world.step();
             acc += world.timeStep;
