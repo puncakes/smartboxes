@@ -78,7 +78,7 @@ void FileDialog::show(bool save, FileDialogPurpose p) {
         st.dir = fs::is_directory(last.parent_path(), ec) ? last.parent_path() : fs::current_path(ec);
     }
     _dir = st.dir;
-    _nameBuf = st.filename;
+    _name.begin(st.filename, TextFilter::Any, false);
     _backStack.clear();
     _scroll = 0;
     _pendingOverwrite = false;
@@ -87,7 +87,7 @@ void FileDialog::show(bool save, FileDialogPurpose p) {
     buildPlaces();
     refresh();
     for (int i = 0; i < (int)_entries.size(); ++i)
-        if (!_entries[i].isDir && _entries[i].name == _nameBuf) { _selected = i; ensureVisible(); break; }
+        if (!_entries[i].isDir && _entries[i].name == _name.text) { _selected = i; ensureVisible(); break; }
 }
 
 void FileDialog::buildPlaces() {
@@ -191,7 +191,7 @@ void FileDialog::select(int index) {
     const Entry& e = _entries[index];
     _dirSelectedLast = e.isDir;
     if (!e.isDir) {
-        _nameBuf = e.name;
+        _name.setText(e.name);
         _pendingOverwrite = false;
         setMessage("", false);
     }
@@ -204,14 +204,14 @@ bool FileDialog::confirm(std::string& outPath, bool& outSave) {
         navigate(_dir / _entries[_selected].name);
         return false;
     }
-    std::string name = trim(_nameBuf);
+    std::string name = trim(_name.text);
     if (name.empty()) { setMessage("Enter a file name.", true); return false; }
 
     fs::path p(name);
     if (p.is_relative()) p = _dir / p;
     std::error_code ec;
     if (fs::is_directory(p, ec)) {
-        if (navigate(p)) _nameBuf.clear();
+        if (navigate(p)) _name.setText("");
         return false;
     }
     if (_save) {
@@ -414,7 +414,7 @@ void FileDialog::render(Renderer& r, const LayoutMetrics& lm) {
 
     // Name field (always active) + filter
     drawText(r, d.x + pad, g.name.y + (g.name.h - 7 * fs) * 0.5, fs, "Name:", 0.75, 0.76, 0.82, 1);
-    ui::drawTextField(r, g.name, _nameBuf, true, _nameBuf, lm.winW, lm.winH, lm.uiScale);
+    ui::drawTextField(r, g.name, _name.text, &_name, lm.winH, lm.uiScale);
     {
         const UIRect& cb = g.jsonOnly;
         drawUIRect(r, cb.x, cb.y, cb.w, cb.h, Theme::FieldBgR, Theme::FieldBgG, Theme::FieldBgB, 1);
@@ -440,7 +440,7 @@ void FileDialog::render(Renderer& r, const LayoutMetrics& lm) {
 // ---------------------------------------------------------------------------
 // Input
 // ---------------------------------------------------------------------------
-bool FileDialog::handleMouseButton(int button, int action, double mx, double my, const LayoutMetrics& lm,
+bool FileDialog::handleMouseButton(int button, int action, int mods, double mx, double my, const LayoutMetrics& lm,
                                    std::string& outPath, bool& outSave, bool& confirmed) {
     confirmed = false;
     if (!_visible) return false;
@@ -462,7 +462,7 @@ bool FileDialog::handleMouseButton(int button, int action, double mx, double my,
             if (navigate(p.dir) && !p.file.empty()) {
                 for (int i = 0; i < (int)_entries.size(); ++i)
                     if (!_entries[i].isDir && _entries[i].name == p.file) { select(i); break; }
-                _nameBuf = p.file;
+                _name.setText(p.file);
                 _dirSelectedLast = false;
             }
             break;
@@ -484,6 +484,9 @@ bool FileDialog::handleMouseButton(int button, int action, double mx, double my,
             }
             break;
         }
+        case Hit::Name:
+            _name.mouseDown(g.name, mx, lm.fontSmall(), (mods & GLFW_MOD_SHIFT) != 0);
+            break;
         case Hit::JsonOnly:
             _jsonOnly = !_jsonOnly;
             refresh();
@@ -501,7 +504,39 @@ bool FileDialog::handleMouseButton(int button, int action, double mx, double my,
     return true;
 }
 
-bool FileDialog::handleKey(int key, std::string& outPath, bool& outSave, bool& confirmed) {
+void FileDialog::onNameEdited() {
+    _dirSelectedLast = false;
+    _pendingOverwrite = false;
+    setMessage("", false);
+}
+
+// Tab: complete the typed name to the longest common prefix of matching entries.
+void FileDialog::autocomplete() {
+    std::string typed = lower(_name.text);
+    std::vector<int> matches;
+    for (int i = 0; i < (int)_entries.size(); ++i) {
+        if (_entries[i].isParent) continue;
+        if (lower(_entries[i].name).compare(0, typed.size(), typed) == 0) matches.push_back(i);
+    }
+    if (matches.empty()) return;
+    if (matches.size() == 1) {
+        const Entry& e = _entries[matches[0]];
+        if (e.isDir) { navigate(_dir / e.name); _name.setText(""); }
+        else { select(matches[0]); _dirSelectedLast = false; }
+        return;
+    }
+    std::string prefix = _entries[matches[0]].name;
+    for (int i : matches) {
+        const std::string& n = _entries[i].name;
+        size_t k = 0;
+        while (k < prefix.size() && k < n.size() &&
+               std::tolower((unsigned char)prefix[k]) == std::tolower((unsigned char)n[k])) ++k;
+        prefix.resize(k);
+    }
+    if (prefix.size() > _name.text.size()) { _name.setText(prefix); onNameEdited(); }
+}
+
+bool FileDialog::handleKey(int key, int mods, GLFWwindow* window, std::string& outPath, bool& outSave, bool& confirmed) {
     confirmed = false;
     if (!_visible) return false;
     switch (key) {
@@ -516,10 +551,8 @@ bool FileDialog::handleKey(int key, std::string& outPath, bool& outSave, bool& c
         case GLFW_KEY_ESCAPE:
             hide();
             break;
-        case GLFW_KEY_BACKSPACE:
-            if (!_nameBuf.empty()) _nameBuf.pop_back();
-            _dirSelectedLast = false;
-            _pendingOverwrite = false;
+        case GLFW_KEY_TAB:
+            autocomplete();
             break;
         case GLFW_KEY_UP:
             if (!_entries.empty()) select(_selected <= 0 ? 0 : _selected - 1);
@@ -533,19 +566,16 @@ bool FileDialog::handleKey(int key, std::string& outPath, bool& outSave, bool& c
         case GLFW_KEY_PAGE_DOWN:
             if (!_entries.empty()) select(std::min((int)_entries.size() - 1, std::max(0, _selected) + _visibleRows));
             break;
-        default: break;
+        default:
+            if (_name.handleKey(window, key, mods) == TextKeyResult::Changed) onNameEdited();
+            break;
     }
     return true;
 }
 
 bool FileDialog::handleChar(unsigned int cp) {
     if (!_visible) return false;
-    if (cp >= 32 && cp < 127) {
-        _nameBuf.push_back((char)cp);
-        _dirSelectedLast = false;
-        _pendingOverwrite = false;
-        setMessage("", false);
-    }
+    if (_name.handleChar(cp)) onNameEdited();
     return true;
 }
 

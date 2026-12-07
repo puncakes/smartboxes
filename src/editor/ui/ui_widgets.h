@@ -1,5 +1,6 @@
 #pragma once
 #include "editor/ui/ui_types.h"
+#include "editor/ui/text_edit.h"
 #include "render/renderer.h"
 #include <string>
 #include <functional>
@@ -27,11 +28,18 @@ bool drawToggle(Renderer& renderer, const UIRect& r, const std::string& label,
 void drawLabel(Renderer& renderer, double x, double y, double scale,
                const std::string& text, double cr=0.9, double cg=0.9, double cb=0.9);
 
-// Draw a text field value area; editBuffer is shown when active
+// Draw a text field. When `edit` is non-null and active, its text, caret and
+// selection are shown (and mouse drag-selection is tracked); otherwise `value`
+// is shown, or `placeholder` when value is empty. Returns hover.
 bool drawTextField(Renderer& renderer, const UIRect& r,
-                   const std::string& value, bool isActive,
-                   const std::string& editBuffer,
-                   double winW, double winH, double uiScale);
+                   const std::string& value, TextEdit* edit,
+                   double winH, double uiScale,
+                   const std::string& placeholder = "");
+
+// Per-frame mouse cursor: drawTextField requests an I-beam while hovered;
+// endFrameCursor applies it (or the default arrow) once per frame.
+void beginFrameCursor();
+void endFrameCursor(GLFWwindow* window);
 
 // Shorten text with a trailing "..." (fitText) or leading "..." (fitTextLeft,
 // e.g. for paths) so it fits within maxW pixels at the given scale.

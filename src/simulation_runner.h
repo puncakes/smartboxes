@@ -24,24 +24,29 @@ public:
 
     // Start modes - the unified entry points that replace Simulation::createPopulation
     // and Editor::startSimulation / startPopulationSimulation.
-    void startSingle(PhysicsWorld& world, const RobotDesign& design, const EvolutionConfig& cfg);
-    void startPopulation(PhysicsWorld& world, const RobotDesign& design, const EvolutionConfig& cfg);
+    // The runner owns its physics worlds (a population is spread over several).
+    void startSingle(const RobotDesign& design, const EvolutionConfig& cfg);
+    void startPopulation(const RobotDesign& design, const EvolutionConfig& cfg);
 
     // Convenience for main simulation that historically used buildDefault()
     // (equivalent to passing a default-constructed RobotDesign).
-    void startDefaultPopulation(PhysicsWorld& world, const EvolutionConfig& cfg);
+    void startDefaultPopulation(const EvolutionConfig& cfg);
 
-    void stop(PhysicsWorld& world);
-    void reset(PhysicsWorld& world); // restart with same design/config/mode
+    void stop();
+    void reset(); // restart with same design/config/mode
+
+    // Live edits; also applied to every world of a running simulation.
+    void setGravity(Vec2 g);
+    void setTimeStep(double dt);
 
     // Step one dt; returns true if still running, false if auto-stopped at generation limit.
     // For population mode this handles NEAT evaluation + evolution timing.
     // For single mode this handles single-robot sine-blended stepping.
-    bool step(PhysicsWorld& world, double dt);
-    bool stepWithInput(PhysicsWorld& world, double dt, bool wPressed);
+    bool step(double dt);
+    bool stepWithInput(double dt, bool wPressed);
 
     // Fast batch for headless training (no rendering)
-    void runGenerations(PhysicsWorld& world, int count);
+    void runGenerations(int count);
 
     bool isRunning() const { return _running; }
     bool isPopulationMode() const { return _isPopulation; }
@@ -84,6 +89,9 @@ private:
     int _inputCount = 20;
     int _outputCount = 4;
 
+    std::vector<std::unique_ptr<PhysicsWorld>> _worlds;
+    std::vector<size_t> _worldBegin; // world s holds robots [_worldBegin[s], _worldBegin[s+1])
+
     std::unique_ptr<IEvolutionStrategy> _strategy;
     std::unique_ptr<Robot> _singleRobot;
     std::vector<Robot> _population;
@@ -97,12 +105,14 @@ private:
     int _championGen = -1;
     int _championVersion = 0;
 
-    void clearWorldDynamics(PhysicsWorld& world);
-    void createSingle(PhysicsWorld& world);
-    void createPopulation(PhysicsWorld& world);
-    void evolvePopulation(PhysicsWorld& world);
-    void rebuildFromGa(PhysicsWorld& world);
+    void resetWorlds(int count);
+    void createSingle();
+    void createPopulation();
+    void evolvePopulation();
+    void rebuildFromGa();
     void computeCountsFromDesign();
+    // controllers + physics step for every world, worlds in parallel.
+    void stepWorlds();
 };
 
 } // namespace mech

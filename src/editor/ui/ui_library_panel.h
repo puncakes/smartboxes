@@ -1,6 +1,7 @@
 #pragma once
 #include "editor/ui/ui_types.h"
 #include "editor/ui/library_layout.h"
+#include "editor/ui/text_edit.h"
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -16,16 +17,15 @@ public:
     void render(Renderer& renderer, const LayoutMetrics& layout, Tool currentTool, bool isSimRunning);
 
     bool handleMouseButton(Editor& editor, int button,int action,int mods,double mx,double my, const LayoutMetrics& layout);
-    bool handleKey(int key,int scancode,int action,int mods);
+    bool handleKey(int key,int scancode,int action,int mods, GLFWwindow* window);
     bool handleChar(unsigned int cp);
     bool handleScroll(double xoff,double yoff,double mx,double my, const LayoutMetrics& layout);
 
-    bool isEditingSearch() const { return _editingSearch; }
+    bool isEditingSearch() const { return _search.active; }
     const std::string& searchQuery() const { return _searchQuery; }
     void setSearchQuery(const std::string& q){ _searchQuery=q; }
-    void cancelSearchEdit(){ _editingSearch=false; _searchEditBuf=_searchQuery; }
-    void commitSearchEdit(){ _searchQuery=_searchEditBuf; _editingSearch=false; _scrollOffset=0; }
-    void blurSearchIfEditing(){ if(_editingSearch) commitSearchEdit(); }
+    // The query filters live while typing, so blurring just ends editing.
+    void blurSearchIfEditing(){ _search.end(); }
 
 public:
     UIRect searchFieldRect(const LayoutMetrics& layout) const;
@@ -33,8 +33,7 @@ private:
     std::vector<LibraryCategory> _categories;
     std::unordered_map<std::string,bool> _collapsed; // category -> collapsed
     std::string _searchQuery;
-    std::string _searchEditBuf;
-    bool _editingSearch = false;
+    TextEdit _search;
     double _scrollOffset = 0.0;
 
     void buildDefaultCategories();

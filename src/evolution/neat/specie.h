@@ -29,9 +29,15 @@ struct SpecieStats {
 // Distance between two genomes based on their positions
 double measureDistance(const std::vector<NEATGenome::PositionEntry>& a,
                        const std::vector<NEATGenome::PositionEntry>& b);
+// Same, reading a genome's connection list directly (no getPosition() copy).
+double measureDistance(const std::vector<ConnectionGene>& a,
+                       const std::vector<NEATGenome::PositionEntry>& b);
 
 // Centroid of a list of positions
 std::vector<NEATGenome::PositionEntry> calculateCentroid(
     const std::vector<std::vector<NEATGenome::PositionEntry>>& positions);
+// Centroid of a specie's genomes, read straight from their connection lists.
+std::vector<NEATGenome::PositionEntry> calculateCentroid(const std::vector<NEATGenome>& genomes);
+
 
 } // namespace mech

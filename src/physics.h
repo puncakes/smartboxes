@@ -36,9 +36,10 @@ struct Body {
     double restitution = 0.1, friction = 0.6;
     bool isStatic = false, sleeping = false;
     uint32_t id = 0;
-    int ownerId = -1; // -1 = ground/static; robots with ownerId != -1 don't collide
+    int ownerId = -1; // -1 = ground/static; robots with ownerId != -1 don't collide (set before addBody)
     bool isSensor = false; // contact sensor: reports overlap, exerts no physical response
-    bool touching = false; // current contact state (only meaningful for sensors)
+    bool touching = false; // sensor currently overlaps the ground (only meaningful for sensors)
+    int touchCount = 0;    // number of shapes the sensor overlaps
 
     b2BodyId b2bodyId = {};
     b2ShapeId b2shapeId = {};
@@ -102,7 +103,8 @@ public:
     std::vector<Joint> joints;
     std::vector<Thruster> thrusters;
 
-    PhysicsWorld();
+    // workerCount: threads Box2D may use inside step() (its internal scheduler).
+    explicit PhysicsWorld(int workerCount = 1);
     ~PhysicsWorld();
     PhysicsWorld(const PhysicsWorld&) = delete;
     PhysicsWorld& operator=(const PhysicsWorld&) = delete;
@@ -121,14 +123,12 @@ private:
     bool _worldValid = false;
     uint32_t _nextBodyId = 0;
 
-    static b2Filter _makeFilter();
     static b2ShapeId _attachShape(Body& b);
     void _createB2Joint(Joint& j);
     void _updateMotors();
     void _applyThrusters();
     void _pullAll();
-    void _processContactEvents();
-    static bool _shouldCollideCallback(b2ShapeId shapeA, b2ShapeId shapeB, void* context);
+    void _processSensorEvents();
 };
 
 } // namespace mech

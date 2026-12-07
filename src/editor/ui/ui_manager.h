@@ -6,6 +6,7 @@
 #include "editor/ui/ui_status_bar.h"
 #include "editor/ui/ui_file_dialog.h"
 #include "editor/ui/ui_fitness_editor.h"
+#include "editor/ui/text_edit.h"
 #include <string>
 #include <GLFW/glfw3.h>
 
@@ -34,7 +35,7 @@ public:
     void showLoadDialog();
     void showFitnessSaveDialog() { _fileDialog.show(true, FileDialogPurpose::Fitness); }
     void showFitnessLoadDialog() { _fileDialog.show(false, FileDialogPurpose::Fitness); }
-    void showFitnessEditor() { _openMenu = OpenMenu::None; _editingField = false; _fitnessEditor.show(); }
+    void showFitnessEditor() { _openMenu = OpenMenu::None; applyEditBuffer(); _fitnessEditor.show(); }
     bool isFitnessEditorVisible() const { return _fitnessEditor.isVisible(); }
     bool isDialogVisible() const { return _fileDialog.isVisible(); }
     std::string getFilename() const { return _fileDialog.designFilename(); }
@@ -43,10 +44,9 @@ public:
     bool isEditingField() const { return _editingField; }
     bool isEditingAny() const { return _editingField || _fileDialog.isVisible() || _fitnessEditor.isVisible(); }
     const std::string& getEditFieldName() const { return _editFieldName; }
-    const std::string& getEditBuffer() const { return _editBuffer; }
-    std::string& editBufferRef() { return _editBuffer; }
+    TextEdit& fieldEdit() { return _edit; }
     int getEditPartId() const { return _editPartId; }
-    void beginEditField(const std::string& fieldName, const std::string& currentValue, int partId);
+    void beginEditField(const std::string& fieldName, const std::string& currentValue, int partId, bool selectAll = true);
     void cancelEdit();
     void applyEditBuffer(); // delegates to Editor
 
@@ -81,7 +81,7 @@ private:
 
     bool _editingField = false;
     std::string _editFieldName;
-    std::string _editBuffer;
+    TextEdit _edit;
     int _editPartId = -1;
 
     MenuBar _menuBar;
@@ -90,6 +90,9 @@ private:
     StatusBar _statusBar;
 
     void closeDialogs();
+    bool activeFieldRect(UIRect& out) const;   // rect of the field being edited
+    void tabField(int dir);                    // commit and move to next/prev field
+    void updateFieldValidity();
     void confirmFileDialog(const std::string& filename, bool save); // routes by purpose
     friend class LibraryPanel;
 };

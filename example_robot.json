@@ -1,19 +1,21 @@
 {
-  "name": "ExampleFourLegged",
+  "name": "DefaultWalker",
   "gravity": [0, -9.81],
   "parts": [
-    {"id":0, "name":"Chest", "shape":"box", "x":0, "y":1.5, "angle":0, "w":0.8, "h":0.4, "mass":1.2, "friction":0.6, "restitution":0.1},
-    {"id":1, "name":"FrontLeg", "shape":"box", "x":-0.4, "y":0.9, "angle":0.2, "w":0.18, "h":0.6, "mass":0.6, "friction":0.9, "restitution":0.1},
-    {"id":2, "name":"HindLeg", "shape":"box", "x":0.4, "y":0.9, "angle":-0.2, "w":0.18, "h":0.6, "mass":0.6, "friction":0.9, "restitution":0.1},
-    {"id":3, "name":"Sensor", "shape":"circle", "x":0, "y":1.9, "angle":0, "r":0.25, "mass":0.3, "friction":0.5, "restitution":0.2}
+    {"id":0, "name":"Chest", "shape":"box", "x":-0.0104327, "y":1.42421, "angle":0, "w":0.6, "h":0.4, "mass":1, "friction":0.6, "restitution":0.1},
+    {"id":1, "name":"LeftLeg", "shape":"box", "x":-0.260433, "y":1.02421, "angle":0, "w":0.15, "h":0.5, "mass":0.5, "friction":0.6, "restitution":0.1},
+    {"id":2, "name":"RightLeg", "shape":"box", "x":0.232141, "y":1.01392, "angle":0, "w":0.15, "h":0.5, "mass":0.5, "friction":0.6, "restitution":0.1},
+    {"id":3, "name":"LeftShin", "shape":"box", "x":-0.265532, "y":0.491288, "angle":0, "w":0.15, "h":0.5, "mass":1, "friction":0.6, "restitution":0.1},
+    {"id":4, "name":"RightShin", "shape":"box", "x":0.220301, "y":0.442385, "angle":0, "w":0.15, "h":0.5, "mass":1, "friction":0.6, "restitution":0.1}
   ],
   "joints": [
-    {"id":0, "bodyA":0, "bodyB":1, "ax":-0.35, "ay":1.1, "laAx":-0.35, "laAy":-0.4, "laBx":0.05, "laBy":0.2, "hasLocal":1, "maxForce":60, "maxSpeed":6, "enabled":1},
-    {"id":1, "bodyA":0, "bodyB":2, "ax":0.35, "ay":1.1, "laAx":0.35, "laAy":-0.4, "laBx":-0.05, "laBy":0.2, "hasLocal":1, "maxForce":60, "maxSpeed":6, "enabled":1},
-    {"id":2, "bodyA":0, "bodyB":3, "ax":0, "ay":1.7, "laAx":0, "laAy":0.2, "laBx":0, "laBy":-0.2, "hasLocal":1, "maxForce":20, "maxSpeed":4, "enabled":1}
+    {"id":0, "bodyA":0, "bodyB":1, "ax":-0.260433, "ay":1.27421, "laAx":-0.25, "laAy":-0.15, "laBx":0, "laBy":0.25, "hasLocal":1, "maxForce":60, "maxSpeed":12, "enabled":1},
+    {"id":1, "bodyA":0, "bodyB":2, "ax":0.232141, "ay":1.26392, "laAx":0.242574, "laAy":-0.160285, "laBx":0, "laBy":0.25, "hasLocal":1, "maxForce":60, "maxSpeed":12, "enabled":1},
+    {"id":2, "bodyA":4, "bodyB":2, "ax":0.238348, "ay":0.799221, "laAx":0.0180478, "laAy":0.356836, "laBx":0.00620763, "laBy":-0.2147, "hasLocal":1, "maxForce":60, "maxSpeed":8, "enabled":1},
+    {"id":4, "bodyA":3, "bodyB":1, "ax":-0.26102, "ay":0.784621, "laAx":0.00451195, "laAy":0.293333, "laBx":-0.000587575, "laBy":-0.239586, "hasLocal":1, "maxForce":60, "maxSpeed":8, "enabled":1}
   ],
   "thrusters": [
-    {"id":0, "body":0, "offX":-0.3, "offY":0, "dirX":0, "dirY":-1, "maxForce":10},
-    {"id":1, "body":0, "offX":0.3, "offY":0, "dirX":0, "dirY":-1, "maxForce":10}
   ]
+,  "sensors": [
+]
 }

@@ -2,6 +2,7 @@
 #include "evolution/strategy_factory.h"
 #include "evolution/neat/neat_strategy.h"
 #include "evolution/openai_es/openai_es_strategy.h"
+#include "util/thread_pool.h"
 #include <iostream>
 #include <algorithm>
 #include <cmath>
@@ -24,9 +25,42 @@ void SimulationRunner::ensureGround(PhysicsWorld& world) {
     }
 }
 
-void SimulationRunner::clearWorldDynamics(PhysicsWorld& world) {
-    world.clearDynamic();
-    ensureGround(world);
+// ---------------------------------------------------------------------------
+// Physics worlds
+// ---------------------------------------------------------------------------
+
+// Robots never collide with each other, so a population is spread over several
+// independent worlds. This removes the O(N^2) broadphase work of N robots
+// stacked in one spot and lets worlds be stepped in parallel.
+// The world count depends only on the population size (never on the thread
+// count), so results are identical for any --threads value.
+static constexpr int kMaxWorlds = 64; // Box2D allows B2_MAX_WORLDS (128) in total
+
+static int worldCountFor(size_t robots) {
+    return (int)std::max<size_t>(1, std::min<size_t>(robots, kMaxWorlds));
+}
+
+void SimulationRunner::resetWorlds(int count) {
+    if ((int)_worlds.size() != count) {
+        _worlds.clear();
+        for (int i = 0; i < count; ++i) _worlds.push_back(std::make_unique<PhysicsWorld>());
+    }
+    for (auto& w : _worlds) {
+        w->clearDynamic();
+        w->gravity = _config.gravity;
+        w->timeStep = _config.timeStep;
+        ensureGround(*w);
+    }
+}
+
+void SimulationRunner::setGravity(Vec2 g) {
+    _config.gravity = g;
+    for (auto& w : _worlds) w->gravity = g;
+}
+
+void SimulationRunner::setTimeStep(double dt) {
+    _config.timeStep = dt;
+    for (auto& w : _worlds) w->timeStep = dt;
 }
 
 void SimulationRunner::computeCountsFromDesign() {
@@ -36,44 +70,47 @@ void SimulationRunner::computeCountsFromDesign() {
     if (_outputCount < 1) _outputCount = 1;
 }
 
-void SimulationRunner::createSingle(PhysicsWorld& world) {
+void SimulationRunner::createSingle() {
     computeCountsFromDesign();
+    resetWorlds(1);
     _singleRobot = std::make_unique<Robot>(_inputCount, _outputCount);
-    _singleRobot->buildFromDesignOffset(world, _design, Vec2(0, 0), 0);
+    _singleRobot->setNetwork(std::make_unique<NeatNetworkAdapter>(_inputCount, _outputCount));
+    _singleRobot->buildFromDesignOffset(*_worlds[0], _design, Vec2(0, 0), 0);
 }
 
-void SimulationRunner::createPopulation(PhysicsWorld& world) {
+void SimulationRunner::createPopulation() {
     computeCountsFromDesign();
 
     _strategy = makeStrategy(_config.strategy);
     _strategy->initialize(_inputCount, _outputCount, _config);
     // Allow strategy to adjust population (e.g., mirrored ES needs even)
     _config.population = (int)_strategy->populationSize();
-
-    _population.clear();
-    _population.reserve(_config.population);
-    for (int i = 0; i < (int)_strategy->populationSize(); ++i) {
-        Robot r(_inputCount, _outputCount);
-        r.setNetwork(_strategy->networkAt(i).clone());
-        r.buildFromDesignOffset(world, _design, Vec2(0, 0), i);
-        _population.push_back(std::move(r));
-    }
+    rebuildFromGa();
 }
 
-void SimulationRunner::rebuildFromGa(PhysicsWorld& world) {
-    clearWorldDynamics(world);
+// Robots are assigned to worlds in contiguous blocks:
+// world s holds robots [s*N/K, (s+1)*N/K).
+void SimulationRunner::rebuildFromGa() {
     if (!_strategy) return;
+    const size_t n = _strategy->populationSize();
+    const int k = worldCountFor(n);
+    resetWorlds(k);
+    _worldBegin.assign(k + 1, 0);
+    for (int s = 0; s <= k; ++s) _worldBegin[s] = s * n / k;
+
     _population.clear();
-    _population.reserve(_strategy->populationSize());
-    for (size_t i = 0; i < _strategy->populationSize(); ++i) {
-        Robot r(_inputCount, _outputCount);
-        r.setNetwork(_strategy->networkAt(i).clone());
-        r.buildFromDesignOffset(world, _design, Vec2(0, 0), (int)i);
-        _population.push_back(std::move(r));
+    _population.reserve(n);
+    for (int s = 0; s < k; ++s) {
+        for (size_t i = _worldBegin[s]; i < _worldBegin[s + 1]; ++i) {
+            Robot r(_inputCount, _outputCount);
+            r.setNetwork(_strategy->networkAt(i).clone());
+            r.buildFromDesignOffset(*_worlds[s], _design, Vec2(0, 0), (int)i);
+            _population.push_back(std::move(r));
+        }
     }
 }
 
-void SimulationRunner::evolvePopulation(PhysicsWorld& world) {
+void SimulationRunner::evolvePopulation() {
     for (auto& r : _population) r.finalizeScore(_config.fitness);
     std::vector<double> fits;
     fits.reserve(_population.size());
@@ -92,7 +129,7 @@ void SimulationRunner::evolvePopulation(PhysicsWorld& world) {
     if (newChampion) ++_championVersion;
     if (_strategy) _strategy->setFitnesses(fits);
     if (_strategy) _strategy->nextGeneration();
-    rebuildFromGa(world);
+    rebuildFromGa();
     _genTime = 0.0;
     _generation++;
     double best = _strategy ? _strategy->bestFitness() : 0;
@@ -104,8 +141,8 @@ void SimulationRunner::evolvePopulation(PhysicsWorld& world) {
 // Public start/stop/step
 // ---------------------------------------------------------------------------
 
-void SimulationRunner::startSingle(PhysicsWorld& world, const RobotDesign& design, const EvolutionConfig& cfg) {
-    if (_running) stop(world);
+void SimulationRunner::startSingle(const RobotDesign& design, const EvolutionConfig& cfg) {
+    if (_running) stop();
     _config = cfg;
     _design = design;
     _isPopulation = false;
@@ -114,17 +151,13 @@ void SimulationRunner::startSingle(PhysicsWorld& world, const RobotDesign& desig
     _genTime = 0.0;
     _generation = 0;
 
-    world.gravity = _config.gravity;
-    world.timeStep = _config.timeStep;
-    clearWorldDynamics(world);
-
-    createSingle(world);
+    createSingle();
     std::cout << "Simulation started (single) with " << _design.parts.size() << " parts, "
               << _design.joints.size() << " joints, " << _design.thrusters.size() << " thrusters.\n";
 }
 
-void SimulationRunner::startPopulation(PhysicsWorld& world, const RobotDesign& design, const EvolutionConfig& cfg) {
-    if (_running) stop(world);
+void SimulationRunner::startPopulation(const RobotDesign& design, const EvolutionConfig& cfg) {
+    if (_running) stop();
     _config = cfg;
     _design = design;
     _isPopulation = true;
@@ -133,29 +166,28 @@ void SimulationRunner::startPopulation(PhysicsWorld& world, const RobotDesign& d
     _genTime = 0.0;
     _generation = 0;
 
-    world.gravity = _config.gravity;
-    world.timeStep = _config.timeStep;
-    clearWorldDynamics(world);
-
-    createPopulation(world);
+    createPopulation();
     std::cout << "Population simulation started: pop=" << _config.population
               << " strategy=" << strategyName(_config.strategy)
-              << " inputs=" << _inputCount << " outputs=" << _outputCount << "\n";
+              << " inputs=" << _inputCount << " outputs=" << _outputCount
+              << " worlds=" << _worlds.size() << "\n";
 }
 
-void SimulationRunner::startDefaultPopulation(PhysicsWorld& world, const EvolutionConfig& cfg) {
+void SimulationRunner::startDefaultPopulation(const EvolutionConfig& cfg) {
     RobotDesign def;
     def.buildDefault();
-    startPopulation(world, def, cfg);
+    startPopulation(def, cfg);
 }
 
-void SimulationRunner::stop(PhysicsWorld& world) {
+void SimulationRunner::stop() {
     if (!_running) return;
     _running = false;
     _isPopulation = false;
-    clearWorldDynamics(world);
+    // Robots hold pointers into the worlds: drop them first.
     _singleRobot.reset();
     _population.clear();
+    _worlds.clear();
+    _worldBegin.clear();
     _strategy.reset();
     _champion.reset();
     _championFitness = -1e100;
@@ -165,39 +197,51 @@ void SimulationRunner::stop(PhysicsWorld& world) {
     std::cout << "Simulation stopped, back to editing.\n";
 }
 
-void SimulationRunner::reset(PhysicsWorld& world) {
+void SimulationRunner::reset() {
     if (!_running) return;
     bool wasPop = _isPopulation;
     EvolutionConfig savedCfg = _config;
     RobotDesign savedDesign = _design;
-    stop(world);
-    if (wasPop) startPopulation(world, savedDesign, savedCfg);
-    else        startSingle(world, savedDesign, savedCfg);
+    stop();
+    if (wasPop) startPopulation(savedDesign, savedCfg);
+    else        startSingle(savedDesign, savedCfg);
 }
 
-bool SimulationRunner::step(PhysicsWorld& world, double dt) {
-    return stepWithInput(world, dt, false);
+// One parallel pass per step. Each world is independent: its robots read only
+// their own mirrored Body state (refreshed by the previous step) and write only
+// their own joints/thrusters/network/stats, then the world steps.
+void SimulationRunner::stepWorlds() {
+    const FitnessConfig& fitness = _config.fitness;
+    ThreadPool::shared().parallelFor(_worlds.size(), 1, [&](size_t begin, size_t end) {
+        for (size_t s = begin; s < end; ++s) {
+            for (size_t i = _worldBegin[s]; i < _worldBegin[s + 1]; ++i) {
+                Robot& robot = _population[i];
+                auto outputs = robot.network().compute(robot.getInputs());
+                robot.applyOutputs(outputs);
+                robot.updateScore(fitness);
+            }
+            _worlds[s]->step();
+        }
+    });
 }
 
-bool SimulationRunner::stepWithInput(PhysicsWorld& world, double dt, bool wPressed) {
+bool SimulationRunner::step(double dt) {
+    return stepWithInput(dt, false);
+}
+
+bool SimulationRunner::stepWithInput(double dt, bool wPressed) {
     if (!_running) return false;
 
     if (_isPopulation) {
         _totalTime += dt;
         _genTime += dt;
         if (_genTime < _config.duration) {
-            for (auto& robot : _population) {
-                auto inputs = robot.getInputs();
-                auto outputs = robot.network().compute(inputs);
-                robot.applyOutputs(outputs);
-                robot.updateScore(_config.fitness);
-            }
-            world.step();
+            stepWorlds();
         } else {
-            evolvePopulation(world);
+            evolvePopulation();
             if (_config.generations > 0 && _generation >= _config.generations) {
                 std::cout << "Reached max generations (" << _config.generations << "), stopping.\n";
-                stop(world);
+                stop();
                 return false;
             }
         }
@@ -220,28 +264,22 @@ bool SimulationRunner::stepWithInput(PhysicsWorld& world, double dt, bool wPress
 
         _singleRobot->applyOutputs(outputs);
         _singleRobot->updateScore(_config.fitness);
-        world.step();
+        _worlds[0]->step();
         _totalTime += dt;
     }
     return _running;
 }
 
-void SimulationRunner::runGenerations(PhysicsWorld& world, int count) {
+void SimulationRunner::runGenerations(int count) {
     for (int g = 0; g < count; ++g) {
         double acc = 0.0;
         while (acc < _config.duration) {
-            for (auto& robot : _population) {
-                auto inputs = robot.getInputs();
-                auto outputs = robot.network().compute(inputs);
-                robot.applyOutputs(outputs);
-                robot.updateScore(_config.fitness);
-            }
-            world.step();
-            acc += world.timeStep;
-            _genTime += world.timeStep;
-            _totalTime += world.timeStep;
+            stepWorlds();
+            acc += _config.timeStep;
+            _genTime += _config.timeStep;
+            _totalTime += _config.timeStep;
         }
-        evolvePopulation(world);
+        evolvePopulation();
         if (_config.generations > 0 && _generation >= _config.generations) break;
         if (!_running) break;
     }

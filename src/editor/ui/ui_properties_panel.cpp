@@ -77,7 +77,7 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
     // Draw fields
     for (auto& f : lyt.fields) {
         bool active = editor.isEditingField() && editor.getEditFieldName()==f.name && editor.getEditPartId()==f.partId;
-        ui::drawTextField(renderer, f.rect, f.value, active, editor.getEditBuffer(), layout.winW, layout.winH, layout.uiScale);
+        ui::drawTextField(renderer, f.rect, f.value, active ? editor.fieldEdit() : nullptr, layout.winH, layout.uiScale);
         // Special hint for multiMass
         if (f.name=="multiMass") {
             drawText(renderer, px+layout.wPct(100)+layout.wPct(4), f.labelY+layout.hPct(2), layout.fontTiny(), "(set all)", 0.5,0.51,0.55,1);
@@ -145,7 +145,6 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
 }
 
 bool PropertiesPanel::handleMouseButton(Editor& editor, int button,int action,int mods,double mx,double my, const LayoutMetrics& layout){
-    (void)mods;
     if (button!=GLFW_MOUSE_BUTTON_LEFT || action!=GLFW_PRESS) return false;
     if (editor.isSimRunning()) return false;
     double uiY = layout.winH - my;
@@ -156,7 +155,9 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button,int action,in
 
     for (auto& f : lyt.fields) {
         if (f.rect.contains(mx, uiY)) {
-            editor.beginEditField(f.name, f.value, f.partId);
+            bool alreadyActive = editor.isEditingField() && editor.getEditFieldName()==f.name && editor.getEditPartId()==f.partId;
+            if (!alreadyActive) editor.beginEditField(f.name, f.value, f.partId, false);
+            editor.fieldEdit()->mouseDown(f.rect, mx, layout.fontSmall(), alreadyActive && (mods & GLFW_MOD_SHIFT));
             return true;
         }
     }

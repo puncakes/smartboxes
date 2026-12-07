@@ -61,6 +61,7 @@ FitnessEditor::Geometry FitnessEditor::build(const LayoutMetrics& lm, const Fitn
 
     // --- Active term rows ---
     g.visibleTermRows = std::max(1, (int)(g.termList.h / g.rowH));
+    _visibleTermRows = g.visibleTermRows;
     int first = std::clamp(_termScroll, 0, std::max(0, (int)cfg.terms.size() - g.visibleTermRows));
     double fieldH = g.rowH - lm.hPct(6);
     double box = fieldH * 0.85;
@@ -219,10 +220,10 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
                  fitText(info.name, lm.fontSmall(), nameMaxW), c, c, c + 0.03, 1);
 
         bool editW = (_editRow == tr.termIndex && !_editIsParam);
-        ui::drawTextField(r, tr.weight, fmt(t.weight), editW, _editBuf, lm.winW, lm.winH, lm.uiScale);
+        ui::drawTextField(r, tr.weight, fmt(t.weight), editW ? &_edit : nullptr, lm.winH, lm.uiScale);
         if (tr.hasParam) {
             bool editP = (_editRow == tr.termIndex && _editIsParam);
-            ui::drawTextField(r, tr.param, fmt(t.param), editP, _editBuf, lm.winW, lm.winH, lm.uiScale);
+            ui::drawTextField(r, tr.param, fmt(t.param), editP ? &_edit : nullptr, lm.winH, lm.uiScale);
             if (tr.param.contains(mx, uiY)) hint = std::string("Param: ") + info.paramLabel;
         }
         ui::drawButton(r, tr.remove, "x", false, lm.uiScale, lm.winH);
@@ -254,7 +255,7 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
     }
 
     // Hint line
-    if (hint.empty()) hint = "Click a term to add it. Click a value to edit (Enter to apply). Negative weights = penalties.";
+    if (hint.empty()) hint = "Click a term to add it. Click a value to edit (Tab moves, Esc cancels). Negative weights = penalties.";
     drawText(r, d.x + pad, g.footerHintY, lm.fontTiny(), fitText(hint, lm.fontTiny(), d.w - 2 * pad), 0.62, 0.64, 0.70, 1);
 
     // Footer controls
@@ -292,27 +293,43 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
 // ---------------------------------------------------------------------------
 // Editing
 // ---------------------------------------------------------------------------
-void FitnessEditor::beginEdit(int row, bool isParam, const FitnessConfig& cfg) {
+void FitnessEditor::beginEdit(int row, bool isParam, const FitnessConfig& cfg, bool selectAll) {
     if (row < 0 || row >= (int)cfg.terms.size()) return;
     _editRow = row;
     _editIsParam = isParam;
-    _editBuf = fmt(isParam ? cfg.terms[row].param : cfg.terms[row].weight);
+    _edit.begin(fmt(isParam ? cfg.terms[row].param : cfg.terms[row].weight), TextFilter::Numeric, selectAll);
 }
 
 void FitnessEditor::commitEdit(FitnessConfig& cfg) {
-    if (_editRow >= 0 && _editRow < (int)cfg.terms.size()) {
-        try {
-            double v = std::stod(_editBuf);
-            if (std::isfinite(v)) {
-                if (_editIsParam) cfg.terms[_editRow].param = v;
-                else cfg.terms[_editRow].weight = v;
-            }
-        } catch (...) { /* invalid input: keep old value */ }
-    }
-    _editRow = -1;
+    double v;
+    if (_editRow >= 0 && _editRow < (int)cfg.terms.size() && evalNumber(_edit.text, v)) {
+        if (_editIsParam) cfg.terms[_editRow].param = v;
+        else cfg.terms[_editRow].weight = v;
+    } // invalid input: keep old value
+    cancelEdit();
 }
 
-bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, double mx, double my, const LayoutMetrics& lm) {
+// Tab order: weight -> param (if the term has one) -> next row's weight.
+void FitnessEditor::tabEdit(FitnessConfig& cfg, int dir) {
+    int row = _editRow;
+    bool isParam = _editIsParam;
+    commitEdit(cfg);
+    std::vector<std::pair<int, bool>> order;
+    for (int i = 0; i < (int)cfg.terms.size(); ++i) {
+        order.push_back({i, false});
+        if (fitnessTermInfo(cfg.terms[i].type).hasParam) order.push_back({i, true});
+    }
+    if (order.empty()) return;
+    int n = (int)order.size(), idx = 0;
+    for (int i = 0; i < n; ++i)
+        if (order[i].first == row && order[i].second == isParam) { idx = i; break; }
+    auto next = order[((idx + dir) % n + n) % n];
+    if (next.first < _termScroll) _termScroll = next.first;
+    else if (next.first >= _termScroll + _visibleTermRows) _termScroll = next.first - _visibleTermRows + 1;
+    beginEdit(next.first, next.second, cfg, true);
+}
+
+bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, int mods, double mx, double my, const LayoutMetrics& lm) {
     if (!_visible) return false;
     if (button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS) return true;
     auto* sp = editor.getSimParams();
@@ -325,13 +342,22 @@ bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, do
 
     bool clickedActiveField = isEditing() && idx == _editRow &&
         ((hit == Hit::Weight && !_editIsParam) || (hit == Hit::Param && _editIsParam));
-    if (clickedActiveField) return true;
+    if (clickedActiveField) {
+        for (auto& tr : g.termRows) if (tr.termIndex == idx)
+            _edit.mouseDown(_editIsParam ? tr.param : tr.weight, mx, lm.fontSmall(), (mods & GLFW_MOD_SHIFT) != 0);
+        return true;
+    }
     if (isEditing()) commitEdit(cfg);
 
+    auto startEdit = [&](bool isParam) {
+        beginEdit(idx, isParam, cfg, false);
+        for (auto& tr : g.termRows) if (tr.termIndex == idx)
+            _edit.mouseDown(isParam ? tr.param : tr.weight, mx, lm.fontSmall(), false);
+    };
     switch (hit) {
         case Hit::Toggle: cfg.terms[idx].enabled = !cfg.terms[idx].enabled; break;
-        case Hit::Weight: beginEdit(idx, false, cfg); break;
-        case Hit::Param:  beginEdit(idx, true, cfg); break;
+        case Hit::Weight: startEdit(false); break;
+        case Hit::Param:  startEdit(true); break;
         case Hit::Remove: cfg.terms.erase(cfg.terms.begin() + idx); break;
         case Hit::CatalogItem: {
             auto type = fitnessTermCatalog()[idx].type;
@@ -352,17 +378,25 @@ bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, do
     return true;
 }
 
-bool FitnessEditor::handleKey(Editor& editor, int key) {
+bool FitnessEditor::handleKey(Editor& editor, int key, int mods, GLFWwindow* window) {
     if (!_visible) return false;
     auto* sp = editor.getSimParams();
     if (isEditing()) {
-        if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER || key == GLFW_KEY_TAB) {
-            if (sp) commitEdit(sp->fitness); else cancelEdit();
-        } else if (key == GLFW_KEY_ESCAPE) {
-            cancelEdit();
-        } else if (key == GLFW_KEY_BACKSPACE) {
-            if (!_editBuf.empty()) _editBuf.pop_back();
+        if (!sp) { cancelEdit(); return true; }
+        double v;
+        switch (_edit.handleKey(window, key, mods)) {
+            case TextKeyResult::Commit:  commitEdit(sp->fitness); break;
+            case TextKeyResult::Cancel:  cancelEdit(); break;
+            case TextKeyResult::TabNext: tabEdit(sp->fitness, +1); break;
+            case TextKeyResult::TabPrev: tabEdit(sp->fitness, -1); break;
+            case TextKeyResult::Changed: _edit.invalid = !evalNumber(_edit.text, v); break;
+            default: break;
         }
+        return true;
+    }
+    if (key == GLFW_KEY_TAB && sp && !sp->fitness.terms.empty()) {   // Tab from nothing: first field
+        beginEdit(0, false, sp->fitness, true);
+        _termScroll = 0;
         return true;
     }
     if (key == GLFW_KEY_ESCAPE) hide();
@@ -371,8 +405,8 @@ bool FitnessEditor::handleKey(Editor& editor, int key) {
 
 bool FitnessEditor::handleChar(unsigned int cp) {
     if (!_visible) return false;
-    if (isEditing() && ((cp >= '0' && cp <= '9') || cp == '.' || cp == '-' || cp == '+' || cp == 'e' || cp == 'E'))
-        _editBuf.push_back((char)cp);
+    double v;
+    if (isEditing() && _edit.handleChar(cp)) _edit.invalid = !evalNumber(_edit.text, v);
     return true;
 }
 

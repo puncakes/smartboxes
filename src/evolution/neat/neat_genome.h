@@ -28,23 +28,35 @@ public:
     struct NetworkLayer { std::vector<int> nodeIndices; };
     std::vector<NetworkLayer> networkLayers;
 
-    // Per-node compiled adjacency for O(1) lookup during compute().
-    struct CompiledNode {
-        int nodeIdx = -1;              // index into nodeList (= activation index)
-        std::vector<int> inputConnIdx; // indices into connectionList
+    // Flat compiled network for compute(): one step per node in layer order.
+    // Caches weights, so every topology OR weight change must set _compiledDirty.
+    struct EvalStep {
+        int nodeIdx;   // activation index (= index into nodeList)
+        int kind;      // kInput: activation = input[arg]; kConst1: 1.0; kSum: weighted sum
+        int arg;       // input index (kInput), or start into _inSrc/_inW (kSum)
+        int end;       // end into _inSrc/_inW (kSum)
     };
-    std::vector<CompiledNode> _compiledNodes;
-    std::vector<int> _outputNodeIdx;                         // length == outputCount
-    std::unordered_map<int, int> _innovToCompiledIdx;        // innovationId -> compiled index
+    static constexpr int kInput = 0, kConst1 = 1, kSum = 2;
+    std::vector<EvalStep> _evalSteps;
+    std::vector<int> _inSrc;        // source activation index per incoming edge
+    std::vector<double> _inW;       // weight per incoming edge
+    std::vector<int> _outputNodeIdx; // length == outputCount
     bool _compiledDirty = true;
 
     // Scratch buffer reused across compute() calls to avoid per-frame allocation.
     mutable std::vector<double> _activationBuf;
 
     NEATGenome(int numInputs, int numOutputs);
-    NEATGenome(const NEATGenome& other);
     NEATGenome(std::vector<NodeGene> nodes, std::vector<ConnectionGene> conns,
                int numInputs, int numOutputs);
+
+    // Invariant: nodeList/connectionList are sorted by innovation id and
+    // networkLayers is current (maintained by every constructor and mutation),
+    // so plain member-wise copies/moves are valid and cheap.
+    NEATGenome(const NEATGenome&) = default;
+    NEATGenome(NEATGenome&&) noexcept = default;
+    NEATGenome& operator=(const NEATGenome&) = default;
+    NEATGenome& operator=(NEATGenome&&) noexcept = default;
 
     // Feed-forward evaluation. Thread-compatible for distinct genome instances.
     std::vector<double> compute(const std::vector<double>& input) const;

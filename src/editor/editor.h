@@ -48,7 +48,7 @@ public:
     void zoomIn();
     void zoomOut();
     void commitPropertyEdit(const std::string& fieldName, const std::string& value, int partId);
-    void beginEditField(const std::string& fieldName, const std::string& currentValue, int partId);
+    void beginEditField(const std::string& fieldName, const std::string& currentValue, int partId, bool selectAll = true);
     void togglePartShape(int partId);
 
     // Best-robot preview window
@@ -77,7 +77,7 @@ public:
     bool isSimRunning() const { return _simRunner.isRunning(); }
     bool isEditingField() const;
     std::string getEditFieldName() const;
-    std::string getEditBuffer() const;
+    TextEdit* fieldEdit();
     int getEditPartId() const;
     std::string getFilename() const;
     UIManager& uiManager() { return _uiManager; }
@@ -91,7 +91,6 @@ public:
 private:
     // Core
     Renderer _renderer;
-    PhysicsWorld _simWorld;
     RobotDesign _design;
     SimulationRunner _simRunner;
     UIManager _uiManager;
@@ -160,7 +159,6 @@ private:
     // Helpers
     Vec2 screenToWorld(double sx, double sy) const;
     void updateProjection();
-    void ensureGround();
 
     void startSimulation();
     void startPopulationSimulation();
@@ -188,6 +186,8 @@ private:
                    double thickness = 1.0);
     void drawThruster(Vec2 pos, Vec2 dir, double force, bool selected = false);
     void drawSensor(Vec2 pos, double radius, double r, double g, double bb, double a);
+    // Joints, thrusters and contact sensors (green while touching) of a simulated robot.
+    void drawRobotSimDetails(const Robot& robot);
 
     // Rendering
     void render();

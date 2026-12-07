@@ -4,6 +4,7 @@
 #include "render/renderer.h"
 #include "editor/editor.h"
 #include "editor/robot_design.h"
+#include "editor/ui/properties_layout.h"
 #include <algorithm>
 #include <cmath>
 
@@ -43,11 +44,11 @@ LayoutMetrics UIManager::layout() const {
 }
 
 void UIManager::showSaveDialog(){
-    _editingField=false; _editBuffer.clear(); _openMenu=OpenMenu::None;
+    applyEditBuffer(); _openMenu=OpenMenu::None;
     _fileDialog.show(true, FileDialogPurpose::Design);
 }
 void UIManager::showLoadDialog(){
-    _editingField=false; _editBuffer.clear(); _openMenu=OpenMenu::None;
+    applyEditBuffer(); _openMenu=OpenMenu::None;
     _fileDialog.show(false, FileDialogPurpose::Design);
 }
 void UIManager::closeDialogs(){
@@ -62,21 +63,51 @@ void UIManager::confirmFileDialog(const std::string& fn, bool save){
     }
 }
 
-void UIManager::beginEditField(const std::string& fieldName, const std::string& currentValue, int partId){
+void UIManager::beginEditField(const std::string& fieldName, const std::string& currentValue, int partId, bool selectAll){
+    if (_libraryPanel.isEditingSearch()) _libraryPanel.blurSearchIfEditing();
     _editingField=true;
     _editFieldName=fieldName;
-    _editBuffer=currentValue;
+    _edit.begin(currentValue, TextFilter::Numeric, selectAll);
     _editPartId=partId;
 }
 void UIManager::cancelEdit(){
     _editingField=false;
-    _editBuffer.clear();
+    _edit.end();
 }
 void UIManager::applyEditBuffer(){
     if (!_editingField) return;
-    if (_editor) _editor->commitPropertyEdit(_editFieldName, _editBuffer, _editPartId);
+    // Clear state first: committing may change selection/layout.
     _editingField=false;
-    _editBuffer.clear();
+    std::string value = _edit.text;
+    _edit.end();
+    if (_editor) _editor->commitPropertyEdit(_editFieldName, value, _editPartId);
+}
+void UIManager::updateFieldValidity(){
+    double d;
+    _edit.invalid = !evalNumber(_edit.text, d);
+}
+bool UIManager::activeFieldRect(UIRect& out) const {
+    if (!_editingField || !_editor) return false;
+    auto lyt = PropertiesLayout::build(layout(), *_editor);
+    for (auto& f : lyt.fields) {
+        if (f.name == _editFieldName && f.partId == _editPartId) { out = f.rect; return true; }
+    }
+    return false;
+}
+void UIManager::tabField(int dir){
+    std::string name = _editFieldName;
+    int pid = _editPartId;
+    applyEditBuffer();
+    if (!_editor) return;
+    auto lyt = PropertiesLayout::build(layout(), *_editor);
+    int n = (int)lyt.fields.size();
+    if (n == 0) return;
+    int idx = -1;
+    for (int i = 0; i < n; ++i)
+        if (lyt.fields[i].name == name && lyt.fields[i].partId == pid) { idx = i; break; }
+    int next = idx < 0 ? (dir > 0 ? 0 : n - 1) : ((idx + dir) % n + n) % n;
+    const auto& f = lyt.fields[next];
+    beginEditField(f.name, f.value, f.partId, true);
 }
 
 // ------------------------------------------------------------
@@ -86,17 +117,23 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
     LayoutMetrics lm = layout();
     bool isPress = (action==GLFW_PRESS);
 
+    // Commit the property being edited when clicking anywhere outside its field.
+    if (_editingField && isPress && button==GLFW_MOUSE_BUTTON_LEFT){
+        UIRect fr;
+        if (!activeFieldRect(fr) || !fr.contains(mx, lm.winH - my)) applyEditBuffer();
+    }
+
     // File dialog modal takes absolute priority
     if (_fileDialog.isVisible()){
         std::string outPath; bool save=false, confirmed=false;
-        bool consumed = _fileDialog.handleMouseButton(button,action,mx,my,lm,outPath,save,confirmed);
+        bool consumed = _fileDialog.handleMouseButton(button,action,mods,mx,my,lm,outPath,save,confirmed);
         if (confirmed) confirmFileDialog(outPath, save);
         return consumed;
     }
 
     // Fitness editor modal
     if (_fitnessEditor.isVisible() && _editor){
-        return _fitnessEditor.handleMouseButton(*_editor, button, action, mx, my, lm);
+        return _fitnessEditor.handleMouseButton(*_editor, button, action, mods, mx, my, lm);
     }
 
     // Top bar + dropdown via MenuBar
@@ -153,29 +190,34 @@ bool UIManager::onKey(int key,int scancode,int action,int mods){
 
     // Library search editing has priority over dialog? Actually dialog modal takes absolute
     if (_libraryPanel.isEditingSearch()){
-        if (_libraryPanel.handleKey(key,scancode,action,mods)) return true;
+        if (_libraryPanel.handleKey(key,scancode,action,mods, _renderer ? _renderer->window() : nullptr)) return true;
     }
 
     // Dialog modal priority
     if (_fileDialog.isVisible()){
         std::string outPath; bool save=false, confirmed=false;
-        _fileDialog.handleKey(key, outPath, save, confirmed);
+        _fileDialog.handleKey(key, mods, _renderer ? _renderer->window() : nullptr, outPath, save, confirmed);
         if (confirmed) confirmFileDialog(outPath, save);
         return true; // modal consumes
     }
 
     if (_fitnessEditor.isVisible() && _editor){
-        return _fitnessEditor.handleKey(*_editor, key);
+        return _fitnessEditor.handleKey(*_editor, key, mods, _renderer ? _renderer->window() : nullptr);
     }
 
     if (_editingField){
-        if (key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER){
+        // Let save/open shortcuts through after committing the value.
+        if ((mods & (GLFW_MOD_CONTROL|GLFW_MOD_SUPER)) && (key==GLFW_KEY_S || key==GLFW_KEY_O)){
             applyEditBuffer();
-        } else if (key==GLFW_KEY_ESCAPE){
-            _editingField=false;
-            _editBuffer.clear();
-        } else if (key==GLFW_KEY_BACKSPACE){
-            if (!_editBuffer.empty()) _editBuffer.pop_back();
+            return false;
+        }
+        switch (_edit.handleKey(_renderer ? _renderer->window() : nullptr, key, mods)){
+            case TextKeyResult::Commit:  applyEditBuffer(); break;
+            case TextKeyResult::Cancel:  cancelEdit(); break;
+            case TextKeyResult::TabNext: tabField(+1); break;
+            case TextKeyResult::TabPrev: tabField(-1); break;
+            case TextKeyResult::Changed: updateFieldValidity(); break;
+            default: break;
         }
         return true;
     }
@@ -200,10 +242,7 @@ bool UIManager::onChar(unsigned int cp){
         return _fitnessEditor.handleChar(cp);
     }
     if (_editingField){
-        if (cp>=32 && cp<127){
-            _editBuffer.push_back((char)cp);
-            return true;
-        }
+        if (_edit.handleChar(cp)) updateFieldValidity();
         return true;
     }
     return false;
@@ -233,6 +272,7 @@ bool UIManager::isPointOverUI(double mx,double my) const {
 void UIManager::render(){
     if (!_renderer || !_editor) return;
     LayoutMetrics lm = layout();
+    ui::beginFrameCursor();
 
     // Background for top areas already drawn by caller? UIManager draws all UI backgrounds
     drawUIRect(*_renderer, 0, lm.winH - lm.topBarH(), lm.winW, lm.topBarH(), 0.13,0.14,0.18,1.0);
@@ -262,6 +302,7 @@ void UIManager::render(){
     }
     if (_fitnessEditor.isVisible()) _fitnessEditor.render(*_renderer, lm, *_editor);
     if (_fileDialog.isVisible()) _fileDialog.render(*_renderer, lm);
+    ui::endFrameCursor(_renderer->window());
 }
 
 } // namespace mech

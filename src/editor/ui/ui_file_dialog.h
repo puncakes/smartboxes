@@ -1,5 +1,6 @@
 #pragma once
 #include "editor/ui/ui_types.h"
+#include "editor/ui/text_edit.h"
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -29,9 +30,9 @@ public:
     void render(Renderer& renderer, const LayoutMetrics& lm);
     // All handlers consume input while visible. On confirm they set outPath
     // (absolute) + outSave, hide the dialog and return true via `confirmed`.
-    bool handleMouseButton(int button, int action, double mx, double my, const LayoutMetrics& lm,
+    bool handleMouseButton(int button, int action, int mods, double mx, double my, const LayoutMetrics& lm,
                            std::string& outPath, bool& outSave, bool& confirmed);
-    bool handleKey(int key, std::string& outPath, bool& outSave, bool& confirmed);
+    bool handleKey(int key, int mods, GLFWwindow* window, std::string& outPath, bool& outSave, bool& confirmed);
     bool handleChar(unsigned int cp);
     bool handleScroll(double yoff, double mx, double my, const LayoutMetrics& lm);
 
@@ -79,6 +80,8 @@ private:
     bool confirm(std::string& outPath, bool& outSave);
     void setMessage(const std::string& m, bool error) { _message = m; _messageIsError = error; }
     int  maxScroll() const;
+    void onNameEdited();
+    void autocomplete();
 
     PurposeState _states[2];
     bool _visible = false;
@@ -93,7 +96,7 @@ private:
     bool _dirSelectedLast = false;  // Enter opens selected folder unless the name was typed since
     int _scroll = 0;
     int _visibleRows = 10;          // updated from geometry each render
-    std::string _nameBuf;
+    TextEdit _name;                 // always active while visible
     bool _jsonOnly = true;
     std::string _message;
     bool _messageIsError = false;

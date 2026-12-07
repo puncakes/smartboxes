@@ -62,12 +62,8 @@ bool Editor::init(int width, int height, const char* title){
     _camX = 0; _camY = 1.2; _camHalfH = 7.0;
     updateProjection();
 
-    _simWorld.gravity = _design.gravity;
-    _simWorld.timeStep = 1.0/60.0;
-    ensureGround();
-
     _simParams.gravityY = _design.gravity.y;
-    _simParams.timeStep = _simWorld.timeStep;
+    _simParams.timeStep = 1.0/60.0;
 
     _uiManager.setRenderer(&_renderer);
     _uiManager.setEditor(this);
@@ -90,8 +86,6 @@ void Editor::shutdown(){
         _renderer.shutdown();
     }
 }
-
-void Editor::ensureGround(){ SimulationRunner::ensureGround(_simWorld); }
 
 void Editor::updateProjection(){
     double aspect = (_winH>0) ? (double)_winW/(double)_winH : 1.0;
@@ -126,6 +120,8 @@ Vec2 Editor::screenToWorld(double sx,double sy) const {
 }
 
 void Editor::select(SelType t, int id){
+    // Commit a pending property edit while it still targets the old selection.
+    _uiManager.applyEditBuffer();
     _selType = t; _selId = id;
     if (t != SelType::MultiPart) {
         _multiSelectedIds.clear();
@@ -231,7 +227,6 @@ void Editor::loadDesign(const std::string& filename){
     if (_design.loadFromFile(filename)){
         std::cout<<"Loaded design from "<<filename<<"\n";
         select(SelType::None,-1);
-        _simWorld.gravity = _design.gravity;
     } else {
         std::cerr<<"Failed to load "<<filename<<"\n";
     }
@@ -261,8 +256,8 @@ void Editor::setTool(Tool t){
 }
 void Editor::setGravity(Vec2 g){
     _design.gravity = g;
-    _simWorld.gravity = g;
     _simParams.gravityY = g.y;
+    if (_simRunner.isRunning()) _simRunner.setGravity(g);
 }
 void Editor::resetCamera(){ _camX=0; _camY=1.2; _camHalfH=7; updateProjection(); }
 void Editor::zoomIn(){ _camHalfH*=0.85; if (_camHalfH<1) _camHalfH=1; updateProjection(); }
@@ -273,17 +268,17 @@ void Editor::startSimulation(){
     EvolutionConfig cfg = _simParams.toEvolutionConfig();
     cfg.gravity = _design.gravity;
     cfg.useSineBlend = true;
-    _simRunner.startSingle(_simWorld, _design, cfg);
+    _simRunner.startSingle(_design, cfg);
 }
 void Editor::startPopulationSimulation(){
     if (_simRunner.isRunning()) return;
     EvolutionConfig cfg = _simParams.toEvolutionConfig();
     cfg.gravity = Vec2(0, _simParams.gravityY);
     cfg.useSineBlend = false;
-    _simRunner.startPopulation(_simWorld, _design, cfg);
+    _simRunner.startPopulation(_design, cfg);
 }
-void Editor::stopSimulation(){ _simRunner.stop(_simWorld); }
-void Editor::resetSimulation(){ _simRunner.reset(_simWorld); }
+void Editor::stopSimulation(){ _simRunner.stop(); }
+void Editor::resetSimulation(){ _simRunner.reset(); }
 void Editor::toggleSimulation(){
     if (_simRunner.isRunning()) stopSimulation();
     else {
@@ -291,12 +286,13 @@ void Editor::toggleSimulation(){
     }
 }
 
-void Editor::beginEditField(const std::string& fieldName, const std::string& currentValue, int partId){
-    _uiManager.beginEditField(fieldName, currentValue, partId);
+void Editor::beginEditField(const std::string& fieldName, const std::string& currentValue, int partId, bool selectAll){
+    _uiManager.applyEditBuffer();
+    _uiManager.beginEditField(fieldName, currentValue, partId, selectAll);
 }
 bool Editor::isEditingField() const { return _uiManager.isEditingField(); }
 std::string Editor::getEditFieldName() const { return _uiManager.getEditFieldName(); }
-std::string Editor::getEditBuffer() const { return _uiManager.getEditBuffer(); }
+TextEdit* Editor::fieldEdit() { return &_uiManager.fieldEdit(); }
 int Editor::getEditPartId() const { return _uiManager.getEditPartId(); }
 
 void Editor::togglePartShape(int partId){
@@ -365,12 +361,11 @@ void Editor::syncLiveThruster(int designThrusterId){
     auto syncOneRobot = [&](Robot& robot){
         auto& tIdx = robot.thrusterIndexList();
         if (designIdx >= (int)tIdx.size()) return;
-        uint32_t worldIdx = tIdx[designIdx];
-        if (worldIdx >= _simWorld.thrusters.size()) return;
-        Thruster& pt = _simWorld.thrusters[worldIdx];
-        pt.localOffset = dt->localOffset;
-        pt.localDirection = dt->localDirection;
-        pt.maxForce = dt->maxForce;
+        Thruster* pt = robot.thrusterByIndex(tIdx[designIdx]);
+        if (!pt) return;
+        pt->localOffset = dt->localOffset;
+        pt->localDirection = dt->localDirection;
+        pt->maxForce = dt->maxForce;
     };
     if (_simRunner.isPopulationMode()){
         for (auto& r : _simRunner.population()) syncOneRobot(r);
@@ -380,10 +375,16 @@ void Editor::syncLiveThruster(int designThrusterId){
 }
 
 void Editor::applyEditForGlobal(const std::string& f, double d){
-    if (f=="gravityY"){ _design.gravity.y=d; _simWorld.gravity.y=d; _simParams.gravityY=d; }
-    else if (f=="simPop") _simParams.population = std::clamp((int)d, 2, 500);
+    if (f=="gravityY"){
+        _design.gravity.y=d; _simParams.gravityY=d;
+        if (_simRunner.isRunning()) _simRunner.setGravity(Vec2(_simRunner.config().gravity.x, d));
+    }
+    else if (f=="simPop") _simParams.population = std::clamp((int)d, 2, 1000);
     else if (f=="simDuration") _simParams.duration = std::clamp(d, 0.5, 30.0);
-    else if (f=="simTimeStep"){ _simParams.timeStep = std::clamp(d, 0.005, 0.1); _simWorld.timeStep=d; }
+    else if (f=="simTimeStep"){
+        _simParams.timeStep = std::clamp(d, 0.005, 0.1);
+        if (_simRunner.isRunning()) _simRunner.setTimeStep(_simParams.timeStep);
+    }
     else if (f=="simMutation") _simParams.mutationChance = std::clamp(d, 0.0, 1.0);
     else if (f=="simBreedPct") _simParams.percentBreeding = std::clamp(d, 0.0, 1.0);
     else if (f=="simBreedPool") _simParams.breedingPoolPct = std::clamp(d, 0.0, 1.0);
@@ -399,7 +400,7 @@ void Editor::applyEditForGlobal(const std::string& f, double d){
 
 void Editor::commitPropertyEdit(const std::string& fieldName, const std::string& value, int partId){
     double d=0;
-    try { d=std::stod(value); } catch(...){ return; }
+    if (!evalNumber(value, d)) return;
     if (_selType==SelType::Part){
         auto* p=_design.findPart(partId);
         if (!p) return;
@@ -847,11 +848,11 @@ void Editor::onChar(unsigned int cp){
 void Editor::render(){
     if (_simRunner.isRunning()) {
         bool wPressed = (glfwGetKey(_renderer.window(), GLFW_KEY_UP)==GLFW_PRESS || glfwGetKey(_renderer.window(), GLFW_KEY_W)==GLFW_PRESS);
-        _simRunner.stepWithInput(_simWorld, _simWorld.timeStep, wPressed);
+        _simRunner.stepWithInput(_simRunner.config().timeStep, wPressed);
     }
     // Only simulate the champion replay when it's actually on screen.
     if (_previewVisible && _previewMode == PreviewMode::Replay)
-        _replay.update(_simRunner, _simWorld.timeStep);
+        _replay.update(_simRunner, _simRunner.config().timeStep);
     else if (!_simRunner.isRunning())
         _replay.clear();
     int fbW,fbH; glfwGetFramebufferSize(_renderer.window(), &fbW,&fbH);
@@ -927,6 +928,26 @@ void Editor::drawThruster(Vec2 pos, Vec2 dir, double force, bool selected){
     _renderer.drawLine(tip, tip - thrustDir * 0.14 - side * 0.07, 1, 0.5, 0.1, 1, 2);
 }
 
+void Editor::drawRobotSimDetails(const Robot& robot){
+    for (uint32_t ji : robot.jointIndexList()){
+        auto* j = robot.jointByIndex(ji);
+        if (!j || !j->a || !j->b) continue;
+        Vec2 wa = j->a->getWorldPoint(j->localAnchorA);
+        drawJoint(wa, j->b->getWorldPoint(j->localAnchorB), 0.5,0.5,0.55,0.6,1.5);
+        _renderer.drawCircle(wa, 0.08, 1.0,0.85,0.2,1.0);
+    }
+    for (uint32_t ti : robot.thrusterIndexList()){
+        auto* t = robot.thrusterByIndex(ti);
+        if (!t || !t->body) continue;
+        drawThruster(t->body->getWorldPoint(t->localOffset),
+                     t->body->getWorldVector(t->localDirection), t->force, false);
+    }
+    for (const Body* s : robot.sensorList()){
+        if (s->touching) drawSensor(s->position, s->radius, 0.25,0.95,0.35,1.0);
+        else             drawSensor(s->position, s->radius, 0.50,0.52,0.58,1.0);
+    }
+}
+
 void Editor::drawSensor(Vec2 pos, double radius, double r, double g, double bb, double a){
     _renderer.drawCircle(pos, radius, r,g,bb,a);
     _renderer.drawCircle(pos, 0.05, 0.15,0.15,0.18,1.0);
@@ -971,20 +992,7 @@ void Editor::renderWorld(){
 
     if (_simRunner.isRunning()){
         // Sim details shared by population and single-robot mode.
-        for (auto& j : _simWorld.joints){
-            if (!j.a || !j.b) continue;
-            drawJoint(j.a->getWorldPoint(j.localAnchorA),
-                      j.b->getWorldPoint(j.localAnchorB),
-                      0.5,0.5,0.55,0.6,1.5);
-            Vec2 wa = j.a->getWorldPoint(j.localAnchorA);
-            _renderer.drawCircle(wa, 0.08, 1.0,0.85,0.2,1.0);
-        }
-        for (auto& t: _simWorld.thrusters){
-            if (!t.body) continue;
-            Vec2 wPos = t.body->getWorldPoint(t.localOffset);
-            Vec2 wDir = t.body->getWorldVector(t.localDirection);
-            drawThruster(wPos, wDir, t.force, false);
-        }
+        for (auto* robot : robots) drawRobotSimDetails(*robot);
         _renderer.drawLine(Vec2(_camX-halfW, groundTopY+0.02), Vec2(_camX+halfW, groundTopY+0.02), 0.15,0.15,0.18,0.5,1.0);
     } else {
         auto isSelectedPart=[&](int id){ if (_selType==SelType::Part && _selId==id) return true; if (_selType==SelType::MultiPart) return isPartMultiSelected(id); return false; };
@@ -1135,19 +1143,7 @@ void Editor::renderPreview(){
                 else drawBody(*b, 0.55, 0.56, 0.60, 1.0);
             }
         }
-        for (uint32_t ji : robot->jointIndexList()){
-            auto* j = robot->jointByIndex(ji);
-            if (!j || !j->a || !j->b) continue;
-            Vec2 wa = j->a->getWorldPoint(j->localAnchorA);
-            drawJoint(wa, j->b->getWorldPoint(j->localAnchorB), 0.5,0.5,0.55,0.6,1.5);
-            _renderer.drawCircle(wa, 0.08, 1.0,0.85,0.2,1.0);
-        }
-        for (uint32_t ti : robot->thrusterIndexList()){
-            auto* t = robot->thrusterByIndex(ti);
-            if (!t || !t->body) continue;
-            drawThruster(t->body->getWorldPoint(t->localOffset),
-                         t->body->getWorldVector(t->localDirection), t->force, false);
-        }
+        drawRobotSimDetails(*robot);
     }
     _renderer.popSubViewport();
 }

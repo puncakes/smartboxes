@@ -1,6 +1,7 @@
 #include "neat_genome.h"
 #include "mech_math.h"
 #include <algorithm>
+#include <cassert>
 #include <unordered_set>
 #include <unordered_map>
 #include <stack>
@@ -14,32 +15,26 @@ std::unordered_map<ConnectionKey, int, ConnectionKeyHash> NEATGenome::Connection
 std::unordered_map<int, NodeGeneRecord> NEATGenome::NodeHistory;
 
 // ---------- helpers ----------
+// Both lists are sorted by innovation id, so binary search. lower_bound returns
+// the first match, i.e. the same index a front-to-back linear scan would.
 int NEATGenome::findNodeByInnovation(int innovationIndex) const {
-    for (size_t i = 0; i < nodeList.size(); ++i)
-        if (nodeList[i].innovationIndex == innovationIndex) return (int)i;
-    return -1;
+    auto it = std::lower_bound(nodeList.begin(), nodeList.end(), innovationIndex,
+        [](const NodeGene& n, int id) { return n.innovationIndex < id; });
+    if (it == nodeList.end() || it->innovationIndex != innovationIndex) return -1;
+    return (int)(it - nodeList.begin());
 }
 
 int NEATGenome::findConnectionByInnovation(int innovationIndex) const {
-    for (size_t i = 0; i < connectionList.size(); ++i)
-        if (connectionList[i].innovationIndex == innovationIndex) return (int)i;
-    return -1;
+    auto it = std::lower_bound(connectionList.begin(), connectionList.end(), innovationIndex,
+        [](const ConnectionGene& c, int id) { return c.innovationIndex < id; });
+    if (it == connectionList.end() || it->innovationIndex != innovationIndex) return -1;
+    return (int)(it - connectionList.begin());
 }
 
 // ---------- constructors ----------
 NEATGenome::NEATGenome(int numInputs, int numOutputs)
     : inputCount(numInputs), outputCount(numOutputs) {
     initialize();
-}
-
-NEATGenome::NEATGenome(const NEATGenome& other)
-    : inputCount(other.inputCount), outputCount(other.outputCount),
-      fitness(other.fitness), specieIdx(other.specieIdx),
-      nodeList(other.nodeList), connectionList(other.connectionList),
-      _compiledDirty(true) {
-    std::sort(nodeList.begin(), nodeList.end());
-    std::sort(connectionList.begin(), connectionList.end());
-    createNetworkLayers();
 }
 
 NEATGenome::NEATGenome(std::vector<NodeGene> nodes, std::vector<ConnectionGene> conns,
@@ -118,6 +113,8 @@ NodeGene NEATGenome::createNodeGene(int innovationIndex, NodeType type) {
 }
 
 void NEATGenome::createNetworkLayers() {
+    assert(std::is_sorted(nodeList.begin(), nodeList.end()));
+    assert(std::is_sorted(connectionList.begin(), connectionList.end()));
     std::vector<int> depths(nodeList.size(), 0);
     // state: 0 = unvisited, 1 = on recursion stack, 2 = fully processed (cycle-safe)
     std::vector<int> state(nodeList.size(), 0);
@@ -162,25 +159,45 @@ void NEATGenome::findDepth(std::vector<int>& depths, std::vector<int>& state, in
 }
 
 // ---------- compiled network ----------
+// Flattens the layered network into _evalSteps + edge arrays. Evaluation order,
+// edge order and skip rules match the original per-call evaluation exactly, so
+// sums are accumulated in the same order (bit-identical outputs):
+//   - layer 0: Input nodes take their input value; every other node in layer 0
+//     (bias, or nodes unreachable from the inputs) is 1.0
+//   - other layers: tanh(sum of enabled incoming connections whose source node
+//     exists), in the node's inputConnections order
 void NEATGenome::buildCompiledNetwork() {
-    _innovToCompiledIdx.clear();
-    _innovToCompiledIdx.reserve(nodeList.size() * 2);
+    _evalSteps.clear();
+    _inSrc.clear();
+    _inW.clear();
 
-    _compiledNodes.clear();
-    _compiledNodes.reserve(nodeList.size());
-    for (size_t i = 0; i < nodeList.size(); i++) {
-        CompiledNode cn;
-        cn.nodeIdx = (int)i;
-
-        _innovToCompiledIdx[nodeList[i].innovationIndex] = (int)i;
-
-        // collect input connections as indices into connectionList
-        for (int connIdx : nodeList[i].inputConnections) {
-            int connPos = findConnectionByInnovation(connIdx);
-            if (connPos >= 0)
-                cn.inputConnIdx.push_back(connPos);
+    for (size_t layer = 0; layer < networkLayers.size(); ++layer) {
+        for (int nodeIdx : networkLayers[layer].nodeIndices) {
+            const NodeGene& node = nodeList[nodeIdx];
+            if (layer == 0) {
+                if (node.type == NodeType::Input) {
+                    int inputIdx = -1;
+                    for (int i = 0; i < inputCount; ++i)
+                        if (nodeList[i].innovationIndex == node.innovationIndex) { inputIdx = i; break; }
+                    _evalSteps.push_back({nodeIdx, kInput, inputIdx, 0});
+                } else {
+                    _evalSteps.push_back({nodeIdx, kConst1, 0, 0});
+                }
+                continue;
+            }
+            const int start = (int)_inSrc.size();
+            for (int connInnov : node.inputConnections) {
+                const int connPos = findConnectionByInnovation(connInnov);
+                if (connPos < 0) continue;
+                const ConnectionGene& cg = connectionList[connPos];
+                if (!cg.enabled) continue;
+                const int srcIdx = findNodeByInnovation(cg.srcInnovationIndex);
+                if (srcIdx < 0) continue;
+                _inSrc.push_back(srcIdx);
+                _inW.push_back(cg.weight);
+            }
+            _evalSteps.push_back({nodeIdx, kSum, start, (int)_inSrc.size()});
         }
-        _compiledNodes.push_back(std::move(cn));
     }
 
     _outputNodeIdx.clear();
@@ -202,34 +219,23 @@ std::vector<double> NEATGenome::compute(const std::vector<double>& input) const 
 
     auto& activation = _activationBuf;
     activation.assign(nodeList.size(), 0.0);
+    double* act = activation.data();
+    const int* src = _inSrc.data();
+    const double* w = _inW.data();
+    const int nInput = (int)input.size();
 
-    for (size_t layer = 0; layer < networkLayers.size(); ++layer) {
-        const NetworkLayer& nl = networkLayers[layer];
-        const bool isInputLayer = (layer == 0);
-
-        for (int nodeIdx : nl.nodeIndices) {
-            if (isInputLayer) {
-                if (nodeList[nodeIdx].type == NodeType::Input) {
-                    int inputIdx = -1;
-                    for (int i = 0; i < inputCount; ++i) {
-                        if (nodeList[i].innovationIndex == nodeList[nodeIdx].innovationIndex) { inputIdx = i; break; }
-                    }
-                    activation[nodeIdx] = (inputIdx >= 0 && inputIdx < (int)input.size()) ? input[inputIdx] : 0.0;
-                } else {
-                    activation[nodeIdx] = 1.0; // bias
-                }
-            } else {
-                if ((size_t)nodeIdx >= _compiledNodes.size()) continue;
-                const CompiledNode& cn = _compiledNodes[nodeIdx];
+    for (const EvalStep& st : _evalSteps) {
+        switch (st.kind) {
+            case kInput:
+                act[st.nodeIdx] = (st.arg >= 0 && st.arg < nInput) ? input[st.arg] : 0.0;
+                break;
+            case kConst1:
+                act[st.nodeIdx] = 1.0;
+                break;
+            default: {
                 double sum = 0.0;
-                for (int cIdx : cn.inputConnIdx) {
-                    const ConnectionGene& cg = connectionList[cIdx];
-                    if (!cg.enabled) continue;
-                    auto it = _innovToCompiledIdx.find(cg.srcInnovationIndex);
-                    if (it == _innovToCompiledIdx.end()) continue;
-                    sum += activation[it->second] * cg.weight;
-                }
-                activation[nodeIdx] = tanh_fast(sum);
+                for (int e = st.arg; e < st.end; ++e) sum += act[src[e]] * w[e];
+                act[st.nodeIdx] = tanh_fast(sum);
             }
         }
     }
@@ -247,6 +253,7 @@ void NEATGenome::randomize() {
     double limit = std::sqrt(6.0 / std::max(1, inputCount + outputCount));
     for (auto& cg : connectionList)
         cg.weight = (rng.nextDouble() * 2.0 - 1.0) * limit;
+    _compiledDirty = true;
 }
 
 bool NEATGenome::mutateWeights() {
@@ -554,10 +561,9 @@ void NEATGenome::mutate(double /*mutationChance*/, double stagnationFactor) {
             break;
     }
 
-    if (structureChange) {
-        createNetworkLayers();
-        _compiledDirty = true;
-    }
+    if (structureChange) createNetworkLayers();
+    _compiledDirty = true; // the compiled network caches weights too
+
 }
 
 // ---------- crossover ----------

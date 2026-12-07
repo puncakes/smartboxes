@@ -9,7 +9,8 @@ namespace mech {
 Simulation::Simulation() = default;
 Simulation::~Simulation() { shutdown(); }
 
-bool Simulation::init(int width, int height, bool headless, const EvolutionConfig* cfg) {
+bool Simulation::init(int width, int height, bool headless, const EvolutionConfig* cfg,
+                      const RobotDesign* design) {
     _headless = headless;
     if (!headless && !_renderer.init(width, height, "NeuralMech CPP - NEAT Robot Evolution"))
         return false;
@@ -27,21 +28,18 @@ bool Simulation::init(int width, int height, bool headless, const EvolutionConfi
     _config.neat.elitism = true;
     _config.generations = 0;
 
-    _world.gravity = _config.gravity;
-    _world.timeStep = _config.timeStep;
-    SimulationRunner::ensureGround(_world);
-
-    _runner.startDefaultPopulation(_world, _config);
+    if (design) _runner.startPopulation(*design, _config);
+    else        _runner.startDefaultPopulation(_config);
     return true;
 }
 
 void Simulation::shutdown() {
-    if (_runner.isRunning()) _runner.stop(_world);
+    if (_runner.isRunning()) _runner.stop();
     if (!_headless) _renderer.shutdown();
 }
 
 void Simulation::stepRealTime(double dt) {
-    _runner.step(_world, dt);
+    _runner.step(dt);
 }
 
 void Simulation::renderRealTime() {
@@ -117,21 +115,21 @@ void Simulation::renderRealTime() {
 }
 
 void Simulation::runRealTimeFrame() {
-    stepRealTime(_world.timeStep);
+    stepRealTime(_runner.config().timeStep);
     if (!_headless) renderRealTime();
 }
 
 void Simulation::runFastForwardFrame() {
     constexpr int kStepsPerFrame = 6;
     for (int i = 0; i < kStepsPerFrame; ++i) {
-        stepRealTime(_world.timeStep);
+        stepRealTime(_runner.config().timeStep);
     }
     if (!_headless) renderRealTime();
 }
 
 void Simulation::runTraining(int generations) {
     // Headless fast path uses runner's batch
-    _runner.runGenerations(_world, generations);
+    _runner.runGenerations(generations);
     // Keep occasional dummy frames for compatibility when not headless
     if (!_headless) {
         for (int g = 0; g < generations; ++g) {
@@ -145,8 +143,9 @@ void Simulation::trainGenerationCpu() {
     // Previously this did ~7s of steps; now delegate to runner's evolution timing.
     double acc = 0.0;
     while (acc < _config.duration) {
-        _runner.step(_world, _world.timeStep);
-        acc += _world.timeStep;
+        const double dt = _runner.config().timeStep;
+        _runner.step(dt);
+        acc += dt;
         // If evolution occurred, _runner.genTime was reset; continue until acc covers duration
         // This mimics the old batch behaviour while staying unified.
         if (!_runner.isRunning()) break;

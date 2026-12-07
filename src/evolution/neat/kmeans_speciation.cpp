@@ -89,19 +89,13 @@ void KMeansClusteringStrategy::speciateUntilConvergence(std::vector<NEATGenome>&
 }
 
 std::vector<NEATGenome::PositionEntry> KMeansClusteringStrategy::calculateSpecieCentroid(const Specie& specie) {
-    if (specie.genomeList.size() == 1)
-        return specie.genomeList[0].getPosition();
-
-    std::vector<std::vector<NEATGenome::PositionEntry>> positions;
-    for (const auto& g : specie.genomeList)
-        positions.push_back(g.getPosition());
-    return calculateCentroid(positions);
+    return calculateCentroid(specie.genomeList);
 }
 
 Specie* KMeansClusteringStrategy::findClosestSpecie(
     NEATGenome& genome, std::vector<Specie>& specieList,
     const std::vector<std::vector<NEATGenome::PositionEntry>>& centroids) {
-    auto pos = genome.getPosition();
+    const auto& pos = genome.connectionList; // == getPosition(), without the copy
     Specie* closest = &specieList[0];
     double best = measureDistance(pos, centroids[0]);
     for (size_t i = 1; i < specieList.size(); ++i) {

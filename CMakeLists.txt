@@ -7,11 +7,13 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(glfw3 REQUIRED)
 find_package(box2d CONFIG REQUIRED)
+find_package(Threads REQUIRED)
 
 set(SOURCES
   src/main.cpp
   src/mech_math.cpp
   src/util/mini_json.cpp
+  src/util/thread_pool.cpp
   src/physics.cpp
   src/evolution/neat/neat_genome.cpp
   src/evolution/neat/roulette_wheel.cpp
@@ -27,6 +29,7 @@ set(SOURCES
   src/editor/ui_text.cpp
   src/editor/editor.cpp
   src/editor/ui/ui_widgets.cpp
+  src/editor/ui/text_edit.cpp
   src/editor/ui/ui_file_dialog.cpp
   src/editor/ui/editor_menu.cpp
   src/editor/ui/library_layout.cpp
@@ -47,6 +50,7 @@ set(SOURCES
 add_executable(neuralmech ${SOURCES})
 
 target_include_directories(neuralmech PRIVATE src)
+target_link_libraries(neuralmech PRIVATE Threads::Threads)
 
 if(APPLE)
   target_link_libraries(neuralmech PRIVATE glfw box2d::box2d)

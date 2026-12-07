@@ -82,25 +82,8 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
 
     UIRect field = lyt.searchField;
     {
-        std::string displayValue = _searchQuery;
-        bool active = _editingSearch;
-        std::string shown = active ? _searchEditBuf : displayValue;
-        bool isPlaceholder = shown.empty() && !active;
-        if (isPlaceholder) shown = "Filter parts...";
-        double bgR=Theme::FieldBgR,bgG=Theme::FieldBgG,bgB=Theme::FieldBgB;
-        double br=Theme::FieldBorderR,bg2=Theme::FieldBorderG,bb2=Theme::FieldBorderB;
-        if (active){ bgR=Theme::FieldActiveR; bgG=Theme::FieldActiveG; bgB=Theme::FieldActiveB; br=Theme::FieldActiveBorderR; bg2=Theme::FieldActiveBorderG; bb2=Theme::FieldActiveBorderB; }
-        drawUIRect(renderer, field.x, field.y, field.w, field.h, bgR,bgG,bgB,1);
-        drawUIRectOutline(renderer, field.x, field.y, field.w, field.h, br,bg2,bb2,1,1);
-        std::string disp = active ? _searchEditBuf : displayValue;
-        if (active && ((int)(glfwGetTime()*2)%2==0)) disp += "|";
-        if (disp.empty() && !active) disp = "Filter parts...";
-        double scale = layout.fontSmall();
-        double maxW = field.w - 8;
-        double tw = measureText(disp, scale);
-        if (tw > maxW){ while (disp.size()>1 && measureText(disp,scale)>maxW) disp.erase(0,1); }
-        double alphaCol = (isPlaceholder?0.45:0.9);
-        drawText(renderer, field.x+layout.wPct(4), field.y + (field.h - 7*scale)*0.5, scale, disp, alphaCol,0.92,0.95,1.0);
+        ui::drawTextField(renderer, field, _searchQuery, _search.active ? &_search : nullptr,
+                          layout.winH, layout.uiScale, "Filter parts...");
         if (!_searchQuery.empty()){
             UIRect clearBtn = lyt.clearButton;
             drawText(renderer, clearBtn.x+layout.wPct(2), clearBtn.y+layout.hPct(2), layout.fontSmall(), "x", 0.6,0.6,0.65,1);
@@ -179,25 +162,22 @@ bool LibraryPanel::handleMouseButton(Editor& editor, int button,int action,int m
     auto lyt = LibraryLayout::build(layout, _categories, _collapsed, _searchQuery, _scrollOffset);
     _scrollOffset = lyt.scroll;
 
-    if (lyt.searchField.contains(mx, uiY)){
-        _editingSearch = true;
-        _searchEditBuf = _searchQuery;
-        return true;
-    }
     if (lyt.hasClear && lyt.clearButton.contains(mx, uiY)){
         _searchQuery.clear();
-        _searchEditBuf.clear();
-        _editingSearch=false;
+        _search.end();
         _scrollOffset=0;
         return true;
     }
-    if (_editingSearch){
-        _searchQuery = _searchEditBuf;
-        _editingSearch = false;
-        // rebuild after commit to get fresh layout for hit test
-        lyt = LibraryLayout::build(layout, _categories, _collapsed, _searchQuery, _scrollOffset);
-        _scrollOffset = lyt.scroll;
+    if (lyt.searchField.contains(mx, uiY)){
+        bool wasActive = _search.active;
+        if (!wasActive) {
+            editor.uiManager().applyEditBuffer();   // only one field edits at a time
+            _search.begin(_searchQuery, TextFilter::Any, false);
+        }
+        _search.mouseDown(lyt.searchField, mx, layout.fontSmall(), wasActive && (mods & GLFW_MOD_SHIFT));
+        return true;
     }
+    _search.end();
 
     for (auto& cat : lyt.categories){
         if (cat.headerVisible && cat.headerRect.contains(mx, uiY)){
@@ -223,32 +203,34 @@ bool LibraryPanel::handleMouseButton(Editor& editor, int button,int action,int m
     return true;
 }
 
-bool LibraryPanel::handleKey(int key,int scancode,int action,int mods){
-    (void)scancode; (void)mods;
-    if (!_editingSearch) return false;
+bool LibraryPanel::handleKey(int key,int scancode,int action,int mods, GLFWwindow* window){
+    (void)scancode;
+    if (!_search.active) return false;
     if (action!=GLFW_PRESS && action!=GLFW_REPEAT) return false;
-    if (key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER){
-        _searchQuery = _searchEditBuf;
-        _editingSearch = false;
-        _scrollOffset=0;
-        return true;
-    } else if (key==GLFW_KEY_ESCAPE){
-        _editingSearch=false;
-        _searchEditBuf = _searchQuery;
-        return true;
-    } else if (key==GLFW_KEY_BACKSPACE){
-        if (!_searchEditBuf.empty()) _searchEditBuf.pop_back();
-        _searchQuery = _searchEditBuf;
-        return true;
+    switch (_search.handleKey(window, key, mods)){
+        case TextKeyResult::Commit:
+        case TextKeyResult::TabNext:
+        case TextKeyResult::TabPrev:
+            _search.end();
+            break;
+        case TextKeyResult::Cancel:      // Esc clears the filter
+            _searchQuery.clear();
+            _search.end();
+            _scrollOffset = 0;
+            break;
+        case TextKeyResult::Changed:
+            _searchQuery = _search.text;
+            _scrollOffset = 0;
+            break;
+        default: break;
     }
     return true;
 }
 bool LibraryPanel::handleChar(unsigned int cp){
-    if (!_editingSearch) return false;
-    if (cp>=32 && cp<127){
-        _searchEditBuf.push_back((char)cp);
-        _searchQuery = _searchEditBuf;
-        return true;
+    if (!_search.active) return false;
+    if (_search.handleChar(cp)){
+        _searchQuery = _search.text;
+        _scrollOffset = 0;
     }
     return true;
 }

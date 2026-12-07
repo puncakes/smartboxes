@@ -52,6 +52,7 @@ public:
     const std::vector<uint32_t>& bodyIdList() const { return bodyIds; }
     const std::vector<uint32_t>& thrusterIndexList() const { return thrusterIndices; }
     const std::vector<uint32_t>& jointIndexList() const { return hingeJointIndices; }
+    const std::vector<Body*>& sensorList() const { return _sensors; }
     Joint* jointByIndex(uint32_t idx) const;
     Thruster* thrusterByIndex(uint32_t idx) const;
     uint32_t chestId() const { return chestBodyId; }
@@ -68,10 +69,16 @@ private:
     std::vector<uint32_t> bodyIds;
     std::vector<uint32_t> hingeJointIndices;
     std::vector<uint32_t> thrusterIndices;
-    std::vector<uint32_t> sensorIndices; // Box2D body ids of contact sensors
 
-    // helpers to look up current objects
-    Body* sensorBodyByIndex(uint32_t idx) const;
+    // Cached pointers into world->bodies (unique_ptr-owned, so addresses are
+    // stable until the world is cleared, at which point the robot is rebuilt).
+    // _bodies is parallel to bodyIds.
+    std::vector<Body*> _bodies;
+    std::vector<Body*> _sensors;
+    Body* _chest = nullptr;
+
+    void clearParts();
+    void addPart(Body* b);
 };
 
 } // namespace mech

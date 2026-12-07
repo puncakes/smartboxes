@@ -1,5 +1,6 @@
 #include "simulation.h"
 #include "editor/editor.h"
+#include "util/thread_pool.h"
 #include <iostream>
 
 using namespace mech;
@@ -8,6 +9,7 @@ int main(int argc, char** argv) {
     bool headless = false;
     int generations = 100, width = 1000, height = 700;
     std::string strategyArg = "neat";
+    std::string designPath;
     EvolutionConfig headlessConfig;
     headlessConfig.population = 150;
     headlessConfig.duration = 7.0;
@@ -31,6 +33,8 @@ int main(int argc, char** argv) {
         else if (arg == "--lr" && i + 1 < argc) headlessConfig.es.learningRate = std::stod(argv[++i]);
         else if (arg == "--sigma" && i + 1 < argc) headlessConfig.es.sigma = std::stod(argv[++i]);
         else if (arg == "--hidden" && i + 1 < argc) headlessConfig.es.hiddenSize = std::stoi(argv[++i]);
+        else if (arg == "--design" && i + 1 < argc) designPath = argv[++i];
+        else if (arg == "--threads" && i + 1 < argc) ThreadPool::setSharedThreadCount(std::stoi(argv[++i]));
         else if (arg == "--help" || arg == "-h") {
             std::cout << "NeuralMech CPP - NEAT Robot Evolution (OpenGL)\n"
                       << "Usage: neuralmech [options]\n"
@@ -41,6 +45,8 @@ int main(int argc, char** argv) {
                       << "  --lr V           ES learning rate (default 0.02)\n"
                       << "  --sigma V        ES noise sigma (default 0.02)\n"
                       << "  --hidden N       ES hidden size (default 32)\n"
+                      << "  --threads N      Simulation threads (default: performance cores)\n"
+                      << "  --design FILE    Robot design JSON for --headless (default: built-in walker)\n"
                       << "  --width N        Window width\n"
                       << "  --height N       Window height\n";
             return 0;
@@ -50,15 +56,24 @@ int main(int argc, char** argv) {
     else headlessConfig.strategy = EvoStrategyType::NEAT;
 
     if (headless) {
+        RobotDesign design;
+        const RobotDesign* designPtr = nullptr;
+        if (!designPath.empty()) {
+            if (!design.loadFromFile(designPath)) {
+                std::cerr << "Failed to load design " << designPath << "\n";
+                return 1;
+            }
+            designPtr = &design;
+        }
         Simulation sim;
         // If strategy was selected via CLI, use that config; else sim.init will create default neat
         if (headlessConfig.strategy == EvoStrategyType::OpenAI_ES) {
-            if (!sim.init(width, height, headless, &headlessConfig)) {
+            if (!sim.init(width, height, headless, &headlessConfig, designPtr)) {
                 std::cerr << "Failed to initialize simulation\n";
                 return 1;
             }
         } else {
-            if (!sim.init(width, height, headless)) {
+            if (!sim.init(width, height, headless, nullptr, designPtr)) {
                 std::cerr << "Failed to initialize simulation\n";
                 return 1;
             }

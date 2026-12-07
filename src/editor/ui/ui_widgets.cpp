@@ -39,29 +39,88 @@ void drawLabel(Renderer& renderer, double x, double y, double scale,
     drawText(renderer, x,y,scale,text,cr,cg,cb,1.0);
 }
 
+namespace {
+bool g_wantIBeam = false;
+GLFWcursor* g_ibeam = nullptr;
+GLFWcursor* g_current = nullptr;
+} // namespace
+
+void beginFrameCursor() { g_wantIBeam = false; }
+
+void endFrameCursor(GLFWwindow* window) {
+    if (!window) return;
+    if (g_wantIBeam && !g_ibeam) g_ibeam = glfwCreateStandardCursor(GLFW_IBEAM_CURSOR);
+    GLFWcursor* want = g_wantIBeam ? g_ibeam : nullptr;
+    if (want != g_current) { glfwSetCursor(window, want); g_current = want; }
+}
+
 bool drawTextField(Renderer& renderer, const UIRect& r,
-                   const std::string& value, bool isActive,
-                   const std::string& editBuffer,
-                   double winW, double winH, double uiScale) {
-    (void)winW; (void)uiScale;
+                   const std::string& value, TextEdit* edit,
+                   double winH, double uiScale,
+                   const std::string& placeholder) {
     double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
     double uiY = winH - my;
     bool hover = pointInRect(mx, uiY, r);
+    bool isActive = edit && edit->active;
+    if (hover || (isActive && edit->dragging)) g_wantIBeam = true;
+
     double bgR=Theme::FieldBgR,bgG=Theme::FieldBgG,bgB=Theme::FieldBgB;
     double borderR=Theme::FieldBorderR,borderG=Theme::FieldBorderG,borderB=Theme::FieldBorderB;
     if (isActive){ bgR=Theme::FieldActiveR; bgG=Theme::FieldActiveG; bgB=Theme::FieldActiveB; borderR=Theme::FieldActiveBorderR; borderG=Theme::FieldActiveBorderG; borderB=Theme::FieldActiveBorderB; }
     else if (hover){ bgR=0.14; bgG=0.15; bgB=0.18; }
+    if (isActive && edit->invalid){ borderR=0.90; borderG=0.35; borderB=0.32; }
     drawUIRect(renderer, r.x,r.y,r.w,r.h, bgR,bgG,bgB,1.0);
     drawUIRectOutline(renderer, r.x,r.y,r.w,r.h, borderR,borderG,borderB,1.0,1.0);
-    std::string disp = isActive ? editBuffer : value;
-    if (isActive && ((int)(glfwGetTime()*2)%2==0)) disp += "|";
+
     double scale = Style::FontSmall * uiScale;
-    double maxW = r.w - 8;
-    double tw = measureText(disp, scale);
-    if (tw > maxW){
-        while (disp.size()>1 && measureText(disp,scale)>maxW) disp.erase(0,1);
+    double cw = TextEdit::charW(scale);
+    double tx = TextEdit::textX(r);
+    double ty = r.y + (r.h - 7*scale)*0.5;
+    int maxChars = std::max(1, (int)((r.w - 10) / cw));
+
+    if (!isActive) {
+        std::string disp = value;
+        bool ph = disp.empty() && !placeholder.empty();
+        if (ph) disp = placeholder;
+        if ((int)disp.size() > maxChars) disp.erase(0, disp.size() - maxChars);
+        double c = ph ? 0.45 : 0.9;
+        drawText(renderer, tx, ty, scale, disp, c, c + 0.02, c + 0.05, 1.0);
+        return hover;
     }
-    drawText(renderer, r.x+6, r.y + (r.h - 7*scale)*0.5, scale, disp, 0.9,0.92,0.95,1.0);
+
+    TextEdit& e = *edit;
+    // Drag selection is tracked here (immediate mode) while the button is held.
+    if (e.dragging) {
+        if (glfwGetMouseButton(renderer.window(), GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) {
+            // Auto-scroll when dragging past the edges.
+            if (mx < tx && e.viewStart > 0) e.viewStart--;
+            else if (mx > r.x + r.w && e.viewStart + maxChars < (int)e.text.size()) e.viewStart++;
+            e.cursor = e.indexAtX(r, mx, scale);
+        } else {
+            e.dragging = false;
+        }
+    }
+    // Keep the caret visible.
+    int n = (int)e.text.size();
+    if (e.cursor < e.viewStart) e.viewStart = e.cursor;
+    if (e.cursor > e.viewStart + maxChars) e.viewStart = e.cursor - maxChars;
+    e.viewStart = std::clamp(e.viewStart, 0, std::max(0, n - maxChars));
+    if (e.cursor < e.viewStart) e.viewStart = e.cursor;
+
+    int visEnd = std::min(n, e.viewStart + maxChars);
+    if (e.hasSelection()) {
+        int s0 = std::max(e.selStart(), e.viewStart), s1 = std::min(e.selEnd(), visEnd);
+        if (s1 > s0)
+            drawUIRect(renderer, tx + (s0 - e.viewStart) * cw - 1, r.y + 2, (s1 - s0) * cw, r.h - 4, 0.24,0.38,0.62,1.0);
+    }
+    drawText(renderer, tx, ty, scale, e.text.substr(e.viewStart, visEnd - e.viewStart), 0.9,0.92,0.95,1.0);
+
+    double now = glfwGetTime();
+    bool caretOn = (now - e.lastInputTime) < 0.5 || ((int)((now - e.lastInputTime) * 2) % 2 == 0);
+    if (caretOn) {
+        double cx = tx + (e.cursor - e.viewStart) * cw - 1;
+        drawUIRect(renderer, cx, r.y + 3, std::max(1.0, uiScale), r.h - 6, 0.85,0.90,1.0,1.0);
+    }
     return hover;
 }
 

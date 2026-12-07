@@ -2,7 +2,6 @@
 #include "editor/robot_design.h"
 #include "physics.h"
 #include "mech_math.h"
-#include "evolution/neat/neat_network_adapter.h"
 #include <cmath>
 #include <unordered_map>
 
@@ -13,9 +12,9 @@ namespace mech {
 // ---------------------------------------------------------------------------
 
 Body* Robot::bodyById(uint32_t id) const {
-    if (!world) return nullptr;
-    for (auto& b : world->bodies)
-        if (b->id == id) return b.get();
+    if (_chest && _chest->id == id) return _chest;
+    for (size_t i = 0; i < bodyIds.size(); ++i)
+        if (bodyIds[i] == id) return _bodies[i];
     return nullptr;
 }
 Joint* Robot::jointByIndex(uint32_t idx) const {
@@ -27,14 +26,20 @@ Thruster* Robot::thrusterByIndex(uint32_t idx) const {
     return &world->thrusters[idx];
 }
 
-Body* Robot::sensorBodyByIndex(uint32_t idx) const {
-    if (!world || idx >= world->bodies.size()) return nullptr;
-    auto* b = world->bodies[idx].get();
-    return b->isSensor ? b : nullptr;
+void Robot::clearParts() {
+    bodyIds.clear(); hingeJointIndices.clear(); thrusterIndices.clear();
+    _bodies.clear(); _sensors.clear(); _chest = nullptr;
 }
 
-Robot::Robot(int inputCount_, int outputCount_)
-    : _network(std::make_unique<NeatNetworkAdapter>(inputCount_, outputCount_)) {
+void Robot::addPart(Body* b) {
+    bodyIds.push_back(b->id);
+    _bodies.push_back(b);
+}
+
+// No network by default: callers supply one via setNetwork(). (Creating a
+// placeholder genome here drew from the global RNG and grew NEAT's innovation
+// history for every robot, only to be replaced immediately.)
+Robot::Robot(int inputCount_, int outputCount_) {
     inputCount = inputCount_;
     outputCount = outputCount_;
 }
@@ -85,17 +90,18 @@ void addChestThruster(PhysicsWorld& w, Body* chest, Vec2 localOffset,
 
 void Robot::buildDefault(PhysicsWorld& world_, double startX, double startY, int ownerId) {
     world = &world_;
-    bodyIds.clear(); hingeJointIndices.clear(); thrusterIndices.clear();
+    clearParts();
 
     Body* chest = addBoxBody(world_, Vec2(startX, startY), 0.6, 0.4, 1.0, 0.6, 0.1, ownerId);
     chestBodyId = chest->id;
-    bodyIds.push_back(chest->id);
+    _chest = chest;
+    addPart(chest);
 
     Body* lLeg = addBoxBody(world_, Vec2(startX - 0.25, startY - 0.4), 0.15, 0.5, 0.5, 0.8, 0.1, ownerId);
-    bodyIds.push_back(lLeg->id);
+    addPart(lLeg);
 
     Body* rLeg = addBoxBody(world_, Vec2(startX + 0.25, startY - 0.4), 0.15, 0.5, 0.5, 0.8, 0.1, ownerId);
-    bodyIds.push_back(rLeg->id);
+    addPart(rLeg);
 
     addHinge(world_, chest, lLeg, Vec2(startX - 0.25, startY - 0.15), hingeJointIndices);
     addHinge(world_, chest, rLeg, Vec2(startX + 0.25, startY - 0.15), hingeJointIndices);
@@ -113,7 +119,7 @@ void Robot::buildFromDesign(PhysicsWorld& world_, const RobotDesign& design,
 void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& design,
                                   Vec2 offset, int ownerId) {
     world = &world_;
-    bodyIds.clear(); hingeJointIndices.clear(); thrusterIndices.clear(); sensorIndices.clear();
+    clearParts();
 
     std::unordered_map<int, Body*> idMap;
     idMap.reserve(design.parts.size() * 2);
@@ -131,10 +137,12 @@ void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& desig
         body->ownerId = ownerId;
         Body* raw = world->addBody(std::move(body));
         idMap[dp.id] = raw;
-        bodyIds.push_back(raw->id);
+        addPart(raw);
     }
-    if (!design.parts.empty() && !bodyIds.empty())
+    if (!design.parts.empty() && !bodyIds.empty()) {
         chestBodyId = bodyIds[0];
+        _chest = _bodies[0];
+    }
 
     for (auto& dj : design.joints) {
         auto itA = idMap.find(dj.bodyA), itB = idMap.find(dj.bodyB);
@@ -184,7 +192,7 @@ void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& desig
         j.maxMotorSpeed = 0.0;
         j.motorEnabled = false;
         world->addJoint(j);
-        sensorIndices.push_back(raw->id);
+        _sensors.push_back(raw);
     }
     _stats = FitnessStats{};
     _currentFitness = 0;
@@ -196,7 +204,7 @@ void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& desig
 // ---------------------------------------------------------------------------
 
 Vec2 Robot::getPosition() const {
-    if (auto* b = bodyById(chestBodyId)) return b->position;
+    if (_chest) return _chest->position;
     return {};
 }
 
@@ -211,24 +219,22 @@ std::vector<double> Robot::getInputs() const {
     for (auto idx : hingeJointIndices)
         inputs.push_back(jointByIndex(idx) ? jointByIndex(idx)->motorSpeed : 0.0);
 
-    for (auto id : bodyIds) {
-        auto* b = bodyById(id);
-        inputs.push_back(b ? b->position.x : 0.0);
-        inputs.push_back(b ? b->position.y : 0.0);
+    for (const Body* b : _bodies) {
+        inputs.push_back(b->position.x);
+        inputs.push_back(b->position.y);
     }
-    for (auto id : bodyIds)
-        inputs.push_back(bodyById(id) ? bodyById(id)->angle : 0.0);
-    for (auto id : bodyIds) {
-        auto* b = bodyById(id);
-        inputs.push_back(b ? b->velocity.x : 0.0);
-        inputs.push_back(b ? b->velocity.y : 0.0);
+    for (const Body* b : _bodies)
+        inputs.push_back(b->angle);
+    for (const Body* b : _bodies) {
+        inputs.push_back(b->velocity.x);
+        inputs.push_back(b->velocity.y);
     }
-    for (auto id : bodyIds)
-        inputs.push_back(bodyById(id) ? bodyById(id)->angularVelocity : 0.0);
+    for (const Body* b : _bodies)
+        inputs.push_back(b->angularVelocity);
     for (auto idx : thrusterIndices)
         inputs.push_back(thrusterByIndex(idx) ? thrusterByIndex(idx)->force : 0.0);
 
-    if (auto* b = bodyById(chestBodyId)) {
+    if (const Body* b = _chest) {
         inputs.push_back(b->position.x);
         inputs.push_back(b->position.y);
     } else {
@@ -236,10 +242,8 @@ std::vector<double> Robot::getInputs() const {
         inputs.push_back(0.0);
     }
     // Contact sensor inputs: 1.0 if touching, 0.0 otherwise (one per sensor).
-    for (auto idx : sensorIndices) {
-        auto* s = sensorBodyByIndex(idx);
-        inputs.push_back(s && s->touching ? 1.0 : 0.0);
-    }
+    for (const Body* s : _sensors)
+        inputs.push_back(s->touching ? 1.0 : 0.0);
 
     if ((int)inputs.size() < inputCount) inputs.resize(inputCount, 0.0);
     else if ((int)inputs.size() > inputCount) inputs.resize(inputCount);
@@ -274,7 +278,7 @@ void Robot::applyOutputs(const std::vector<double>& outputs) {
 // ---------------------------------------------------------------------------
 
 void Robot::updateScore(const FitnessConfig& cfg) {
-    auto* chest = bodyById(chestBodyId);
+    const Body* chest = _chest;
     if (!chest) return;
     FitnessSample in;
     in.chestPos = chest->position;
@@ -301,8 +305,8 @@ void Robot::updateScore(const FitnessConfig& cfg) {
     }
     if (nT) in.thrustUsage /= nT;
 
-    for (auto id : sensorIndices) {
-        if (auto* b = bodyById(id); b && b->touching) { in.anyContact = true; break; }
+    for (const Body* s : _sensors) {
+        if (s->touching) { in.anyContact = true; break; }
     }
 
     cfg.accumulate(_stats, in);

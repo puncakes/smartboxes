@@ -14,7 +14,9 @@ public:
     Simulation();
     ~Simulation();
 
-    bool init(int width, int height, bool headless, const EvolutionConfig* cfg = nullptr);
+    // design == nullptr uses the built-in default walker.
+    bool init(int width, int height, bool headless, const EvolutionConfig* cfg = nullptr,
+              const RobotDesign* design = nullptr);
     void shutdown();
 
     void runRealTimeFrame();
@@ -28,7 +30,6 @@ public:
 
     SimMode mode() const { return _mode; }
     Renderer& renderer() { return _renderer; }
-    PhysicsWorld& physics() { return _world; }
     GeneticAlgorithm& ga() { return _runner.ga(); }
     SimulationRunner& runner() { return _runner; }
     const SimulationRunner& runner() const { return _runner; }
@@ -36,7 +37,6 @@ public:
 private:
     SimMode _mode = SimMode::RealTime;
 
-    PhysicsWorld _world;
     Renderer _renderer;
     SimulationRunner _runner;
     EvolutionConfig _config;

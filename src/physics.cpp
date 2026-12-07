@@ -77,22 +77,44 @@ void Body::applyImpulse(const Vec2& j, const Vec2& worldPoint) {
 // PhysicsWorld
 // ---------------------------------------------------------------------------
 
-static b2Filter makeFilterFor() {
-    // Collision filtering is handled by the CustomFilterCallback (ownerId-based).
-    // Category/mask bits are kept at defaults; the callback decides per-pair.
-    return b2DefaultFilter();
+// Collision categories. Encodes the ownerId rule in Box2D's filter bits so the
+// broadphase rejects robot-robot pairs before they become candidate pairs
+// (all robots spawn on top of each other, so a per-pair callback is O(N^2)).
+//   - static/ground (ownerId == -1): collides with everything
+//   - robot parts   (ownerId != -1): collide with everything except other robot parts
+//   - sensors: no physical response; they only detect static/ground shapes
+//     (a foot sensor overlaps its own leg, so robot parts must be excluded)
+static constexpr uint64_t kCatStatic = 1ull << 0;
+static constexpr uint64_t kCatRobot  = 1ull << 1;
+static constexpr uint64_t kCatSensor = 1ull << 2;
+
+static b2Filter makeFilterFor(const Body& b) {
+    b2Filter f = b2DefaultFilter();
+    if (b.isSensor) {
+        f.categoryBits = kCatSensor;
+        f.maskBits = kCatStatic;
+    } else if (b.ownerId != -1) {
+        f.categoryBits = kCatRobot;
+        f.maskBits = B2_DEFAULT_MASK_BITS & ~kCatRobot;
+    } else {
+        f.categoryBits = kCatStatic;
+        f.maskBits = B2_DEFAULT_MASK_BITS;
+    }
+    return f;
 }
 
-PhysicsWorld::PhysicsWorld() {
+PhysicsWorld::PhysicsWorld(int workerCount) {
     b2WorldDef def = b2DefaultWorldDef();
+    // No task callbacks: with workerCount > 1 Box2D uses its internal scheduler.
+    // Populations are sharded across many single-threaded worlds instead
+    // (see SimulationRunner), so the default is 1.
+    def.workerCount = std::max(1, workerCount);
     def.gravity = b2Vec2{(float)gravity.x, (float)gravity.y};
     // 6 substeps matches the old engine's 6*substep stepping.
     def.enableSleep = true;
     _worldId = b2CreateWorld(&def);
     _worldValid = true;
 
-    // Install the ownerId-based collision filter
-    b2World_SetCustomFilterCallback(_worldId, &PhysicsWorld::_shouldCollideCallback, this);
 }
 
 PhysicsWorld::~PhysicsWorld() {
@@ -101,23 +123,6 @@ PhysicsWorld::~PhysicsWorld() {
     }
     _worldId = {};
     _worldValid = false;
-}
-
-bool PhysicsWorld::_shouldCollideCallback(b2ShapeId shapeA, b2ShapeId shapeB, void* ctx) {
-    auto* self = static_cast<PhysicsWorld*>(ctx);
-    (void)self;
-    // Look up ownerIds via shape userData (which stores Body*)
-    auto* a = static_cast<Body*>(b2Shape_GetUserData(shapeA));
-    auto* b = static_cast<Body*>(b2Shape_GetUserData(shapeB));
-    if (!a || !b) return true;
-    // Sensors report contact but exert no physical response, so they collide
-    // with anything (ground and other robots alike). Otherwise keep the old
-    // rule: two robot-owned bodies (ownerId != -1) don't collide.
-    if (a->isSensor || b->isSensor) return true;
-    // old rule: if both owners are valid robots, don't collide (ownerId != -1)
-    if (a->ownerId != -1 && b->ownerId != -1) return false;
-    // otherwise (at least one is static/ground), collide
-    return true;
 }
 
 b2ShapeId PhysicsWorld::_attachShape(Body& b) {
@@ -129,10 +134,11 @@ b2ShapeId PhysicsWorld::_attachShape(Body& b) {
     if (b.shape == Body::Circle) area = M_PI * b.radius * b.radius;
     else area = b.width * b.height;
     sdef.density = (area > 1e-9) ? (float)(b.mass / area) : 1.0f;
-    sdef.filter = makeFilterFor();
-    sdef.enableCustomFiltering = true;
+    sdef.filter = makeFilterFor(b);
     sdef.isSensor = b.isSensor;
-    sdef.enableSensorEvents = b.isSensor;
+    // Box2D 3.x: sensor overlaps are only reported when BOTH shapes opt in.
+    // Sensors only detect static/ground shapes (see makeFilterFor).
+    sdef.enableSensorEvents = b.isSensor || b.ownerId == -1;
     // Box2D 3.x: shapes are created on a body
     b2ShapeId sid{};
     if (b.shape == Body::Circle) {
@@ -316,19 +322,26 @@ void PhysicsWorld::_pullAll() {
     for (auto& b : bodies) b->_pullFromB2();
 }
 
-void PhysicsWorld::_processContactEvents() {
-    b2ContactEvents events = b2World_GetContactEvents(_worldId);
+// Box2D 3.x reports sensor overlaps as sensor events (not contact events).
+// A sensor may overlap several shapes at once, so keep a count.
+void PhysicsWorld::_processSensorEvents() {
+    b2SensorEvents events = b2World_GetSensorEvents(_worldId);
     for (int i = 0; i < events.beginCount; ++i) {
-        auto* a = static_cast<Body*>(b2Shape_GetUserData(events.beginEvents[i].shapeIdA));
-        auto* b = static_cast<Body*>(b2Shape_GetUserData(events.beginEvents[i].shapeIdB));
-        if (a && a->isSensor) a->touching = true;
-        if (b && b->isSensor) b->touching = true;
+        b2ShapeId sid = events.beginEvents[i].sensorShapeId;
+        if (!b2Shape_IsValid(sid)) continue;
+        if (auto* s = static_cast<Body*>(b2Shape_GetUserData(sid))) {
+            ++s->touchCount;
+            s->touching = true;
+        }
     }
     for (int i = 0; i < events.endCount; ++i) {
-        auto* a = static_cast<Body*>(b2Shape_GetUserData(events.endEvents[i].shapeIdA));
-        auto* b = static_cast<Body*>(b2Shape_GetUserData(events.endEvents[i].shapeIdB));
-        if (a && a->isSensor) a->touching = false;
-        if (b && b->isSensor) b->touching = false;
+        // End events are also emitted for destroyed sensors (clearDynamic).
+        b2ShapeId sid = events.endEvents[i].sensorShapeId;
+        if (!b2Shape_IsValid(sid)) continue;
+        if (auto* s = static_cast<Body*>(b2Shape_GetUserData(sid))) {
+            s->touchCount = std::max(0, s->touchCount - 1);
+            s->touching = s->touchCount > 0;
+        }
     }
 }
 
@@ -357,7 +370,7 @@ void PhysicsWorld::step() {
     b2World_Step(_worldId, (float)timeStep, subSteps);
 
     _pullAll();
-    _processContactEvents();
+    _processSensorEvents();
 }
 
 } // namespace mech

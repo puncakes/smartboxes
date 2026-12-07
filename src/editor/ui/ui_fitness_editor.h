@@ -1,6 +1,7 @@
 #pragma once
 #include "editor/ui/ui_types.h"
 #include "evolution/fitness_config.h"
+#include "editor/ui/text_edit.h"
 #include <string>
 #include <vector>
 
@@ -13,14 +14,14 @@ class Editor;
 class FitnessEditor {
 public:
     bool isVisible() const { return _visible; }
-    void show() { _visible = true; _editRow = -1; }
-    void hide() { _visible = false; _editRow = -1; }
+    void show() { _visible = true; cancelEdit(); }
+    void hide() { _visible = false; cancelEdit(); }
     bool isEditing() const { return _editRow >= 0; }
 
     void render(Renderer& renderer, const LayoutMetrics& lm, Editor& editor);
     // All return true when consumed (modal consumes everything while visible).
-    bool handleMouseButton(Editor& editor, int button, int action, double mx, double my, const LayoutMetrics& lm);
-    bool handleKey(Editor& editor, int key);
+    bool handleMouseButton(Editor& editor, int button, int action, int mods, double mx, double my, const LayoutMetrics& lm);
+    bool handleKey(Editor& editor, int key, int mods, GLFWwindow* window);
     bool handleChar(unsigned int cp);
     bool handleScroll(Editor& editor, double yoff, double mx, double my, const LayoutMetrics& lm);
 
@@ -44,16 +45,18 @@ private:
     Geometry build(const LayoutMetrics& lm, const FitnessConfig& cfg) const;
     Hit hitTest(const Geometry& g, double mx, double uiY, int& index) const;
 
-    void beginEdit(int row, bool isParam, const FitnessConfig& cfg);
+    void beginEdit(int row, bool isParam, const FitnessConfig& cfg, bool selectAll);
     void commitEdit(FitnessConfig& cfg);
-    void cancelEdit() { _editRow = -1; }
+    void cancelEdit() { _editRow = -1; _edit.end(); }
+    void tabEdit(FitnessConfig& cfg, int dir);
 
     bool _visible = false;
     int _termScroll = 0;
     int _catalogScroll = 0;
     int _editRow = -1;
     bool _editIsParam = false;
-    std::string _editBuf;
+    TextEdit _edit;
+    mutable int _visibleTermRows = 1;   // from last build, for Tab scrolling
 };
 
 } // namespace mech
