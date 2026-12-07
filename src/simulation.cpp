@@ -28,8 +28,7 @@ bool Simulation::init(int width, int height, bool headless, const EvolutionConfi
     _config.neat.elitism = true;
     _config.generations = 0;
 
-    if (design) _runner.startPopulation(*design, _config);
-    else        _runner.startDefaultPopulation(_config);
+    _runner.startPopulation(design ? *design : RobotDesign(), _config);
     return true;
 }
 
@@ -48,25 +47,15 @@ void Simulation::renderRealTime() {
     _renderer.drawGroundMarkers(-0.6 + 0.5, -20.0, 20.0);
 
     const auto& robots = _runner.population();
-    // Fallback to single robot if somehow in single mode
-    if (_runner.isPopulationMode()) {
-        for (auto& robot : robots) {
-            const double intensity = 0.4 + std::min(robot.fitness() * 0.01, 0.6);
-            for (uint32_t id : robot.bodyIdList()) {
-                if (auto* body = robot.bodyById(id)) {
-                    const bool isChest = (id == robot.chestId());
-                    const double r = isChest ? 0.4 : 0.6;
-                    const double g = isChest ? intensity : 0.6;
-                    const double bb = isChest ? 0.4 : 0.6;
-                    _renderer.drawBox(body->position, body->angle, body->width, body->height, r, g, bb, 1.0);
-                }
-            }
-        }
-    } else if (_runner.singleRobot()) {
-        auto* robot = _runner.singleRobot();
-        for (uint32_t id : robot->bodyIdList()) {
-            if (auto* body = robot->bodyById(id)) {
-                _renderer.drawBox(body->position, body->angle, body->width, body->height, 0.6, 0.7, 0.9, 1.0);
+    for (auto& robot : robots) {
+        const double intensity = 0.4 + std::min(robot.fitness() * 0.01, 0.6);
+        for (uint32_t id : robot.bodyIdList()) {
+            if (auto* body = robot.bodyById(id)) {
+                const bool isChest = (id == robot.chestId());
+                const double r = isChest ? 0.4 : 0.6;
+                const double g = isChest ? intensity : 0.6;
+                const double bb = isChest ? 0.4 : 0.6;
+                _renderer.drawBox(body->position, body->angle, body->width, body->height, r, g, bb, 1.0);
             }
         }
     }
@@ -74,13 +63,8 @@ void Simulation::renderRealTime() {
     // Follow-camera inset on the best robot.
     const Robot* bestRobot = nullptr;
     double bestFit = -1.0;
-    if (_runner.isPopulationMode()) {
-        for (auto& r : robots)
-            if (r.fitness() > bestFit) { bestFit = r.fitness(); bestRobot = &r; }
-    } else if (_runner.singleRobot()) {
-        bestRobot = _runner.singleRobot();
-        bestFit = bestRobot->fitness();
-    }
+    for (auto& r : robots)
+        if (r.fitness() > bestFit) { bestFit = r.fitness(); bestRobot = &r; }
 
     if (bestRobot) {
         if (auto* chest = bestRobot->bodyById(bestRobot->chestId())) {

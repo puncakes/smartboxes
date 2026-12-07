@@ -3,6 +3,7 @@
 #include "physics.h"
 #include "robot/robot.h"
 #include "editor/robot_design.h"
+#include "editor/design_history.h"
 #include "simulation_runner.h"
 #include "champion_replay.h"
 #include "editor/ui/ui_types.h"
@@ -31,8 +32,21 @@ public:
     void newDesign();
     void saveDesign(const std::string& filename);
     void loadDesign(const std::string& filename);
-    void saveDesignQuick();
-    void loadDesignQuick();
+    void saveDesignToCurrentFile(); // last file saved/loaded via a dialog
+    void quit();                    // close immediately (no unsaved check)
+
+    // Actions that would discard edits: prompt first when there are unsaved changes.
+    void requestNew();
+    void requestLoad();
+    void requestQuit();
+    void resolveUnsavedPrompt(ConfirmDialog::Choice choice);
+    bool isDirty() const { return _dirty; }
+
+    // Undo/redo of design edits (snapshot based, see DesignHistory).
+    void undo();
+    void redo();
+    bool canUndo() const { return _history.canUndo(); }
+    bool canRedo() const { return _history.canRedo(); }
     void showSaveDialog();
     void showLoadDialog();
     void showFitnessEditor();
@@ -133,6 +147,18 @@ private:
     // Simulation params
     SimParams _simParams;
 
+    // Undo history and unsaved-changes tracking
+    enum class PendingAction { None, Quit, New, Load };
+    DesignHistory _history;
+    std::string _savedJson;   // design JSON at the last save/load/new
+    bool _dirty = false;
+    PendingAction _pending = PendingAction::None;
+    void checkpoint();        // record a history step if the design changed
+    void refreshDirty();
+    void resetHistory();      // new baseline after New / Load / startup
+    void restoreSnapshot(const std::string& json);
+    void runPending();
+
     // Best-robot preview window
     bool _previewVisible = true;
     PreviewMode _previewMode = PreviewMode::Live;
@@ -149,6 +175,7 @@ private:
     static void glfwScrollCb(GLFWwindow* w, double xoff, double yoff);
     static void glfwKeyCb(GLFWwindow* w, int key, int scancode, int action, int mods);
     static void glfwCharCb(GLFWwindow* w, unsigned int codepoint);
+    static void glfwWindowCloseCb(GLFWwindow* w);
 
     void onMouseButton(int button, int action, int mods);
     void onCursorPos(double x, double y);
@@ -161,7 +188,6 @@ private:
     void updateProjection();
 
     void startSimulation();
-    void startPopulationSimulation();
     void stopSimulation();
 
     void handleCanvasClick(Vec2 worldPos, int mods);

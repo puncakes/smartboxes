@@ -13,7 +13,6 @@ struct EvolutionConfig {
     double timeStep = 1.0 / 60.0;
     Vec2 gravity = Vec2(0, -9.81);
     int generations = 0;        // 0 = run forever
-    bool useSineBlend = false;  // for editor single-robot demo
 
     FitnessConfig fitness;      // weighted-sum fitness (default: legacy max height x10)
 

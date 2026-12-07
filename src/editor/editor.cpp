@@ -1,6 +1,7 @@
 #include "editor/editor.h"
 #include "editor/ui_text.h"
 #include "editor/ui/ui_widgets.h"
+#include "editor/ui/properties_layout.h"
 #include "physics.h"
 #include <GLFW/glfw3.h>
 #include <iostream>
@@ -25,7 +26,9 @@ Editor::~Editor() { shutdown(); }
 
 void Editor::glfwMouseButtonCb(GLFWwindow* w, int button, int action, int mods){
     auto* self = static_cast<Editor*>(glfwGetWindowUserPointer(w));
-    if (self) self->onMouseButton(button, action, mods);
+    if (!self) return;
+    self->onMouseButton(button, action, mods);
+    self->checkpoint();
 }
 void Editor::glfwCursorPosCb(GLFWwindow* w, double x, double y){
     auto* self = static_cast<Editor*>(glfwGetWindowUserPointer(w));
@@ -37,11 +40,22 @@ void Editor::glfwScrollCb(GLFWwindow* w, double xoff, double yoff){
 }
 void Editor::glfwKeyCb(GLFWwindow* w, int key, int scancode, int action, int mods){
     auto* self = static_cast<Editor*>(glfwGetWindowUserPointer(w));
-    if (self) self->onKey(key,scancode,action,mods);
+    if (!self) return;
+    self->onKey(key,scancode,action,mods);
+    self->checkpoint();
 }
 void Editor::glfwCharCb(GLFWwindow* w, unsigned int cp){
     auto* self = static_cast<Editor*>(glfwGetWindowUserPointer(w));
     if (self) self->onChar(cp);
+}
+void Editor::glfwWindowCloseCb(GLFWwindow* w){
+    auto* self = static_cast<Editor*>(glfwGetWindowUserPointer(w));
+    if (!self) return;
+    self->refreshDirty();
+    if (self->_dirty){
+        glfwSetWindowShouldClose(w, GLFW_FALSE);
+        self->requestQuit();
+    }
 }
 
 bool Editor::init(int width, int height, const char* title){
@@ -56,8 +70,10 @@ bool Editor::init(int width, int height, const char* title){
     glfwSetScrollCallback(_renderer.window(), glfwScrollCb);
     glfwSetKeyCallback(_renderer.window(), glfwKeyCb);
     glfwSetCharCallback(_renderer.window(), glfwCharCb);
+    glfwSetWindowCloseCallback(_renderer.window(), glfwWindowCloseCb);
 
     _design.buildDefault();
+    resetHistory();
 
     _camX = 0; _camY = 1.2; _camHalfH = 7.0;
     updateProjection();
@@ -77,6 +93,7 @@ bool Editor::init(int width, int height, const char* title){
     std::cout<<"  Delete: remove selected\n";
     std::cout<<"  SPACE: start/stop simulation, R: reset\n";
     std::cout<<"  Ctrl+S / Ctrl+O: save/load dialog\n";
+    std::cout<<"  Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z): undo / redo\n";
     return true;
 }
 
@@ -214,11 +231,16 @@ void Editor::handleMarqueeEnd(){ setSelectionFromMarquee(_selectStartScreen, _se
 
 void Editor::newDesign(){
     _design.buildDefault(); select(SelType::None,-1);
+    _simParams.gravityY = _design.gravity.y;
+    resetHistory();
 }
 void Editor::saveDesign(const std::string& filename){
-    // Update manager's stored filename for display (if needed)
     if (_design.saveToFile(filename)){
         std::cout<<"Saved design to "<<filename<<"\n";
+        _savedJson = _design.toJsonString();
+        _history.checkpoint(_savedJson);
+        _dirty = false;
+        runPending(); // e.g. "Save" chosen in the unsaved-changes prompt before Quit
     } else {
         std::cerr<<"Failed to save "<<filename<<"\n";
     }
@@ -227,12 +249,109 @@ void Editor::loadDesign(const std::string& filename){
     if (_design.loadFromFile(filename)){
         std::cout<<"Loaded design from "<<filename<<"\n";
         select(SelType::None,-1);
+        _simParams.gravityY = _design.gravity.y;
+        resetHistory();
     } else {
         std::cerr<<"Failed to load "<<filename<<"\n";
     }
 }
-void Editor::saveDesignQuick(){ saveDesign(getFilename()); }
-void Editor::loadDesignQuick(){ loadDesign(getFilename()); }
+void Editor::saveDesignToCurrentFile(){ saveDesign(getFilename()); }
+void Editor::quit(){ glfwSetWindowShouldClose(_renderer.window(), GLFW_TRUE); }
+
+// ---------------------------------------------------------------------------
+// Unsaved changes + undo/redo
+// ---------------------------------------------------------------------------
+
+// Called after every mouse-button / key event. Skipped mid-gesture so a whole
+// drag or a whole field edit becomes one undo step.
+void Editor::checkpoint(){
+    if (_simRunner.isRunning() || _uiManager.isEditingField()) return;
+    if (glfwGetMouseButton(_renderer.window(), GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) return;
+    std::string json = _design.toJsonString();
+    _history.checkpoint(json);
+    _dirty = (json != _savedJson);
+}
+void Editor::refreshDirty(){ _dirty = (_design.toJsonString() != _savedJson); }
+void Editor::resetHistory(){
+    _savedJson = _design.toJsonString();
+    _history.reset(_savedJson);
+    _dirty = false;
+}
+
+void Editor::requestNew(){
+    refreshDirty();
+    if (!_dirty) { newDesign(); return; }
+    _pending = PendingAction::New;
+    _uiManager.showUnsavedPrompt("Save changes to " + getFilename() + " before starting a new design?");
+}
+void Editor::requestLoad(){
+    refreshDirty();
+    if (!_dirty) { showLoadDialog(); return; }
+    _pending = PendingAction::Load;
+    _uiManager.showUnsavedPrompt("Save changes to " + getFilename() + " before loading another design?");
+}
+void Editor::requestQuit(){
+    refreshDirty();
+    if (!_dirty) { quit(); return; }
+    _pending = PendingAction::Quit;
+    _uiManager.showUnsavedPrompt("Save changes to " + getFilename() + " before quitting?");
+}
+void Editor::resolveUnsavedPrompt(ConfirmDialog::Choice choice){
+    switch (choice){
+        case ConfirmDialog::Choice::Save:    showSaveDialog(); break; // pending runs after a successful save
+        case ConfirmDialog::Choice::Discard: runPending(); break;
+        default:                             _pending = PendingAction::None; break;
+    }
+}
+void Editor::runPending(){
+    PendingAction a = _pending;
+    _pending = PendingAction::None;
+    switch (a){
+        case PendingAction::Quit: quit(); break;
+        case PendingAction::New:  newDesign(); break;
+        case PendingAction::Load: showLoadDialog(); break;
+        default: break;
+    }
+}
+
+void Editor::restoreSnapshot(const std::string& json){
+    _design.fromJsonString(json);
+    _history.replaceCurrent(_design.toJsonString());
+    _simParams.gravityY = _design.gravity.y;
+    _dirty = (_history.current() != _savedJson);
+    _jointFirstBody = -1;
+    // Drop selections that no longer exist.
+    if (_selType == SelType::MultiPart){
+        _multiSelectedIds.erase(std::remove_if(_multiSelectedIds.begin(), _multiSelectedIds.end(),
+            [&](int id){ return !_design.findPart(id); }), _multiSelectedIds.end());
+        if (_multiSelectedIds.empty()) select(SelType::None,-1);
+        else if (_multiSelectedIds.size()==1) select(SelType::Part, _multiSelectedIds[0]);
+        return;
+    }
+    bool exists = true;
+    switch (_selType){
+        case SelType::Part:     exists = _design.findPart(_selId) != nullptr; break;
+        case SelType::Joint:    exists = _design.findJoint(_selId) != nullptr; break;
+        case SelType::Thruster: exists = _design.findThruster(_selId) != nullptr; break;
+        case SelType::Sensor:   exists = _design.findSensor(_selId) != nullptr; break;
+        default: break;
+    }
+    if (!exists) select(SelType::None,-1);
+}
+void Editor::undo(){
+    if (_simRunner.isRunning()) return;
+    _uiManager.applyEditBuffer();
+    checkpoint();
+    std::string json;
+    if (_history.undo(json)) restoreSnapshot(json);
+}
+void Editor::redo(){
+    if (_simRunner.isRunning()) return;
+    _uiManager.applyEditBuffer();
+    checkpoint();
+    std::string json;
+    if (_history.redo(json)) restoreSnapshot(json);
+}
 void Editor::showSaveDialog(){ _uiManager.showSaveDialog(); }
 void Editor::showLoadDialog(){ _uiManager.showLoadDialog(); }
 std::string Editor::getFilename() const { return _uiManager.getFilename(); }
@@ -266,24 +385,14 @@ void Editor::zoomOut(){ _camHalfH*=1.18; if (_camHalfH>25) _camHalfH=25; updateP
 void Editor::startSimulation(){
     if (_simRunner.isRunning()) return;
     EvolutionConfig cfg = _simParams.toEvolutionConfig();
-    cfg.gravity = _design.gravity;
-    cfg.useSineBlend = true;
-    _simRunner.startSingle(_design, cfg);
-}
-void Editor::startPopulationSimulation(){
-    if (_simRunner.isRunning()) return;
-    EvolutionConfig cfg = _simParams.toEvolutionConfig();
     cfg.gravity = Vec2(0, _simParams.gravityY);
-    cfg.useSineBlend = false;
     _simRunner.startPopulation(_design, cfg);
 }
 void Editor::stopSimulation(){ _simRunner.stop(); }
 void Editor::resetSimulation(){ _simRunner.reset(); }
 void Editor::toggleSimulation(){
     if (_simRunner.isRunning()) stopSimulation();
-    else {
-        if (_simParams.useEvolution) startPopulationSimulation(); else startSimulation();
-    }
+    else startSimulation();
 }
 
 void Editor::beginEditField(const std::string& fieldName, const std::string& currentValue, int partId, bool selectAll){
@@ -367,11 +476,7 @@ void Editor::syncLiveThruster(int designThrusterId){
         pt->localDirection = dt->localDirection;
         pt->maxForce = dt->maxForce;
     };
-    if (_simRunner.isPopulationMode()){
-        for (auto& r : _simRunner.population()) syncOneRobot(r);
-    } else {
-        if (auto* r = _simRunner.singleRobot()) syncOneRobot(*r);
-    }
+    for (auto& r : _simRunner.population()) syncOneRobot(r);
 }
 
 void Editor::applyEditForGlobal(const std::string& f, double d){
@@ -399,6 +504,11 @@ void Editor::applyEditForGlobal(const std::string& f, double d){
 }
 
 void Editor::commitPropertyEdit(const std::string& fieldName, const std::string& value, int partId){
+    if (fieldName=="partName"){
+        std::string name = trimmed(value);
+        if (auto* p=_design.findPart(partId); p && !name.empty()) p->name = name;
+        return;
+    }
     double d=0;
     if (!evalNumber(value, d)) return;
     if (_selType==SelType::Part){
@@ -801,13 +911,18 @@ void Editor::onKey(int key, int scancode, int action, int mods){
     if (action!=GLFW_PRESS && action!=GLFW_REPEAT) return;
     if (_uiManager.onKey(key,scancode,action,mods)) return;
 
+    const bool cmd = (mods & (GLFW_MOD_CONTROL|GLFW_MOD_SUPER)) != 0;
+    if (cmd && key==GLFW_KEY_Z){ if (mods & GLFW_MOD_SHIFT) redo(); else undo(); return; }
+    if (cmd && key==GLFW_KEY_Y){ redo(); return; }
+    if (key==GLFW_KEY_F2 && _selType==SelType::Part && !_simRunner.isRunning()){
+        if (auto* p=_design.findPart(_selId)) beginEditField("partName", p->name, p->id, true);
+        return;
+    }
     if ((mods & GLFW_MOD_CONTROL) && key==GLFW_KEY_S){ showSaveDialog(); return; }
-    if ((mods & GLFW_MOD_CONTROL) && key==GLFW_KEY_O){ showLoadDialog(); return; }
+    if ((mods & GLFW_MOD_CONTROL) && key==GLFW_KEY_O){ requestLoad(); return; }
     if (key==GLFW_KEY_DELETE || key==GLFW_KEY_BACKSPACE){ if (!_uiManager.isEditingAny()) deleteSelected(); return; }
     if (key==GLFW_KEY_SPACE){
-        if (_simRunner.isRunning()) stopSimulation(); else {
-            if (_simParams.useEvolution) startPopulationSimulation(); else startSimulation();
-        } return;
+        toggleSimulation(); return;
     }
     if (key==GLFW_KEY_R){ if (_simRunner.isRunning()) resetSimulation(); return; }
     if (key==GLFW_KEY_ESCAPE){
@@ -846,10 +961,7 @@ void Editor::onChar(unsigned int cp){
 // Rendering
 
 void Editor::render(){
-    if (_simRunner.isRunning()) {
-        bool wPressed = (glfwGetKey(_renderer.window(), GLFW_KEY_UP)==GLFW_PRESS || glfwGetKey(_renderer.window(), GLFW_KEY_W)==GLFW_PRESS);
-        _simRunner.stepWithInput(_simRunner.config().timeStep, wPressed);
-    }
+    if (_simRunner.isRunning()) _simRunner.step(_simRunner.config().timeStep);
     // Only simulate the champion replay when it's actually on screen.
     if (_previewVisible && _previewMode == PreviewMode::Replay)
         _replay.update(_simRunner, _simRunner.config().timeStep);
@@ -963,16 +1075,12 @@ void Editor::renderWorld(){
     double halfW = _camHalfH*canvasAspect;
     _renderer.drawGroundMarkers(groundTopY, _camX-halfW, _camX+halfW);
 
-    // Simulated robots to render. A single robot is treated as a population of
-    // one so there is no separate code path for single-robot vs population.
+    // Simulated robots to render.
     std::vector<const Robot*> robots;
-    if (_simRunner.isRunning() && _simRunner.isPopulationMode() && !_simRunner.population().empty()){
+    if (_simRunner.isRunning())
         for (auto& r : _simRunner.population()) robots.push_back(&r);
-    } else if (_simRunner.isRunning() && _simRunner.singleRobot()){
-        robots.push_back(_simRunner.singleRobot());
-    }
 
-    // Best robot by fitness (a single robot is trivially the best).
+    // Best robot by fitness.
     const Robot* best = liveLeader();
 
     // One shared loop renders every robot's bodies.
@@ -991,7 +1099,6 @@ void Editor::renderWorld(){
     }
 
     if (_simRunner.isRunning()){
-        // Sim details shared by population and single-robot mode.
         for (auto* robot : robots) drawRobotSimDetails(*robot);
         _renderer.drawLine(Vec2(_camX-halfW, groundTopY+0.02), Vec2(_camX+halfW, groundTopY+0.02), 0.15,0.15,0.18,0.5,1.0);
     } else {
@@ -1082,7 +1189,6 @@ void Editor::renderWorld(){
 
 const Robot* Editor::liveLeader() const {
     if (!_simRunner.isRunning()) return nullptr;
-    if (!_simRunner.isPopulationMode()) return _simRunner.singleRobot();
     const Robot* best = nullptr;
     double bestFit = -1e300;
     for (auto& r : _simRunner.population())
@@ -1104,8 +1210,7 @@ void Editor::renderPreview(){
     _previewDrawn = false;
     if (!_previewVisible || !_simRunner.isRunning()) { _previewCamValid = false; return; }
 
-    // Replay only exists for population runs; single-robot mode falls back to live.
-    const bool replay = (_previewMode == PreviewMode::Replay) && _simRunner.isPopulationMode();
+    const bool replay = (_previewMode == PreviewMode::Replay);
     const Robot* robot = replay ? _replay.robot() : liveLeader();
 
     _previewRect = previewRect();
@@ -1154,8 +1259,7 @@ void Editor::renderPreviewChrome(){
     const UIRect& r = _previewRect;
     const double titleH = std::max(18.0, lm.rowH());
     const double ts = lm.fontTiny();
-    const bool canReplay = _simRunner.isPopulationMode();
-    const bool replay = (_previewMode == PreviewMode::Replay) && canReplay;
+    const bool replay = (_previewMode == PreviewMode::Replay);
 
     UIRect title{ r.x, r.y + r.h - titleH, r.w, titleH };
     ui::fillRect(_renderer, title, 0.11,0.12,0.16,1.0);
@@ -1169,8 +1273,7 @@ void Editor::renderPreviewChrome(){
     _previewReplayTab = UIRect{ _previewLiveTab.x + tabW + pad, title.y + pad, tabW, tabH };
     _previewCloseBtn  = UIRect{ title.x + title.w - tabH - pad, title.y + pad, tabH, tabH };
     ui::drawToggle(_renderer, _previewLiveTab, "Live", !replay, lm.uiScale, _winH);
-    if (canReplay) ui::drawToggle(_renderer, _previewReplayTab, "Replay", replay, lm.uiScale, _winH);
-    else _previewReplayTab = UIRect{};
+    ui::drawToggle(_renderer, _previewReplayTab, "Replay", replay, lm.uiScale, _winH);
     ui::drawButton(_renderer, _previewCloseBtn, "x", false, lm.uiScale, _winH);
 
     // Info line: right of the tabs in the title strip.
@@ -1186,10 +1289,10 @@ void Editor::renderPreviewChrome(){
             oss << "Waiting for gen " << _simRunner.generation() << " to finish...";
     } else {
         const Robot* lead = liveLeader();
-        if (_simRunner.isPopulationMode()) oss << "Gen " << _simRunner.generation() << " | ";
+        oss << "Gen " << _simRunner.generation() << " | ";
         oss << "fit " << (lead ? lead->fitness() : 0.0);
     }
-    double infoX = (canReplay ? _previewReplayTab.x + tabW : _previewLiveTab.x + tabW) + 2*pad;
+    double infoX = _previewReplayTab.x + tabW + 2*pad;
     double infoMaxW = _previewCloseBtn.x - pad - infoX;
     if (infoMaxW > 10){
         ui::drawLabel(_renderer, infoX, title.y + (titleH - 7*ts)*0.5, ts,
@@ -1210,6 +1313,10 @@ void Editor::run(){
     double last = glfwGetTime();
     while (!glfwWindowShouldClose(_renderer.window())){
         glfwPollEvents();
+        // A prompt-triggered action is abandoned once its dialogs are gone
+        // (e.g. Save As cancelled, or the save failed).
+        if (_pending != PendingAction::None && !_uiManager.isConfirmVisible() && !_uiManager.isDialogVisible())
+            _pending = PendingAction::None;
         int w,h; glfwGetWindowSize(_renderer.window(), &w,&h);
         if (w!=_winW || h!=_winH){ _winW=w; _winH=h; _renderer.setSize(w,h); _uiManager.setWindowSize(w,h); _uiManager.updateUIScale(); updateProjection(); }
         render();

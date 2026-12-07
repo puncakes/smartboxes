@@ -22,7 +22,7 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
         drawUILine(renderer, px+layout.wPct(10), curY, px+layout.rightPanelW()-layout.wPct(10), curY, 0.24,0.25,0.30,1,1);
         curY -= layout.gapL();
         auto* runner = editor.getSimRunner();
-        if (runner && runner->isPopulationMode()){
+        if (runner){
             std::string stratName = runner->strategy() ? runner->strategy()->name() : "NEAT";
             drawText(renderer, px+layout.wPct(10), curY, layout.fontMedium(), stratName + " Gen "+std::to_string(runner->generation()), 0.65,0.85,0.55,1);
             curY -= layout.gapL();
@@ -34,18 +34,8 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
             auto* sp = editor.getSimParams();
             int pop = sp? sp->population : 0;
             drawText(renderer, px+layout.wPct(10), curY, layout.fontBody(), "Pop: "+std::to_string(pop)+" Time:"+std::to_string(runner->genTime()).substr(0,4), 0.7,0.7,0.75,1);
-        } else {
-            drawText(renderer, px+layout.wPct(10), curY, layout.fontMedium(), "Simulation running", 0.65,0.85,0.55,1);
-            curY -= layout.gapL();
-            double fit = 0; if (runner && runner->singleRobot()) fit = runner->singleRobot()->fitness();
-            drawText(renderer, px+layout.wPct(10), curY, layout.fontBody(), "Fitness: " + std::to_string(fit).substr(0,6), 0.85,0.85,0.9,1);
-            curY -= layout.gapL();
-            double tt = runner? runner->totalTime():0;
-            drawText(renderer, px+layout.wPct(10), curY, layout.fontBody(), "Time: " + std::to_string(tt).substr(0,5) + " s", 0.7,0.7,0.75,1);
         }
         curY -= layout.gapXL();
-        drawText(renderer, px+layout.wPct(10), curY, layout.fontBody(), "Controls: W/Space thrust", 0.6,0.62,0.68,1);
-        curY -= layout.gapM();
         drawText(renderer, px+layout.wPct(10), curY, layout.fontBody(), "R=reset  Space=stop", 0.6,0.62,0.68,1);
         curY -= layout.gapL();
         auto* design = editor.getDesign();
@@ -113,10 +103,7 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
     // Draw buttons
     for (auto& b : lyt.buttons) {
         bool highlighted = false;
-        if (b.id=="modeToggle") {
-            auto* sp = editor.getSimParams();
-            highlighted = sp? sp->useEvolution : false;
-        } else if (b.id=="jointMotorToggle") {
+        if (b.id=="jointMotorToggle") {
             auto* j = editor.getDesign()? editor.getDesign()->findJoint(editor.getSelId()) : nullptr;
             highlighted = j ? j->motorEnabled : false;
         } else if (b.id=="strategyToggle") {
@@ -169,10 +156,7 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button,int action,in
     }
     for (auto& b : lyt.buttons) {
         if (b.rect.contains(mx, uiY)) {
-            if (b.id=="modeToggle") {
-                editor.getSimParams()->useEvolution = !editor.getSimParams()->useEvolution;
-                return true;
-            } else if (b.id=="strategyToggle") {
+            if (b.id=="strategyToggle") {
                 auto* sp = editor.getSimParams();
                 if (sp) sp->strategy = (sp->strategy == EvoStrategyType::NEAT ? EvoStrategyType::OpenAI_ES : EvoStrategyType::NEAT);
                 return true;

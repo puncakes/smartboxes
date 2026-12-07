@@ -41,6 +41,11 @@ void MenuBar::renderDropdown(Renderer& renderer, const LayoutMetrics& layout, Op
     drawUIRectOutline(renderer, dd.bounds.x, dd.bounds.y, dd.bounds.w, dd.bounds.h, 0.27,0.28,0.33,1,1);
     for (size_t i=0;i<dd.items.size();++i){
         UIRect row = dd.rows[i];
+        if (EditorMenu::isSeparator(dd.items[i])) {
+            double ly = row.y + row.h*0.5;
+            drawUILine(renderer, row.x+layout.wPct(6), ly, row.x+row.w-layout.wPct(6), ly, 0.30,0.31,0.37,1,1);
+            continue;
+        }
         double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
         double uiY = layout.winH - my;
         bool hov = row.contains(mx, uiY);
@@ -69,6 +74,8 @@ bool MenuBar::handleMouseButton(Editor& editor, int button,int action,int mods,d
             _menu.dispatch(editor, openMenu, idx);
             openMenu = OpenMenu::None;
             return true;
+        } else if (idx == EditorMenu::kSeparatorHit) {
+            return true; // keep the menu open; separators aren't clickable
         } else {
             if (my < layout.topBarH() + 5) {
                 openMenu = OpenMenu::None;

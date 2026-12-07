@@ -47,7 +47,7 @@ PropertiesLayout::Layout PropertiesLayout::build(const LayoutMetrics& lm, Editor
         curY -= lm.gapL();
         addField("gravityY", "Gravity Y:", curY, design?fmt(design->gravity.y,2):"0", -1, lm.wPct(10));
         curY -= lm.gapXL();
-        out.statics.push_back(StaticText{"File: " + editor.getFilename(), out.px+lm.wPct(10), curY, lm.fontSmall(), 0.6,0.62,0.68});
+        out.statics.push_back(StaticText{"File: " + editor.getFilename() + (editor.isDirty() ? " *" : ""), out.px+lm.wPct(10), curY, lm.fontSmall(), 0.6,0.62,0.68});
         curY -= lm.gapL();
         // Body Parts header
         out.headers.push_back(Header{UIRect{out.px+lm.wPct(8), curY-lm.hPct(4), lm.rightPanelW()-lm.wPct(16), lm.hPct(16)}, "Body Parts ("+std::to_string(design?design->parts.size():0)+")", out.px+lm.wPct(14), curY});
@@ -169,11 +169,6 @@ PropertiesLayout::Layout PropertiesLayout::build(const LayoutMetrics& lm, Editor
             curY -= lm.gapM();
         }
 
-        curY -= lm.gapS();
-        {
-            UIRect tog{out.px+lm.wPct(12), curY-lm.hPct(2), lm.rightPanelW()-lm.wPct(24), lm.hPct(16)};
-            out.buttons.push_back(Button{"modeToggle", simParams&&simParams->useEvolution?"Mode: Evolution":"Mode: Single Test", tog});
-        }
         out.curY = curY;
         return out;
     } else if (st == SelType::Part) {
@@ -182,6 +177,8 @@ PropertiesLayout::Layout PropertiesLayout::build(const LayoutMetrics& lm, Editor
         out.statics.push_back(StaticText{"Robot > Part", out.px+lm.wPct(10), curY, lm.fontTiny(), 0.55,0.56,0.62});
         curY -= lm.gapM();
         out.statics.push_back(StaticText{std::to_string(p->id)+": "+p->name, out.px+lm.wPct(10), curY, lm.fontMedium(), 0.95,0.96,0.85});
+        curY -= lm.gapL();
+        addField("partName", "Name:", curY, p->name, p->id, lm.wPct(10));
         curY -= lm.gapL();
         out.lines.push_back(Line{out.px+lm.wPct(10), curY+lm.hPct(8), out.px+lm.rightPanelW()-lm.wPct(10), curY+lm.hPct(8), 0.25,0.26,0.32,1});
         out.statics.push_back(StaticText{"Shape:", out.px+lm.wPct(10), curY, lm.fontSmall(), 0.7,0.71,0.76});

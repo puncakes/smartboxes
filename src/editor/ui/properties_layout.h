@@ -4,6 +4,17 @@
 #include <vector>
 
 namespace mech {
+
+// Property fields that hold free text instead of a number.
+inline bool isTextPropertyField(const std::string& name) { return name == "partName"; }
+
+// Text with leading/trailing whitespace removed.
+inline std::string trimmed(const std::string& s) {
+    const char* ws = " \t\r\n";
+    size_t b = s.find_first_not_of(ws);
+    if (b == std::string::npos) return {};
+    return s.substr(b, s.find_last_not_of(ws) - b + 1);
+}
 class Editor;
 
 class PropertiesLayout {

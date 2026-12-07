@@ -20,11 +20,8 @@ public:
 
     Robot(int inputCount, int outputCount);
 
-    // Build a default 2D walker robot (chest + 2 legs + thrusters) in the physics world.
-    // ownerId is used for collision filtering: robots with different ownerIds do not collide
-    void buildDefault(PhysicsWorld& world, double startX = 0.0, double startY = 3.0, int ownerId = -1);
-
-    // Build from an editable design (used by the editor).
+    // Build from an editable design. ownerId is used for collision filtering:
+    // robots with different ownerIds do not collide.
     void buildFromDesign(PhysicsWorld& world, const class RobotDesign& design, double startX = 0.0, double startY = 0.0, int ownerId = -1);
     void buildFromDesignOffset(PhysicsWorld& world, const class RobotDesign& design, Vec2 offset, int ownerId = -1);
 

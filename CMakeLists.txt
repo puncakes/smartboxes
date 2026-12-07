@@ -28,9 +28,11 @@ set(SOURCES
   src/editor/robot_design.cpp
   src/editor/ui_text.cpp
   src/editor/editor.cpp
+  src/editor/design_history.cpp
   src/editor/ui/ui_widgets.cpp
   src/editor/ui/text_edit.cpp
   src/editor/ui/ui_file_dialog.cpp
+  src/editor/ui/ui_confirm_dialog.cpp
   src/editor/ui/editor_menu.cpp
   src/editor/ui/library_layout.cpp
   src/editor/ui/properties_layout.cpp

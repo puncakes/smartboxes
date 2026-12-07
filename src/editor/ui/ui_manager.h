@@ -5,6 +5,7 @@
 #include "editor/ui/ui_properties_panel.h"
 #include "editor/ui/ui_status_bar.h"
 #include "editor/ui/ui_file_dialog.h"
+#include "editor/ui/ui_confirm_dialog.h"
 #include "editor/ui/ui_fitness_editor.h"
 #include "editor/ui/text_edit.h"
 #include <string>
@@ -38,11 +39,14 @@ public:
     void showFitnessEditor() { _openMenu = OpenMenu::None; applyEditBuffer(); _fitnessEditor.show(); }
     bool isFitnessEditorVisible() const { return _fitnessEditor.isVisible(); }
     bool isDialogVisible() const { return _fileDialog.isVisible(); }
+    // Unsaved-changes prompt; the choice is routed to Editor::resolveUnsavedPrompt.
+    void showUnsavedPrompt(const std::string& message) { _openMenu = OpenMenu::None; applyEditBuffer(); _confirmDialog.show(message); }
+    bool isConfirmVisible() const { return _confirmDialog.isVisible(); }
     std::string getFilename() const { return _fileDialog.designFilename(); }
 
     // Editing field (properties)
     bool isEditingField() const { return _editingField; }
-    bool isEditingAny() const { return _editingField || _fileDialog.isVisible() || _fitnessEditor.isVisible(); }
+    bool isEditingAny() const { return _editingField || _fileDialog.isVisible() || _fitnessEditor.isVisible() || _confirmDialog.isVisible(); }
     const std::string& getEditFieldName() const { return _editFieldName; }
     TextEdit& fieldEdit() { return _edit; }
     int getEditPartId() const { return _editPartId; }
@@ -77,6 +81,7 @@ private:
 
     OpenMenu _openMenu = OpenMenu::None;
     FileDialog _fileDialog;
+    ConfirmDialog _confirmDialog;
     FitnessEditor _fitnessEditor;
 
     bool _editingField = false;

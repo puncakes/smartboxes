@@ -22,34 +22,25 @@ public:
     SimulationRunner() = default;
     ~SimulationRunner() = default;
 
-    // Start modes - the unified entry points that replace Simulation::createPopulation
-    // and Editor::startSimulation / startPopulationSimulation.
-    // The runner owns its physics worlds (a population is spread over several).
-    void startSingle(const RobotDesign& design, const EvolutionConfig& cfg);
+    // Start evolving a population of the given design. The runner owns its
+    // physics worlds (a population is spread over several).
     void startPopulation(const RobotDesign& design, const EvolutionConfig& cfg);
 
-    // Convenience for main simulation that historically used buildDefault()
-    // (equivalent to passing a default-constructed RobotDesign).
-    void startDefaultPopulation(const EvolutionConfig& cfg);
-
     void stop();
-    void reset(); // restart with same design/config/mode
+    void reset(); // restart with same design/config
 
     // Live edits; also applied to every world of a running simulation.
     void setGravity(Vec2 g);
     void setTimeStep(double dt);
 
-    // Step one dt; returns true if still running, false if auto-stopped at generation limit.
-    // For population mode this handles NEAT evaluation + evolution timing.
-    // For single mode this handles single-robot sine-blended stepping.
+    // Step one dt (evaluation + evolution timing); returns true if still running,
+    // false if auto-stopped at generation limit.
     bool step(double dt);
-    bool stepWithInput(double dt, bool wPressed);
 
     // Fast batch for headless training (no rendering)
     void runGenerations(int count);
 
     bool isRunning() const { return _running; }
-    bool isPopulationMode() const { return _isPopulation; }
     int generation() const { return _generation; }
     double genTime() const { return _genTime; }
     double totalTime() const { return _totalTime; }
@@ -65,10 +56,7 @@ public:
     std::vector<Robot>& population() { return _population; }
     const std::vector<Robot>& population() const { return _population; }
 
-    Robot* singleRobot() { return _singleRobot.get(); }
-    const Robot* singleRobot() const { return _singleRobot.get(); }
-
-    // Best-ever network captured at the end of each generation (population mode).
+    // Best-ever network captured at the end of each generation.
     const INetwork* champion() const { return _champion.get(); }
     double championFitness() const { return _championFitness; }
     int championGeneration() const { return _championGen; }
@@ -83,7 +71,6 @@ public:
 
 private:
     bool _running = false;
-    bool _isPopulation = false;
     EvolutionConfig _config;
     RobotDesign _design; // copy for reset/rebuild
     int _inputCount = 20;
@@ -93,7 +80,6 @@ private:
     std::vector<size_t> _worldBegin; // world s holds robots [_worldBegin[s], _worldBegin[s+1])
 
     std::unique_ptr<IEvolutionStrategy> _strategy;
-    std::unique_ptr<Robot> _singleRobot;
     std::vector<Robot> _population;
 
     double _totalTime = 0.0;
@@ -106,7 +92,6 @@ private:
     int _championVersion = 0;
 
     void resetWorlds(int count);
-    void createSingle();
     void createPopulation();
     void evolvePopulation();
     void rebuildFromGa();

@@ -18,6 +18,10 @@ public:
 
     const std::vector<MenuDef>& menus() const { return _menus; }
 
+    // An item equal to kSeparator is drawn as a divider line and is not clickable.
+    static constexpr const char* kSeparator = "-";
+    static bool isSeparator(const std::string& item) { return item == kSeparator; }
+
     std::vector<std::string> itemsForMenu(OpenMenu menu, bool simRunning) const;
     void dispatch(Editor& editor, OpenMenu menu, int idx) const;
 
@@ -39,7 +43,8 @@ public:
 
     // Hit testing using the same geometry
     OpenMenu hitTestBar(const LayoutMetrics& lm, double mx, double uiY) const;
-    // returns item index or -1 if not in dropdown
+    // returns item index, kSeparatorHit on a separator, or -1 if not in dropdown
+    static constexpr int kSeparatorHit = -2;
     int hitTestDropdown(const LayoutMetrics& lm, OpenMenu menu, bool simRunning, double mx, double uiY) const;
 
     // Single-rect helpers (backwards compat / for dropdownRect API)
@@ -51,6 +56,8 @@ private:
     const MenuDef* findDef(OpenMenu m) const;
     double dropdownWidth(const LayoutMetrics& lm) const;
     double rowHeight(const LayoutMetrics& lm) const;
+    double separatorHeight(const LayoutMetrics& lm) const;
+    double itemsHeight(const LayoutMetrics& lm, const std::vector<std::string>& items) const;
 };
 
 } // namespace mech

@@ -37,25 +37,31 @@ void RobotDesign::clear() {
     nextSensorId = 0;
 }
 
+// Default walker: chest + two two-segment legs (matches example_robot.json).
 void RobotDesign::buildDefault() {
     clear();
     name = "DefaultWalker";
-    // replicate robot.cpp buildDefault at (0,1)
-    int chest = addBox(Vec2(0, 1.0), 0.6, 0.4, 1.0);
-    // tweak names
-    if (auto* p = findPart(chest)) p->name = "Chest";
-    int lLeg = addBox(Vec2(-0.25, 0.6), 0.15, 0.5, 0.5);
-    if (auto* p = findPart(lLeg)) p->name = "LeftLeg";
-    int rLeg = addBox(Vec2(0.25, 0.6), 0.15, 0.5, 0.5);
-    if (auto* p = findPart(rLeg)) p->name = "RightLeg";
+    gravity = Vec2(0, -9.81);
 
-    Vec2 a1(-0.25, 0.85);
-    Vec2 a2(0.25, 0.85);
-    addJoint(chest, lLeg, a1);
-    addJoint(chest, rLeg, a2);
+    auto box = [this](const char* partName, Vec2 pos, double w, double h, double mass) {
+        int id = addBox(pos, w, h, mass);
+        if (auto* p = findPart(id)) p->name = partName;
+        return id;
+    };
+    int chest     = box("Chest",     Vec2(-0.0104327, 1.42421),  0.6,  0.4, 1.0);
+    int lLeg      = box("LeftLeg",   Vec2(-0.260433,  1.02421),  0.15, 0.5, 0.5);
+    int rLeg      = box("RightLeg",  Vec2( 0.232141,  1.01392),  0.15, 0.5, 0.5);
+    int lShin     = box("LeftShin",  Vec2(-0.265532,  0.491288), 0.15, 0.5, 1.0);
+    int rShin     = box("RightShin", Vec2( 0.220301,  0.442385), 0.15, 0.5, 1.0);
 
-    addThruster(chest, Vec2(-0.3, 0.0), Vec2(0,-1));
-    addThruster(chest, Vec2(0.3, 0.0), Vec2(0,-1));
+    auto hinge = [this](int a, int b, Vec2 anchor, double maxSpeed) {
+        int id = addJoint(a, b, anchor);
+        if (auto* j = findJoint(id)) { j->maxForce = 60.0; j->maxMotorSpeed = maxSpeed; }
+    };
+    hinge(chest, lLeg,  Vec2(-0.260433, 1.27421),  12.0); // hips
+    hinge(chest, rLeg,  Vec2( 0.232141, 1.26392),  12.0);
+    hinge(rShin, rLeg,  Vec2( 0.238348, 0.799221),  8.0); // knees
+    hinge(lShin, lLeg,  Vec2(-0.26102,  0.784621),  8.0);
 }
 
 int RobotDesign::addBox(Vec2 pos, double w, double h, double mass) {
@@ -355,16 +361,7 @@ int RobotDesign::pickSensor(Vec2 wp, double radius) const {
 
 // ---------- JSON serialization (minimal, hand-rolled) ----------
 
-static std::string escapeJsonString(const std::string& s) {
-    std::string out;
-    for (char c: s) {
-        if (c=='"') out += "\\\"";
-        else if (c=='\\') out += "\\\\";
-        else if (c=='\n') out += "\\n";
-        else out += c;
-    }
-    return out;
-}
+static std::string escapeJsonString(const std::string& s) { return json::escape(s); }
 
 std::string RobotDesign::toJsonString() const {
     std::ostringstream oss;

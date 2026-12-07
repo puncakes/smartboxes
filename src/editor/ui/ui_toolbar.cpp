@@ -91,7 +91,7 @@ bool Toolbar::handleMouseButton(Editor& editor, int button,int action,int mods,d
             else if (b.id==5) editor.setTool(Tool::AddSensor);
             else if (b.id==6) editor.deleteSelected();
             else if (b.id==7) editor.showSaveDialog();
-            else if (b.id==8) editor.showLoadDialog();
+            else if (b.id==8) editor.requestLoad();
             else if (b.id==9) editor.toggleSimulation();
             return true;
         }

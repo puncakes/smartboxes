@@ -26,9 +26,19 @@ double EditorMenu::rowHeight(const LayoutMetrics& lm) const {
     return lm.hPct(19);
 }
 
+double EditorMenu::separatorHeight(const LayoutMetrics& lm) const {
+    return lm.hPct(8);
+}
+
+double EditorMenu::itemsHeight(const LayoutMetrics& lm, const std::vector<std::string>& items) const {
+    double h = 0;
+    for (auto& it : items) h += isSeparator(it) ? separatorHeight(lm) : rowHeight(lm);
+    return h;
+}
+
 std::vector<std::string> EditorMenu::itemsForMenu(OpenMenu menu, bool simRunning) const {
-    if (menu == OpenMenu::File) return {"New","Save...","Load...","Save (quick)","Load (quick)"};
-    if (menu == OpenMenu::Edit) return {"Select [V]","Add Box [B]","Add Circle [C]","Add Joint [J]","Add Thruster [T]","Add Sensor [X]","Delete"};
+    if (menu == OpenMenu::File) return {"New","Save As...","Save","Load...",kSeparator,"Quit"};
+    if (menu == OpenMenu::Edit) return {"Undo [Ctrl+Z]","Redo [Ctrl+Y]",kSeparator,"Select [V]","Add Box [B]","Add Circle [C]","Add Joint [J]","Add Thruster [T]","Add Sensor [X]","Delete"};
     if (menu == OpenMenu::Simulate) return {simRunning ? "Stop [Space]" : "Run [Space]","Reset [R]","Gravity Earth","Gravity Low","Fitness Function..."};
     if (menu == OpenMenu::View) return {"Home [H]","Zoom In","Zoom Out","Top View","Toggle Preview [P]","Preview Live/Replay [L]"};
     return {};
@@ -36,19 +46,23 @@ std::vector<std::string> EditorMenu::itemsForMenu(OpenMenu menu, bool simRunning
 
 void EditorMenu::dispatch(Editor& editor, OpenMenu menu, int idx) const {
     if (menu == OpenMenu::File){
-        if (idx==0){ editor.newDesign(); }
+        if (idx==0){ editor.requestNew(); }
         else if (idx==1){ editor.showSaveDialog(); }
-        else if (idx==2){ editor.showLoadDialog(); }
-        else if (idx==3){ editor.saveDesignQuick(); }
-        else if (idx==4){ editor.loadDesignQuick(); }
+        else if (idx==2){ editor.saveDesignToCurrentFile(); }
+        else if (idx==3){ editor.requestLoad(); }
+        // idx 4: separator
+        else if (idx==5){ editor.requestQuit(); }
     } else if (menu == OpenMenu::Edit){
-        if (idx==0){ editor.setTool(Tool::Select); }
-        else if (idx==1){ editor.setTool(Tool::AddBox); }
-        else if (idx==2){ editor.setTool(Tool::AddCircle); }
-        else if (idx==3){ editor.setTool(Tool::AddJoint); }
-        else if (idx==4){ editor.setTool(Tool::AddThruster); }
-        else if (idx==5){ editor.setTool(Tool::AddSensor); }
-        else if (idx==6){ editor.deleteSelected(); }
+        if (idx==0){ editor.undo(); }
+        else if (idx==1){ editor.redo(); }
+        // idx 2: separator
+        else if (idx==3){ editor.setTool(Tool::Select); }
+        else if (idx==4){ editor.setTool(Tool::AddBox); }
+        else if (idx==5){ editor.setTool(Tool::AddCircle); }
+        else if (idx==6){ editor.setTool(Tool::AddJoint); }
+        else if (idx==7){ editor.setTool(Tool::AddThruster); }
+        else if (idx==8){ editor.setTool(Tool::AddSensor); }
+        else if (idx==9){ editor.deleteSelected(); }
     } else if (menu == OpenMenu::Simulate){
         if (idx==0){ editor.toggleSimulation(); }
         else if (idx==1){ editor.resetSimulation(); }
@@ -84,15 +98,17 @@ EditorMenu::DropdownLayout EditorMenu::buildDropdown(const LayoutMetrics& lm, Op
     out.items = itemsForMenu(menu, simRunning);
     out.rowH = rowHeight(lm);
     out.dropW = dropdownWidth(lm);
-    double dropH = out.items.size() * out.rowH;
+    double dropH = itemsHeight(lm, out.items);
     // dropdown X aligns under its tab
     UIRect tab = tabRect(lm, menu);
     double dropX = tab.x;
     double dropY = lm.winH - lm.topBarH() - dropH;
     out.bounds = UIRect{dropX, dropY, out.dropW, dropH};
-    for (size_t i = 0; i < out.items.size(); ++i) {
-        double iy = dropY + dropH - (i+1)*out.rowH;
-        out.rows.push_back(UIRect{dropX, iy, out.dropW, out.rowH});
+    double top = dropY + dropH;
+    for (auto& item : out.items) {
+        double h = isSeparator(item) ? separatorHeight(lm) : out.rowH;
+        top -= h;
+        out.rows.push_back(UIRect{dropX, top, out.dropW, h});
     }
     return out;
 }
@@ -107,10 +123,9 @@ int EditorMenu::hitTestDropdown(const LayoutMetrics& lm, OpenMenu menu, bool sim
     auto dd = buildDropdown(lm, menu, simRunning);
     if (dd.items.empty()) return -1;
     if (!dd.bounds.contains(mx, uiY)) return -1;
-    int idx = (int)((dd.bounds.y + dd.bounds.h - uiY) / dd.rowH);
-    if (idx < 0) idx = 0;
-    if (idx >= (int)dd.items.size()) idx = (int)dd.items.size() - 1;
-    return idx;
+    for (size_t i = 0; i < dd.rows.size(); ++i)
+        if (dd.rows[i].contains(mx, uiY)) return isSeparator(dd.items[i]) ? kSeparatorHit : (int)i;
+    return -1;
 }
 
 UIRect EditorMenu::tabRect(const LayoutMetrics& lm, OpenMenu menu) const {
@@ -120,9 +135,9 @@ UIRect EditorMenu::tabRect(const LayoutMetrics& lm, OpenMenu menu) const {
 }
 
 UIRect EditorMenu::dropdownRect(OpenMenu menu, const LayoutMetrics& lm, int nItems) const {
-    double rowH = rowHeight(lm);
     double dropW = dropdownWidth(lm);
-    double dropH = nItems * rowH;
+    auto items = itemsForMenu(menu, false);
+    double dropH = ((int)items.size() == nItems) ? itemsHeight(lm, items) : nItems * rowHeight(lm);
     double dropX = 0;
     // Use tab position for X to stay consistent with buildDropdown
     UIRect tab = tabRect(lm, menu);

@@ -6,7 +6,6 @@
 #include <iostream>
 #include <algorithm>
 #include <cmath>
-#include <GLFW/glfw3.h> // for W key check in single mode (optional)
 
 namespace mech {
 
@@ -68,14 +67,6 @@ void SimulationRunner::computeCountsFromDesign() {
     _outputCount = _design.outputCountNeeded();
     if (_inputCount < 4) _inputCount = 4;
     if (_outputCount < 1) _outputCount = 1;
-}
-
-void SimulationRunner::createSingle() {
-    computeCountsFromDesign();
-    resetWorlds(1);
-    _singleRobot = std::make_unique<Robot>(_inputCount, _outputCount);
-    _singleRobot->setNetwork(std::make_unique<NeatNetworkAdapter>(_inputCount, _outputCount));
-    _singleRobot->buildFromDesignOffset(*_worlds[0], _design, Vec2(0, 0), 0);
 }
 
 void SimulationRunner::createPopulation() {
@@ -141,26 +132,10 @@ void SimulationRunner::evolvePopulation() {
 // Public start/stop/step
 // ---------------------------------------------------------------------------
 
-void SimulationRunner::startSingle(const RobotDesign& design, const EvolutionConfig& cfg) {
-    if (_running) stop();
-    _config = cfg;
-    _design = design;
-    _isPopulation = false;
-    _running = true;
-    _totalTime = 0.0;
-    _genTime = 0.0;
-    _generation = 0;
-
-    createSingle();
-    std::cout << "Simulation started (single) with " << _design.parts.size() << " parts, "
-              << _design.joints.size() << " joints, " << _design.thrusters.size() << " thrusters.\n";
-}
-
 void SimulationRunner::startPopulation(const RobotDesign& design, const EvolutionConfig& cfg) {
     if (_running) stop();
     _config = cfg;
     _design = design;
-    _isPopulation = true;
     _running = true;
     _totalTime = 0.0;
     _genTime = 0.0;
@@ -173,18 +148,10 @@ void SimulationRunner::startPopulation(const RobotDesign& design, const Evolutio
               << " worlds=" << _worlds.size() << "\n";
 }
 
-void SimulationRunner::startDefaultPopulation(const EvolutionConfig& cfg) {
-    RobotDesign def;
-    def.buildDefault();
-    startPopulation(def, cfg);
-}
-
 void SimulationRunner::stop() {
     if (!_running) return;
     _running = false;
-    _isPopulation = false;
     // Robots hold pointers into the worlds: drop them first.
-    _singleRobot.reset();
     _population.clear();
     _worlds.clear();
     _worldBegin.clear();
@@ -199,12 +166,10 @@ void SimulationRunner::stop() {
 
 void SimulationRunner::reset() {
     if (!_running) return;
-    bool wasPop = _isPopulation;
     EvolutionConfig savedCfg = _config;
     RobotDesign savedDesign = _design;
     stop();
-    if (wasPop) startPopulation(savedDesign, savedCfg);
-    else        startSingle(savedDesign, savedCfg);
+    startPopulation(savedDesign, savedCfg);
 }
 
 // One parallel pass per step. Each world is independent: its robots read only
@@ -226,46 +191,19 @@ void SimulationRunner::stepWorlds() {
 }
 
 bool SimulationRunner::step(double dt) {
-    return stepWithInput(dt, false);
-}
-
-bool SimulationRunner::stepWithInput(double dt, bool wPressed) {
     if (!_running) return false;
 
-    if (_isPopulation) {
-        _totalTime += dt;
-        _genTime += dt;
-        if (_genTime < _config.duration) {
-            stepWorlds();
-        } else {
-            evolvePopulation();
-            if (_config.generations > 0 && _generation >= _config.generations) {
-                std::cout << "Reached max generations (" << _config.generations << "), stopping.\n";
-                stop();
-                return false;
-            }
-        }
+    _totalTime += dt;
+    _genTime += dt;
+    if (_genTime < _config.duration) {
+        stepWorlds();
     } else {
-        if (!_singleRobot) return false;
-        auto inputs = _singleRobot->getInputs();
-        auto outputs = _singleRobot->network().compute(inputs);
-
-        if (_config.useSineBlend) {
-            double t = _totalTime;
-            for (size_t i = 0; i < outputs.size(); ++i) {
-                double sine = std::sin(t * 1.8 + i * 1.1) * 0.8;
-                outputs[i] = outputs[i] * 0.6 + sine * 0.7;
-            }
-            if (wPressed) {
-                for (size_t i = _design.joints.size(); i < outputs.size() && i < _design.joints.size() + _design.thrusters.size(); ++i)
-                    outputs[i] += 1.0;
-            }
+        evolvePopulation();
+        if (_config.generations > 0 && _generation >= _config.generations) {
+            std::cout << "Reached max generations (" << _config.generations << "), stopping.\n";
+            stop();
+            return false;
         }
-
-        _singleRobot->applyOutputs(outputs);
-        _singleRobot->updateScore(_config.fitness);
-        _worlds[0]->step();
-        _totalTime += dt;
     }
     return _running;
 }

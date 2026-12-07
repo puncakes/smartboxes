@@ -66,15 +66,13 @@ A visual editor to design custom robot morphologies and test them with physics:
 - **Canvas (center)**: mouse-driven design. Left-click to **select** body parts / hinges / thrusters, **drag** to move them. Right-drag to pan, scroll to zoom. **Drag-to-select** a marquee rectangle to select multiple parts at once; **Shift+click** toggles parts in the multi-selection.
 - **Toolbar (below menu)**: `Select | Box | Circle | Joint | Thruster | Delete | Save | Load | Run` — click a tool, then click the canvas. `Box`/`Circle` place new body parts; `Joint` creates a hinge between two bodies (two clicks); `Thruster` attaches a thruster to the clicked body.
 - **Top menu bar (text-based hierarchical menu)**: `File | Edit | Simulate | View`. Each opens a dropdown with sub-items:
-  - *File*: New, Save..., Load..., Quick Save/Load (JSON to `robot.json`)
-  - *Edit*: tool selection + Delete, Select All (Ctrl+A), Duplicate (Ctrl+D)
-  - *Simulate*: Run / Run Evolution / Stop physics, Reset, Gravity presets
+  - *File*: New, Save As..., Save (to the last saved/loaded file, `robot.json` by default), Load..., Quit (below a separator). New, Load... and Quit (also the window close button) ask to **Save / Don't Save / Cancel** when there are unsaved changes; the properties panel marks an unsaved design with `*`.
+  - *Edit*: Undo / Redo, tool selection + Delete, Select All (Ctrl+A), Duplicate (Ctrl+D)
+  - *Simulate*: Run / Stop physics, Reset, Gravity presets
   - *View*: Home (reset camera), Zoom In/Out
-- **Right properties panel (hierarchical, context-sensitive)**: shows a text-based tree for the currently selected part. When nothing is selected it lists all parts/joints/thrusters (click to select) and a **Simulation Params** section (population, duration, time step, generations, mutation chance, mode toggle). When a part is selected it shows collapsible sections (`Transform`, `Physics`, `Size`) with editable numeric fields (click a value to type a new number, **Enter** to commit, **Esc** to cancel). When multiple parts are selected it shows bulk-edit fields (mass/friction for all) and group delete/move. Joints show anchor, motor `Max Force`/`Max Speed` and `Enabled`; thrusters show local offset/direction and `Max Force`. All edits are applied live.
-- **Save / Load**: designs are serialized to JSON (`robot.json` by default, any path via the dialog). Example: `File → Save...` then type `mybot.json`, `File → Load...`. The JSON contains parts, joints, thrusters, gravity and is human-readable.
-- **Run Simulation**: toolbar `Run` (or menu *Simulate → Run* or press **Space**) builds the current design into the Box2D physics world and steps it. Two modes via the Simulation Params toggle:
-  - *Single Test* (default): single robot with sine-blended NEAT controller; thrusters fire and hinges oscillate.
-  - *Evolution* (toggle in panel or use `Run Evolution`): spawns a **population** (e.g. 50) of the same morphology with different NEAT genomes, runs the genetic algorithm (duration per generation, mutation chance, generations configurable), and visualizes the whole population with the best highlighted. **Space** stops, **R** resets, **W/Up** adds thrust. The status bar and right panel show fitness/generation/time.
+- **Right properties panel (hierarchical, context-sensitive)**: shows a text-based tree for the currently selected part. When nothing is selected it lists all parts/joints/thrusters (click to select) and a **Simulation Params** section (population, duration, time step, generations, mutation chance, strategy). When a part is selected it shows collapsible sections (`Transform`, `Physics`, `Size`) with editable numeric fields (click a value to type a new number, **Enter** to commit, **Esc** to cancel). When multiple parts are selected it shows bulk-edit fields (mass/friction for all) and group delete/move. Joints show anchor, motor `Max Force`/`Max Speed` and `Enabled`; thrusters show local offset/direction and `Max Force`. All edits are applied live.
+- **Save / Load**: designs are serialized to JSON (`robot.json` by default, any path via the dialog). Example: `File → Save As...` then type `mybot.json`, `File → Load...`. The JSON contains parts, joints, thrusters, gravity and is human-readable.
+- **Run Simulation**: toolbar `Run` (or menu *Simulate → Run* or press **Space**) spawns a **population** of the current design with different genomes, runs the selected evolution strategy (duration per generation, mutation chance, generations configurable), and visualizes the whole population with the best highlighted. **Space** stops, **R** resets. The status bar and right panel show fitness/generation/time.
 - **Resolution-independent UI**: all panels, buttons and text scale automatically with window size and HiDPI content scale (DPI-aware), so the editor looks correct on 1080p, 1440p, 4K and Retina displays and when the window is resized. The layout recomputes `uiScale = clamp(min(winW/1000, winH/700) * dpiBoost, 0.65, 2.0)`.
 
 Workflow: design → Save → Run to test → tweak properties → re-Run.
@@ -86,7 +84,8 @@ Workflow: design → Save → Run to test → tweak properties → re-Run.
 - **Right-drag**: pan camera; **Scroll**: zoom; **H** or *View → Home*: reset view
 - **Delete / Backspace**: delete selected (or all multi-selected)
 - **Ctrl+S / Ctrl+O**: Save / Load dialogs
-- **Space**: Start/Stop simulation (respects Evolution toggle), **R**: Reset
+- **Ctrl+Z / Ctrl+Y** (or Ctrl+Shift+Z; Cmd on macOS): undo / redo design edits (a whole drag or field edit is one step)
+- **Space**: Start/Stop simulation, **R**: Reset
 - **Ctrl+D**: duplicate selected part(s)
 - **Ctrl+Z**: (reserved) undo placeholder
 

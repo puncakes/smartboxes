@@ -14,7 +14,7 @@ public:
     Simulation();
     ~Simulation();
 
-    // design == nullptr uses the built-in default walker.
+    // design == nullptr uses the default walker (RobotDesign::buildDefault).
     bool init(int width, int height, bool headless, const EvolutionConfig* cfg = nullptr,
               const RobotDesign* design = nullptr);
     void shutdown();

@@ -67,7 +67,7 @@ void UIManager::beginEditField(const std::string& fieldName, const std::string& 
     if (_libraryPanel.isEditingSearch()) _libraryPanel.blurSearchIfEditing();
     _editingField=true;
     _editFieldName=fieldName;
-    _edit.begin(currentValue, TextFilter::Numeric, selectAll);
+    _edit.begin(currentValue, isTextPropertyField(fieldName) ? TextFilter::Any : TextFilter::Numeric, selectAll);
     _editPartId=partId;
 }
 void UIManager::cancelEdit(){
@@ -84,7 +84,8 @@ void UIManager::applyEditBuffer(){
 }
 void UIManager::updateFieldValidity(){
     double d;
-    _edit.invalid = !evalNumber(_edit.text, d);
+    if (isTextPropertyField(_editFieldName)) _edit.invalid = trimmed(_edit.text).empty();
+    else _edit.invalid = !evalNumber(_edit.text, d);
 }
 bool UIManager::activeFieldRect(UIRect& out) const {
     if (!_editingField || !_editor) return false;
@@ -121,6 +122,13 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
     if (_editingField && isPress && button==GLFW_MOUSE_BUTTON_LEFT){
         UIRect fr;
         if (!activeFieldRect(fr) || !fr.contains(mx, lm.winH - my)) applyEditBuffer();
+    }
+
+    // Unsaved-changes prompt sits above everything else.
+    if (_confirmDialog.isVisible()){
+        auto choice = _confirmDialog.handleMouseButton(button, action, mx, my, lm);
+        if (choice != ConfirmDialog::Choice::None && _editor) _editor->resolveUnsavedPrompt(choice);
+        return true;
     }
 
     // File dialog modal takes absolute priority
@@ -193,6 +201,12 @@ bool UIManager::onKey(int key,int scancode,int action,int mods){
         if (_libraryPanel.handleKey(key,scancode,action,mods, _renderer ? _renderer->window() : nullptr)) return true;
     }
 
+    if (_confirmDialog.isVisible()){
+        auto choice = _confirmDialog.handleKey(key);
+        if (choice != ConfirmDialog::Choice::None && _editor) _editor->resolveUnsavedPrompt(choice);
+        return true;
+    }
+
     // Dialog modal priority
     if (_fileDialog.isVisible()){
         std::string outPath; bool save=false, confirmed=false;
@@ -232,6 +246,7 @@ bool UIManager::onKey(int key,int scancode,int action,int mods){
 }
 
 bool UIManager::onChar(unsigned int cp){
+    if (_confirmDialog.isVisible()) return true;
     if (_libraryPanel.isEditingSearch()){
         if (_libraryPanel.handleChar(cp)) return true;
     }
@@ -252,6 +267,7 @@ bool UIManager::onScroll(double xoff,double yoff){
     // Let library panel consume scroll when hovering left panel
     if (_renderer && _renderer->window()){
         double mx,my; glfwGetCursorPos(_renderer->window(), &mx,&my);
+        if (_confirmDialog.isVisible()) return true;
         if (_fileDialog.isVisible()) return _fileDialog.handleScroll(yoff, mx, my, layout());
         if (_fitnessEditor.isVisible() && _editor) return _fitnessEditor.handleScroll(*_editor, yoff, mx, my, layout());
         if (_libraryPanel.handleScroll(xoff,yoff,mx,my,layout())) return true;
@@ -265,7 +281,7 @@ bool UIManager::isPointOverUI(double mx,double my) const {
     if (mx < lm.leftPanelW() && my >= lm.statusH() && my < lm.winH - lm.topBarH()) return true;
     if (mx >= lm.rightPanelX0() && my >= lm.statusH() && my < lm.winH - lm.topBarH()) return true;
     if (my < lm.statusH()) return true;
-    if (_fileDialog.isVisible() || _fitnessEditor.isVisible()) return true;
+    if (_fileDialog.isVisible() || _fitnessEditor.isVisible() || _confirmDialog.isVisible()) return true;
     return false;
 }
 
@@ -302,6 +318,7 @@ void UIManager::render(){
     }
     if (_fitnessEditor.isVisible()) _fitnessEditor.render(*_renderer, lm, *_editor);
     if (_fileDialog.isVisible()) _fileDialog.render(*_renderer, lm);
+    if (_confirmDialog.isVisible()) _confirmDialog.render(*_renderer, lm);
     ui::endFrameCursor(_renderer->window());
 }
 

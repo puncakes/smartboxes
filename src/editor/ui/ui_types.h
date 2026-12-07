@@ -111,7 +111,6 @@ struct SimParams {
     double percentBreeding = 0.3;
     double breedingPoolPct = 0.5;
     bool elitism = true;
-    bool useEvolution = false;
     int generations = 30;
     double maxMotorSpeed = 8.0;
     double maxForce = 60.0;
@@ -141,7 +140,6 @@ struct SimParams {
         c.neat.breedingPoolPercentage = breedingPoolPct;
         c.neat.elitism = elitism;
         c.generations = generations;
-        c.useSineBlend = !useEvolution;
         c.es.learningRate = esLearningRate;
         c.es.sigma = esSigma;
         c.es.weightDecay = esWeightDecay;
