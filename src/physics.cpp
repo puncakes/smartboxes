@@ -297,6 +297,9 @@ void PhysicsWorld::_createB2Joint(Joint& j) {
         b2Pos wa{(float)j.anchor.x, (float)j.anchor.y};
         la = b2Body_GetLocalPoint(j.a->b2bodyId, wa);
         lb = b2Body_GetLocalPoint(idB, wa);
+        // Record them for drawing (the Box2D joint keeps using la/lb as computed here).
+        j.localAnchorA = Vec2(la.x, la.y);
+        j.localAnchorB = Vec2(lb.x, lb.y);
     }
     const double angA = j.a->angle;
     const double angB = toGround ? (double)b2Rot_GetAngle(b2Body_GetRotation(idB)) : j.b->angle;

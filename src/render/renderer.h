@@ -44,6 +44,17 @@ public:
     void drawCircleOutline(const Vec2& position, double radius,
                            double r, double g, double b, double a = 1.0, double thickness = 1.0);
 
+    // Convex polygon from part-local vertices, placed at position/angle.
+    void drawPolygon(const Vec2& position, double angle, const std::vector<Vec2>& localVerts,
+                     double r, double g, double b, double a = 1.0);
+    void drawPolygonOutline(const Vec2& position, double angle, const std::vector<Vec2>& localVerts,
+                            double r, double g, double b, double a = 1.0, double thickness = 1.0);
+    // Capsule along the local x axis: `length` includes the caps, `diameter` is its thickness.
+    void drawCapsule(const Vec2& position, double angle, double length, double diameter,
+                     double r, double g, double b, double a = 1.0);
+    void drawCapsuleOutline(const Vec2& position, double angle, double length, double diameter,
+                            double r, double g, double b, double a = 1.0, double thickness = 1.0);
+
     // Connected line strip whose alpha fades linearly from aStart to aEnd
     void drawPolyline(const std::vector<Vec2>& pts, double r, double g, double b,
                       double aStart, double aEnd, double thickness = 1.0);

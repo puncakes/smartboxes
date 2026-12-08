@@ -338,10 +338,14 @@ private:
     // Unified draw helpers — shared between sim mode and editor mode so bodies,
     // joints, thrusters and sensors are drawn from a single code path.
     void drawBody(const Body& b, double r, double g, double bb, double a);
+    void drawBodyOutline(const Body& b, double r, double g, double bb, double a, double thickness);
     void drawDesignPart(const DesignPart& p, double r, double g, double bb, double a);
+    void drawDesignPartOutline(const DesignPart& p, double r, double g, double bb, double a, double thickness);
     void drawJoint(Vec2 anchorA, Vec2 anchorB, double r, double g, double bb, double a,
                    double thickness = 1.0);
     void drawThruster(Vec2 pos, Vec2 dir, double force, bool selected = false, double alphaMul = 1.0);
+    void drawSliderJoint(Vec2 anchorA, Vec2 anchorB, double axisWorldAngle, bool wheel, double a);
+    void drawScannerGizmo(const DesignScanner& s, bool selected, double alpha);
     void drawSensor(Vec2 pos, double radius, double r, double g, double bb, double a);
     // Design-time fan gizmo for a ray sensor.
     void drawRaySensorGizmo(const DesignRaySensor& s, bool selected, double alpha);

@@ -214,6 +214,62 @@ void Renderer::drawBoxOutline(const Vec2& position, double angle, double w, doub
     glEnd();
 }
 
+static std::vector<Vec2> placePoints(const Vec2& pos, double angle, const std::vector<Vec2>& local) {
+    std::vector<Vec2> out;
+    out.reserve(local.size());
+    const double c = std::cos(angle), s = std::sin(angle);
+    for (auto& v : local) out.push_back(Vec2(pos.x + v.x * c - v.y * s, pos.y + v.x * s + v.y * c));
+    return out;
+}
+
+// Capsule outline in local space: two half-circles joined by straight sides.
+static std::vector<Vec2> capsuleLocal(double length, double diameter) {
+    const double r = diameter * 0.5, h = std::max(0.0, length * 0.5 - r);
+    const int segs = 10;
+    std::vector<Vec2> pts;
+    pts.reserve(2 * (segs + 1));
+    for (int i = 0; i <= segs; ++i) { // right cap, bottom -> top
+        const double a = -M_PI / 2 + M_PI * i / segs;
+        pts.push_back(Vec2(h + std::cos(a) * r, std::sin(a) * r));
+    }
+    for (int i = 0; i <= segs; ++i) { // left cap, top -> bottom
+        const double a = M_PI / 2 + M_PI * i / segs;
+        pts.push_back(Vec2(-h + std::cos(a) * r, std::sin(a) * r));
+    }
+    return pts;
+}
+
+void Renderer::drawPolygon(const Vec2& position, double angle, const std::vector<Vec2>& localVerts,
+                           double r, double g, double b, double a) {
+    if (localVerts.size() < 3) return;
+    const auto pts = placePoints(position, angle, localVerts);
+    glColor4d(r, g, b, a);
+    glBegin(GL_TRIANGLE_FAN);
+    for (auto& p : pts) glVertex2d(p.x, p.y);
+    glEnd();
+}
+
+void Renderer::drawPolygonOutline(const Vec2& position, double angle, const std::vector<Vec2>& localVerts,
+                                  double r, double g, double b, double a, double thickness) {
+    if (localVerts.size() < 2) return;
+    const auto pts = placePoints(position, angle, localVerts);
+    glLineWidth((float)thickness);
+    glColor4d(r, g, b, a);
+    glBegin(GL_LINE_LOOP);
+    for (auto& p : pts) glVertex2d(p.x, p.y);
+    glEnd();
+}
+
+void Renderer::drawCapsule(const Vec2& position, double angle, double length, double diameter,
+                           double r, double g, double b, double a) {
+    drawPolygon(position, angle, capsuleLocal(length, diameter), r, g, b, a);
+}
+
+void Renderer::drawCapsuleOutline(const Vec2& position, double angle, double length, double diameter,
+                                  double r, double g, double b, double a, double thickness) {
+    drawPolygonOutline(position, angle, capsuleLocal(length, diameter), r, g, b, a, thickness);
+}
+
 void Renderer::drawCircleOutline(const Vec2& position, double radius,
                                  double r, double g, double b, double a, double thickness) {
     const int segs = 24;

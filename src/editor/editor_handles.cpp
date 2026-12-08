@@ -37,6 +37,20 @@ Vec2 attachWorld(const DesignPart& part, Vec2 localOffset) {
     return part.pos + localOffset.rotated(part.angle);
 }
 
+// Distance from the part centre to its top edge in the part's local frame
+// (where the rotate stem starts).
+double partTopExtent(const DesignPart& p) {
+    switch (p.shape) {
+    case DesignPart::Circle: return p.radius;
+    case DesignPart::Polygon: {
+        double top = 0.0;
+        for (auto& v : p.verts) top = std::max(top, v.y);
+        return p.verts.size() >= 3 ? top : p.height * 0.5;
+    }
+    default: return p.height * 0.5;
+    }
+}
+
 void dashedLine(Renderer& r, Vec2 a, Vec2 b, double dash, double cr, double cg, double cb, double ca) {
     const double len = (b - a).length();
     if (len < 1e-9 || dash <= 0) return;
@@ -392,13 +406,8 @@ void Editor::drawHoverHighlight() {
     case SelType::Part: {
         auto* p = _design.findPart(id);
         if (!p) return;
-        if (p->shape == DesignPart::Box) {
-            _renderer.drawBox(p->pos, p->angle, p->width, p->height, kHovR, kHovG, kHovB, 0.15);
-            _renderer.drawBoxOutline(p->pos, p->angle, p->width, p->height, kHovR, kHovG, kHovB, 1.0, 2.5);
-        } else {
-            _renderer.drawCircle(p->pos, p->radius, kHovR, kHovG, kHovB, 0.15);
-            _renderer.drawCircleOutline(p->pos, p->radius, kHovR, kHovG, kHovB, 1.0, 2.5);
-        }
+        drawDesignPart(*p, kHovR, kHovG, kHovB, 0.15);
+        drawDesignPartOutline(*p, kHovR, kHovG, kHovB, 1.0, 2.5);
         break;
     }
     case SelType::Joint:
@@ -473,6 +482,8 @@ void Editor::drawPartHandles() {
             Vec2 c[4] = {Vec2(-hw, -hh), Vec2(hw, -hh), Vec2(hw, hh), Vec2(-hw, hh)};
             for (auto& v : c) v = p0.pos + v.rotated(p0.angle);
             for (int i = 0; i < 4; ++i) dashedLine(_renderer, c[i], c[(i + 1) % 4], dash, 1.0, 1.0, 1.0, 0.45);
+        } else if (p0.shape != DesignPart::Circle) {
+            drawDesignPartOutline(p0, 1.0, 1.0, 1.0, 0.45, 1.5);
         } else {
             const int n = 48;
             for (int i = 0; i < n; i += 2) {
@@ -483,7 +494,7 @@ void Editor::drawPartHandles() {
         }
     } else if (_leftDown && _dragMode == DragMode::Rotate) {
         const DesignPart& p0 = _dragStartPart;
-        const double rad = (p0.shape == DesignPart::Box ? p0.height * 0.5 : p0.radius) + kRotateGapPx * wpp;
+        const double rad = partTopExtent(p0) + kRotateGapPx * wpp;
         const double aStart = p0.angle + M_PI * 0.5, aEnd = p->angle + M_PI * 0.5;
         double d = std::remainder(aEnd - aStart, 2.0 * M_PI);
         std::vector<Vec2> arc;
@@ -498,15 +509,14 @@ void Editor::drawPartHandles() {
     }
 
     // Selection outline.
-    if (p->shape == DesignPart::Box) _renderer.drawBoxOutline(p->pos, p->angle, p->width, p->height, 1, 0.95, 0.3, 1, 2);
-    else _renderer.drawCircleOutline(p->pos, p->radius, 1, 0.95, 0.3, 1, 2);
+    drawDesignPartOutline(*p, 1, 0.95, 0.3, 1, 2);
 
     auto handles = partHandles(*p);
     const int active = (_leftDown && (_dragMode == DragMode::Resize || _dragMode == DragMode::Rotate)) ? _dragHandle : _hoverHandle;
     // Rotate stem from the top edge to the rotate handle.
     for (auto& h : handles)
         if (h.kind == HandleKind::Rotate) {
-            const double top = p->shape == DesignPart::Box ? p->height * 0.5 : p->radius;
+            const double top = partTopExtent(*p);
             _renderer.drawLine(p->pos + Vec2(0, top).rotated(p->angle), h.world, 1, 0.95, 0.3, 0.8, 1.5);
         }
     for (const PartHandle& h : handles) {
@@ -558,7 +568,9 @@ void Editor::drawDragLabel() {
         return;
     } else if (_dragMode == DragMode::Rotate) {
         std::snprintf(buf, sizeof buf, "%.1f deg", p->angle * 180.0 / M_PI);
-    } else if (p->shape == DesignPart::Box) {
+    } else if (p->shape == DesignPart::Capsule) {
+        std::snprintf(buf, sizeof buf, "L %.2f  x  D %.2f", p->width, p->height);
+    } else if (p->shape != DesignPart::Circle) {
         std::snprintf(buf, sizeof buf, "W %.2f  x  H %.2f", p->width, p->height);
     } else {
         std::snprintf(buf, sizeof buf, "R %.2f", p->radius);
