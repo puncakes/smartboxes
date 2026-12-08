@@ -48,6 +48,9 @@ struct DesignPart {
     Vec2 halfExtents() const;
     // Regular polygon with `sides` corners fitted to width x height.
     void makeRegularPolygon(int sides);
+    // Polygon: replace verts by their convex hull (<= 8 points, counter-clockwise)
+    // and set width/height to the symmetric bounds 2*max|x|, 2*max|y|.
+    void normalizePolygon();
     Vec2 getSize() const { return Vec2(width, height); }
 };
 

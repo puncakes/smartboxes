@@ -1,4 +1,5 @@
 #include "editor/ui/ui_properties_panel.h"
+#include "editor/ui/library_layout.h"
 #include "editor/ui/ui_widgets.h"
 #include "editor/ui_text.h"
 #include "render/renderer.h"
@@ -32,10 +33,16 @@ static void rowIcon(const Editor& editor, SelType t, int id, double& r, double& 
     switch (t) {
     case SelType::Part: {
         auto* p = editor.getDesign() ? editor.getDesign()->findPart(id) : nullptr;
-        bool box = !p || p->shape == DesignPart::Box;
-        r = box ? 0.45 : 0.88; g = box ? 0.7 : 0.58; b = box ? 0.88 : 0.42; break;
+        static const char* kShapeId[] = {"box", "circle", "capsule", "polygon"};
+        libraryItemColor(p ? kShapeId[p->shape] : "box", r, g, b);
+        break;
     }
-    case SelType::Joint:     r = 0.88; g = 0.82; b = 0.22; break;
+    case SelType::Joint: {
+        auto* j = editor.getDesign() ? editor.getDesign()->findJoint(id) : nullptr;
+        libraryItemColor(!j || j->type == DesignJoint::Type::Hinge ? "joint" : j->type == DesignJoint::Type::Piston ? "piston" : "wheel", r, g, b);
+        break;
+    }
+    case SelType::Scanner:   libraryItemColor("scanner", r, g, b); break;
     case SelType::Thruster:  r = 0.88; g = 0.35; b = 0.16; break;
     case SelType::Sensor:    r = 0.9;  g = 0.7;  b = 0.3;  break;
     case SelType::RaySensor: r = 0.3;  g = 0.85; b = 0.95; break;
@@ -85,7 +92,9 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
     // Draw buttons
     for (auto& b : lyt.buttons) {
         bool highlighted = false;
-        if (b.id=="jointMotorToggle") {
+        if (b.id.rfind("act:",0)==0) {
+            highlighted = editor.designActionOn(b.id.substr(4));
+        } else if (b.id=="jointMotorToggle") {
             auto* j = editor.getDesign()? editor.getDesign()->findJoint(editor.getSelId()) : nullptr;
             highlighted = j ? j->motorEnabled : false;
         } else if (b.id=="jointLimitToggle") {
@@ -154,7 +163,10 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button,int action,in
     }
     for (auto& b : lyt.buttons) {
         if (b.rect.contains(mx, uiY)) {
-            if (b.id=="strategyToggle") {
+            if (b.id.rfind("act:",0)==0) {
+                editor.designAction(b.id.substr(4));
+                return true;
+            } else if (b.id=="strategyToggle") {
                 auto* sp = editor.getSimParams();
                 if (sp) sp->strategy = (sp->strategy == EvoStrategyType::NEAT ? EvoStrategyType::OpenAI_ES : EvoStrategyType::NEAT);
                 return true;

@@ -20,12 +20,19 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
         if (t==Tool::Select) mode="SELECT";
         else if (t==Tool::AddBox) mode="ADD BOX";
         else if (t==Tool::AddCircle) mode="ADD CIRCLE";
-        else if (t==Tool::AddJoint) {
+        else if (t==Tool::AddCapsule) mode="ADD CAPSULE";
+        else if (t==Tool::AddPolygon) mode="ADD POLYGON";
+        else if (t==Tool::AddJoint || t==Tool::AddPiston || t==Tool::AddWheel) {
             int jfb=editor.getJointFirstBody();
-            mode="ADD JOINT [step "+std::to_string(jfb==-1?1:2)+"/2]";
+            const char* what = t==Tool::AddPiston ? "PISTON" : t==Tool::AddWheel ? "WHEEL" : "JOINT";
+            mode=std::string("ADD ")+what+" [step "+std::to_string(jfb==-1?1:2)+"/2]";
         } else if (t==Tool::AddSensor) mode="ADD SENSOR";
         else if (t==Tool::AddRaySensor) mode="ADD RAY SENSOR";
-        else mode="ADD THRUSTER";
+        else if (t==Tool::AddScanner) mode="ADD TERRAIN SCANNER";
+        else if (t==Tool::AddThruster) mode="ADD THRUSTER";
+        else if (t==Tool::AddJumpPad) mode="ADD JUMP PAD";
+        else if (t==Tool::PlacePreset) mode="PLACE PRESET - click a part";
+        else mode="?";
     }
     ui::drawLabel(renderer, px, y, layout.fontSmall(), "Mode: " + mode, 0.75,0.76,0.82);
     px += layout.wPct(160);
@@ -43,6 +50,7 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
         else if (st==SelType::Thruster) selStr="Selected Thruster #"+std::to_string(sid);
         else if (st==SelType::Sensor) selStr="Selected Sensor #"+std::to_string(sid);
         else if (st==SelType::RaySensor) selStr="Selected Ray Sensor #"+std::to_string(sid);
+        else if (st==SelType::Scanner) selStr="Selected Terrain Scanner #"+std::to_string(sid);
         ui::drawLabel(renderer, px, y, layout.fontTiny(), selStr, 0.95,0.92,0.55);
     } else if (st==SelType::MultiPart){
         ui::drawLabel(renderer, px, y, layout.fontTiny(), "Multi-select "+std::to_string(editor.getMultiSelectedIds().size())+" parts", 0.95,0.92,0.55);

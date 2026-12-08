@@ -131,6 +131,44 @@ Vec2 DesignPart::halfExtents() const {
     return Vec2(0, 0);
 }
 
+void DesignPart::normalizePolygon() {
+    if (shape != Polygon) return;
+    // Andrew's monotone chain.
+    std::vector<Vec2> pts = verts;
+    std::sort(pts.begin(), pts.end(), [](Vec2 a, Vec2 b){ return a.x < b.x || (a.x == b.x && a.y < b.y); });
+    pts.erase(std::unique(pts.begin(), pts.end(), [](Vec2 a, Vec2 b){ return (a - b).length() < 1e-4; }), pts.end());
+    std::vector<Vec2> hull;
+    if (pts.size() >= 3) {
+        hull.resize(pts.size() * 2);
+        size_t k = 0;
+        for (size_t i = 0; i < pts.size(); ++i) {
+            while (k >= 2 && Vec2::cross(hull[k-1] - hull[k-2], pts[i] - hull[k-2]) <= 1e-9) --k;
+            hull[k++] = pts[i];
+        }
+        for (size_t i = pts.size() - 1, t = k + 1; i > 0; --i) {
+            while (k >= t && Vec2::cross(hull[k-1] - hull[k-2], pts[i-1] - hull[k-2]) <= 1e-9) --k;
+            hull[k++] = pts[i-1];
+        }
+        hull.resize(k - 1);
+    }
+    if (hull.size() < 3) { makeRegularPolygon(std::max(3, (int)verts.size())); return; }
+    while (hull.size() > 8) {
+        // Drop the vertex whose removal loses the least area.
+        size_t best = 0; double bestA = 1e300;
+        for (size_t i = 0; i < hull.size(); ++i) {
+            const Vec2 a = hull[(i + hull.size() - 1) % hull.size()], b = hull[i], c = hull[(i + 1) % hull.size()];
+            const double area = std::fabs(Vec2::cross(b - a, c - a));
+            if (area < bestA) { bestA = area; best = i; }
+        }
+        hull.erase(hull.begin() + best);
+    }
+    verts = hull;
+    double mx = 0, my = 0;
+    for (auto& v : verts) { mx = std::max(mx, std::fabs(v.x)); my = std::max(my, std::fabs(v.y)); }
+    width = std::max(0.05, 2 * mx);
+    height = std::max(0.05, 2 * my);
+}
+
 void DesignPart::makeRegularPolygon(int sides) {
     sides = std::clamp(sides, 3, 8);
     verts.clear();

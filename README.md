@@ -98,13 +98,55 @@ Robots can train on more than flat ground. The default is the legacy flat 40 m g
   has fallen (scores are unaffected).
 - **Robot options**: per-joint angle limits (*Limits* in joint properties) and design-level
   *Self-collision* (a robot's own parts collide; hinged pairs excepted).
+- `--screenshot FILE [--screenshot-frames N] [--screenshot-run]` renders the editor and saves a PNG
+  (handy for checking terrain/sensor setups without interacting). `--screenshot-select` pre-selects
+  an item: `ID[:H:DX:DY]` part (optionally dragging handle H), `tID[:DX:DY]` thruster,
+  `jID[:DX:DY]` piston/wheel joint (drags its axis handle), `xID` / `yID` / `sID` contact sensor /
+  ray sensor / terrain scanner.
+- `--check-design FILE` prints a design's network input/output channels (stderr) and its re-saved
+  JSON (stdout), then exits.
+
+## Parts, actuators and sensors
+
+Everything below is configured in the editor's right panel (*Robot* tab) after selecting the
+item; buttons cycle modes or toggle options, and each page ends with the network cost
+("Network: +N inputs, +M outputs"). `example_robot_advanced.json` uses all of them.
+
+- **Part shapes**: Box, Circle, **Capsule** (length × diameter) and convex **Polygon** (3–8
+  corners; drag the round corner handles, *Sides* resets it to a regular polygon). *Shape: Next*
+  cycles the shape. **Materials** (Rubber, Metal, Wood, Ice) set friction/restitution; *Auto* sets
+  the mass from area × the material's density.
+- **Joint types**: **Hinge**, **Piston** (B slides along an axis without rotating; stroke limits in
+  metres) and **Wheel** (B spins freely on a sprung suspension). Pick them in the library or cycle
+  *Type* on a joint; drag the round handle to aim a piston/wheel axis.
+- **Joint control**: *Speed* (network sets motor speed — the original behaviour), *Servo* (network
+  sets a target angle/extension within the limits; P-controller with *Servo gain*), *Spring*
+  (spring-damper; the network shifts its rest position — on wheels it's the suspension and the
+  network drives the motor), *Passive* (spring only, no network output). *Break (N)* makes a joint
+  snap when overloaded; *Sense load* adds a motor torque/force input.
+- **Thrusters**: *Gimbal deg* > 0 adds a steering output. *Mode: Jump (impulse)* fires a one-shot
+  impulse when the output is > 0, then waits *Cooldown* seconds (library: *Jump Pad*); its input
+  becomes the remaining cooldown.
+- **Contact sensors** can also sense the host part's *contact force*, *ground slope*, *height above
+  ground* and *acceleration* (2 inputs), and drive a **grip**: *Variable friction* (output sets the
+  part's friction between min and max) or *Sticky* (output > 0 while touching welds the part to the
+  ground; it lets go when the output drops or the hold force is exceeded).
+- **Ray sensors**: *Hit types* adds two inputs per ray (hit an obstacle / hit past the finish line).
+- **Terrain scanner** (library: *Sensors*): vertical probes ahead of a part, each reporting the
+  ground height relative to the part.
+- **Brain extras** (Robot tab with nothing selected): *Clocks* (sin/cos pairs at *Clock Hz* × 1..N,
+  optionally with an evolved rate output), *Memory* cells (outputs fed back as inputs next step),
+  *Goal compass* (direction and distance to the finish line), *Energy budget* (motors, thrusters
+  and jumps drain a battery that regenerates; when empty, actuators stop).
+- **Presets** (library): Tail, Wheel Pair, Piston Leg, Spring Foot — click a part to attach.
+- **Fitness terms**: *Energy Used*, *Joints Broken*, *Grip Time*.
+- **Compatibility**: new inputs/outputs only appear when enabled and are appended after the
+  original ones, so existing designs and saved networks behave exactly as before.
 - **Editor**: the *Terrain* menu picks a generator type (New Seed, Harder/Easier, Load/Save). The
   properties panel has seed/difficulty/length and *Training: new seed each gen*. **Tab** (or
   *Terrain → Edit Terrain*) switches the canvas to terrain editing: drag vertices, obstacles and the
   spawn/finish markers, Shift+click a surface to add a vertex, Del to remove. Terrain edits have
   their own undo history.
-- `--screenshot FILE [--screenshot-frames N] [--screenshot-run]` renders the editor and saves a PNG
-  (handy for checking terrain/sensor setups without interacting).
 
 ## Robot Editor
 

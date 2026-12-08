@@ -66,7 +66,8 @@ double Editor::worldPerPixel() const {
     return (_camHalfH * 2.0) / h;
 }
 
-// Handle ids: box corners 0-3, edges 4-7, rotate 8; circle radius 9, rotate 8.
+// Handle ids: box corners 0-3, edges 4-7, rotate 8; circle radius 9, rotate 8;
+// polygon vertices kVertexHandleBase+i (capsules/polygons also get the box handles).
 // Edge handles are left out on sides too short on screen to hold them.
 std::vector<Editor::PartHandle> Editor::partHandles(const DesignPart& p) const {
     std::vector<PartHandle> out;
@@ -74,7 +75,7 @@ std::vector<Editor::PartHandle> Editor::partHandles(const DesignPart& p) const {
     const double gap = kRotateGapPx * wpp;
     const double out_ = kHandleOutPx * wpp;
     auto add = [&](int id, HandleKind k, Vec2 sign, Vec2 local) { out.push_back({id, k, sign, p.pos + local.rotated(p.angle)}); };
-    if (p.shape == DesignPart::Box) {
+    if (p.shape != DesignPart::Circle) {
         const double hw = p.width * 0.5, hh = p.height * 0.5;
         const Vec2 corners[4] = {Vec2(-1, -1), Vec2(1, -1), Vec2(1, 1), Vec2(-1, 1)};
         for (int i = 0; i < 4; ++i) add(i, HandleKind::Corner, corners[i], Vec2(corners[i].x * (hw + out_), corners[i].y * (hh + out_)));
@@ -85,6 +86,9 @@ std::vector<Editor::PartHandle> Editor::partHandles(const DesignPart& p) const {
             add(4 + i, HandleKind::Edge, edges[i], Vec2(edges[i].x * (hw + out_), edges[i].y * (hh + out_)));
         }
         add(8, HandleKind::Rotate, Vec2(0, 0), Vec2(0, hh + gap));
+        if (p.shape == DesignPart::Polygon)
+            for (size_t i = 0; i < p.verts.size(); ++i)
+                add(kVertexHandleBase + (int)i, HandleKind::Vertex, Vec2(0, 0), p.verts[i]);
     } else {
         add(9, HandleKind::Radius, Vec2(1, 0), Vec2(p.radius + out_, 0));
         add(8, HandleKind::Rotate, Vec2(0, 0), Vec2(0, p.radius + gap));
@@ -112,7 +116,26 @@ bool Editor::thrusterRotateHandle(Vec2& base, Vec2& tip, Vec2& handle) const {
     return true;
 }
 
+// Piston/wheel axis handle: past the upper end of the stroke along the axis.
+bool Editor::jointAxisHandle(Vec2& anchor, Vec2& handle) const {
+    if (_selType != SelType::Joint) return false;
+    const DesignJoint* j = _design.findJoint(_selId);
+    const DesignPart* a = j ? _design.findPart(j->bodyA) : nullptr;
+    if (!a || j->type == DesignJoint::Type::Hinge) return false;
+    const double ang = a->angle + j->axisAngle;
+    const Vec2 dir(std::cos(ang), std::sin(ang));
+    anchor = j->anchor;
+    handle = anchor + dir * (std::max(j->lowerTranslation, j->upperTranslation) + 0.12 + kRotateGapPx * 0.6 * worldPerPixel());
+    return true;
+}
+
 int Editor::pickHandle(Vec2 wp) const {
+    if (_selType == SelType::Joint) {
+        Vec2 anchor, h;
+        if (jointAxisHandle(anchor, h) && (h - wp).length() <= kHandlePickPx * worldPerPixel())
+            return kJointAxisHandle;
+        return -1;
+    }
     if (_selType == SelType::Thruster) {
         Vec2 base, tip, h;
         if (thrusterRotateHandle(base, tip, h) && (h - wp).length() <= kHandlePickPx * worldPerPixel())
@@ -164,6 +187,11 @@ bool Editor::hitSelected(Vec2 wp) const {
         auto* part = s ? _design.findPart(s->body) : nullptr;
         return part && (attachWorld(*part, s->localOffset) - wp).length() < 0.35;
     }
+    case SelType::Scanner: {
+        auto* s = _design.findScanner(_selId);
+        auto* part = s ? _design.findPart(s->body) : nullptr;
+        return part && (attachWorld(*part, s->localOffset) - wp).length() < 0.35;
+    }
     default:
         return false;
     }
@@ -175,6 +203,7 @@ bool Editor::pickAny(Vec2 wp, SelType& t, int& id) const {
     if ((id = _design.pickThruster(wp, 0.35)) != -1)   { t = SelType::Thruster; return true; }
     if ((id = _design.pickSensor(wp, 0.35)) != -1)     { t = SelType::Sensor; return true; }
     if ((id = _design.pickRaySensor(wp, 0.3)) != -1)   { t = SelType::RaySensor; return true; }
+    if ((id = _design.pickScanner(wp, 0.3)) != -1)     { t = SelType::Scanner; return true; }
     t = SelType::None; id = -1;
     return false;
 }
@@ -206,6 +235,10 @@ void Editor::beginMoveDrag(Vec2 wp) {
         if (auto* s = _design.findSensor(_selId))
             if (auto* part = _design.findPart(s->body)) _dragStartPartPos = attachWorld(*part, s->localOffset);
         break;
+    case SelType::Scanner:
+        if (auto* s = _design.findScanner(_selId))
+            if (auto* part = _design.findPart(s->body)) _dragStartPartPos = attachWorld(*part, s->localOffset);
+        break;
     case SelType::RaySensor:
         if (auto* s = _design.findRaySensor(_selId))
             if (auto* part = _design.findPart(s->body)) _dragStartPartPos = attachWorld(*part, s->localOffset);
@@ -218,6 +251,19 @@ void Editor::beginMoveDrag(Vec2 wp) {
 }
 
 void Editor::beginHandleDrag(int handle, Vec2 wp) {
+    if (handle == kJointAxisHandle) {
+        Vec2 anchor, h;
+        auto* j = _design.findJoint(_selId);
+        if (!j || !jointAxisHandle(anchor, h)) return;
+        _draggingPart = true;
+        _dragHandle = handle;
+        _dragMode = DragMode::Rotate;
+        _dragStartWorld = wp;
+        _dragStartPartPos = anchor;   // pivot
+        _dragStartAxis = j->axisAngle;
+        _dragStartMouseAngle = std::atan2(wp.y - anchor.y, wp.x - anchor.x);
+        return;
+    }
     if (handle == kThrusterRotateHandle) {
         Vec2 base, tip, h;
         auto* t = _design.findThruster(_selId);
@@ -241,18 +287,32 @@ void Editor::beginHandleDrag(int handle, Vec2 wp) {
     _dragMode = h->kind == HandleKind::Rotate ? DragMode::Rotate : DragMode::Resize;
     _dragStartWorld = wp;
     _dragStartPart = *p;
+    _dragStartVerts = p->verts;
     _dragStartMouseAngle = std::atan2(wp.y - p->pos.y, wp.x - p->pos.x);
     _dragStartJointAnchors.clear();
     for (auto& j : _design.joints)
         if (j.bodyA == p->id || j.bodyB == p->id) _dragStartJointAnchors[j.id] = j.anchor;
-    _dragStartThrusterOff.clear(); _dragStartSensorOff.clear(); _dragStartRayOff.clear();
+    _dragStartThrusterOff.clear(); _dragStartSensorOff.clear(); _dragStartRayOff.clear(); _dragStartScanOff.clear();
     for (auto& t : _design.thrusters)  if (t.body == p->id) _dragStartThrusterOff[t.id] = t.localOffset;
     for (auto& s : _design.sensors)    if (s.body == p->id) _dragStartSensorOff[s.id] = s.localOffset;
     for (auto& s : _design.raySensors) if (s.body == p->id) _dragStartRayOff[s.id] = s.localOffset;
+    for (auto& s : _design.scanners)   if (s.body == p->id) _dragStartScanOff[s.id] = s.localOffset;
 }
 
 // Everything is recomputed from the start-of-drag snapshot so nothing drifts.
 void Editor::updateHandleDrag(Vec2 wp, bool shift) {
+    if (_dragHandle == kJointAxisHandle) {
+        auto* j = _design.findJoint(_selId);
+        auto* a = j ? _design.findPart(j->bodyA) : nullptr;
+        if (!a) return;
+        const Vec2 pivot = _dragStartPartPos;
+        const double d = std::atan2(wp.y - pivot.y, wp.x - pivot.x) - _dragStartMouseAngle;
+        // Shift snaps the axis' world direction to 15 degrees.
+        double world = a->angle + _dragStartAxis + d;
+        if (shift) world = std::round(world / kSnap) * kSnap;
+        j->axisAngle = std::remainder(world - a->angle, 2.0 * M_PI);
+        return;
+    }
     if (_dragHandle == kThrusterRotateHandle) {
         auto* t = _design.findThruster(_selId);
         if (!t) return;
@@ -286,6 +346,18 @@ void Editor::updateHandleDrag(Vec2 wp, bool shift) {
             j.anchor = p0.pos + (it->second - p0.pos).rotated(d);
             refreshJointLocals(j, _design.findPart(j.bodyA), _design.findPart(j.bodyB));
         }
+        return;
+    }
+
+    if (h.kind == HandleKind::Vertex) {
+        // Move one polygon corner (part-local); the hull is rebuilt on release.
+        const int vi = _dragHandle - kVertexHandleBase;
+        if (vi < 0 || vi >= (int)p->verts.size() || vi >= (int)_dragStartVerts.size()) return;
+        const Vec2 mStart = toLocalSpace(_dragStartWorld - p0.pos, p0.angle);
+        const Vec2 m = toLocalSpace(wp - p0.pos, p0.angle);
+        Vec2 v = _dragStartVerts[vi] + (m - mStart);
+        if (shift) v = Vec2(std::round(v.x / 0.05) * 0.05, std::round(v.y / 0.05) * 0.05);
+        p->verts[vi] = v;
         return;
     }
 
@@ -326,8 +398,13 @@ void Editor::updateHandleDrag(Vec2 wp, bool shift) {
                 centreLocal.y = fixed + h.sign.y * hgt * 0.5;
             }
         }
+        if (p0.shape == DesignPart::Capsule) w = std::max(w, hgt); // length includes the caps
         p->width = w; p->height = hgt;
         rx = w / p0.width; ry = hgt / p0.height;
+        if (p0.shape == DesignPart::Polygon) {
+            p->verts = _dragStartVerts;
+            for (auto& v : p->verts) v = Vec2(v.x * rx, v.y * ry);
+        }
     }
     p->pos = p0.pos + centreLocal.rotated(p0.angle);
     p->angle = p0.angle;
@@ -336,6 +413,7 @@ void Editor::updateHandleDrag(Vec2 wp, bool shift) {
     for (auto& t : _design.thrusters)  { auto it = _dragStartThrusterOff.find(t.id); if (it != _dragStartThrusterOff.end()) { t.localOffset = scale(it->second); syncLiveThruster(t.id); } }
     for (auto& s : _design.sensors)    { auto it = _dragStartSensorOff.find(s.id);   if (it != _dragStartSensorOff.end())   s.localOffset = scale(it->second); }
     for (auto& s : _design.raySensors) { auto it = _dragStartRayOff.find(s.id);      if (it != _dragStartRayOff.end())      s.localOffset = scale(it->second); }
+    for (auto& s : _design.scanners)   { auto it = _dragStartScanOff.find(s.id);     if (it != _dragStartScanOff.end())     s.localOffset = scale(it->second); }
     for (auto& j : _design.joints) {
         auto it = _dragStartJointAnchors.find(j.id);
         if (it == _dragStartJointAnchors.end()) continue;
@@ -360,7 +438,7 @@ void Editor::updateHover() {
                           uiY >= lm.canvasY() && uiY <= lm.canvasY() + lm.canvasH();
 
     auto handleCursor = [&](int id) {
-        if (id == kThrusterRotateHandle) return GLFW_CROSSHAIR_CURSOR;
+        if (id == kThrusterRotateHandle || id == kJointAxisHandle) return GLFW_CROSSHAIR_CURSOR;
         auto* p = _design.findPart(_selId);
         if (!p) return 0;
         auto hs = partHandles(*p);
@@ -368,6 +446,7 @@ void Editor::updateHover() {
         if (!hp) return 0;
         const PartHandle& h = *hp;
         if (h.kind == HandleKind::Rotate) return GLFW_CROSSHAIR_CURSOR;
+        if (h.kind == HandleKind::Vertex) return GLFW_HAND_CURSOR;
         const Vec2 d = h.world - p->pos;  // screen y-up has the same handedness as world
         if (h.kind == HandleKind::Corner) return d.x * d.y < 0 ? GLFW_RESIZE_NWSE_CURSOR : GLFW_RESIZE_NESW_CURSOR;
         return std::fabs(d.x) >= std::fabs(d.y) ? GLFW_RESIZE_EW_CURSOR : GLFW_RESIZE_NS_CURSOR;
@@ -387,7 +466,8 @@ void Editor::updateHover() {
         if (_hoverHandle >= 0) { _canvasCursor = handleCursor(_hoverHandle); return; }
         if (hitSelected(wp)) { _canvasCursor = GLFW_RESIZE_ALL_CURSOR; return; }
         if (pickAny(wp, _hoverType, _hoverId)) _canvasCursor = GLFW_POINTING_HAND_CURSOR;
-    } else if (_tool == Tool::AddJoint || _tool == Tool::AddThruster || _tool == Tool::AddSensor || _tool == Tool::AddRaySensor) {
+    } else if (_tool != Tool::AddBox && _tool != Tool::AddCircle && _tool != Tool::AddCapsule && _tool != Tool::AddPolygon) {
+        // Attach tools (joints, actuators, sensors, presets) hover their host part.
         // Attachment tools target a part.
         int pid = _design.pickPart(wp, 0.12);
         if (pid != -1) { _hoverType = SelType::Part; _hoverId = pid; }
@@ -428,6 +508,11 @@ void Editor::drawHoverHighlight() {
             if (auto* part = _design.findPart(s->body))
                 _renderer.drawCircleOutline(attachWorld(*part, s->localOffset), 0.1 + ring, kHovR, kHovG, kHovB, 1.0, 2.5);
         break;
+    case SelType::Scanner:
+        if (auto* s = _design.findScanner(id))
+            if (auto* part = _design.findPart(s->body))
+                _renderer.drawCircleOutline(attachWorld(*part, s->localOffset), 0.1 + ring, kHovR, kHovG, kHovB, 1.0, 2.5);
+        break;
     default:
         break;
     }
@@ -465,8 +550,36 @@ void Editor::drawThrusterHandle() {
     drawRotateGlyph(_renderer, h, s, hot ? 1.0 : 0.3, 0.85, hot ? 0.2 : 0.95);
 }
 
+void Editor::drawJointAxisHandle() {
+    Vec2 anchor, h;
+    if (_tool != Tool::Select || !jointAxisHandle(anchor, h)) return;
+    const double wpp = worldPerPixel();
+    const bool dragging = _leftDown && _dragMode == DragMode::Rotate && _dragHandle == kJointAxisHandle;
+    const bool hot = dragging || _hoverHandle == kJointAxisHandle;
+    if (dragging) {
+        auto* j = _design.findJoint(_selId);
+        auto* a = j ? _design.findPart(j->bodyA) : nullptr;
+        if (a) {
+            const double rad = (h - anchor).length();
+            const double aStart = a->angle + _dragStartAxis;
+            const double d = std::remainder(a->angle + j->axisAngle - aStart, 2.0 * M_PI);
+            std::vector<Vec2> arc;
+            const int n = std::max(2, (int)(std::fabs(d) / 0.05));
+            for (int i = 0; i <= n; ++i) {
+                const double ang = aStart + d * i / n;
+                arc.push_back(anchor + Vec2(std::cos(ang), std::sin(ang)) * rad);
+            }
+            dashedLine(_renderer, anchor, anchor + Vec2(std::cos(aStart), std::sin(aStart)) * rad, 5.0 * wpp, 1, 1, 1, 0.5);
+            _renderer.drawPolyline(arc, 1.0, 0.85, 0.2, 0.9, 0.9, 2.0);
+        }
+    }
+    const double s = kHandlePx * wpp * (hot ? 1.3 : 1.0);
+    drawRotateGlyph(_renderer, h, s, hot ? 1.0 : 0.3, 0.85, hot ? 0.2 : 0.95);
+}
+
 void Editor::drawPartHandles() {
     if (_selType == SelType::Thruster) { drawThrusterHandle(); return; }
+    if (_selType == SelType::Joint) { drawJointAxisHandle(); return; }
     if (_selType != SelType::Part || _tool != Tool::Select) return;
     auto* p = _design.findPart(_selId);
     if (!p) return;
@@ -525,6 +638,9 @@ void Editor::drawPartHandles() {
         const double s = hot ? hs * 1.3 : hs;
         if (h.kind == HandleKind::Rotate) {
             drawRotateGlyph(_renderer, h.world, s, r, g, b);
+        } else if (h.kind == HandleKind::Vertex) {
+            _renderer.drawCircle(h.world, s * 1.1, 0.07, 0.08, 0.10, 1.0);
+            _renderer.drawCircleOutline(h.world, s * 1.1, hot ? 1.0 : 0.95, hot ? 0.85 : 0.5, hot ? 0.2 : 0.9, 1.0, hot ? 2.5 : 1.5);
         } else {
             _renderer.drawBox(h.world, p->angle, s * 2, s * 2, 0.07, 0.08, 0.10, 1.0);
             _renderer.drawBoxOutline(h.world, p->angle, s * 2, s * 2, r, g, b, 1.0, hot ? 2.5 : 1.5);
@@ -532,6 +648,15 @@ void Editor::drawPartHandles() {
     }
 }
 
+void Editor::debugSelectJoint(int jointId, bool drag, Vec2 delta) {
+    if (!_design.findJoint(jointId)) return;
+    select(SelType::Joint, jointId);
+    Vec2 anchor, h;
+    if (!drag || !jointAxisHandle(anchor, h)) return;
+    beginHandleDrag(kJointAxisHandle, h);
+    updateHandleDrag(h + delta, false);
+    _leftDown = true;
+}
 void Editor::debugSelectThruster(int thrusterId, bool drag, Vec2 delta) {
     if (!_design.findThruster(thrusterId)) return;
     select(SelType::Thruster, thrusterId);
@@ -559,7 +684,14 @@ void Editor::drawDragLabel() {
     if (!_leftDown || !(_dragMode == DragMode::Resize || _dragMode == DragMode::Rotate)) return;
     char buf[64];
     auto* p = _design.findPart(_selId);
-    if (_dragHandle == kThrusterRotateHandle) {
+    if (_dragHandle == kJointAxisHandle) {
+        auto* j = _design.findJoint(_selId);
+        if (!j) return;
+        std::snprintf(buf, sizeof buf, "axis %.1f deg", j->axisAngle * 180.0 / M_PI);
+    } else if (_dragHandle >= kVertexHandleBase && p && _dragHandle - kVertexHandleBase < (int)p->verts.size()) {
+        const Vec2 v = p->verts[_dragHandle - kVertexHandleBase];
+        std::snprintf(buf, sizeof buf, "(%.2f, %.2f)", v.x, v.y);
+    } else if (_dragHandle == kThrusterRotateHandle) {
         auto* t = _design.findThruster(_selId);
         if (!t) return;
         // Angle relative to the host part (0 = part's +x, 90 = part's up).

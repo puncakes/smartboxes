@@ -357,7 +357,7 @@ void UIManager::render(){
     }
 
     // Left panel – parts library replaces old toolbar
-    _libraryPanel.render(*_renderer, lm, _editor->getTool(), _editor->isSimRunning());
+    _libraryPanel.render(*_renderer, lm, _editor->getTool(), _editor->isSimRunning(), _editor->presetId());
 
     drawUIRect(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.statusH(), 0.13,0.14,0.18,1.0);
     drawUIRectOutline(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.statusH(), 0.22,0.23,0.28,1,1);

@@ -168,6 +168,9 @@ void Editor::deleteSelected(){
     } else if (_selType==SelType::RaySensor){
         _design.removeRaySensor(_selId);
         select(SelType::None,-1);
+    } else if (_selType==SelType::Scanner){
+        _design.removeScanner(_selId);
+        select(SelType::None,-1);
     } else if (_selType==SelType::MultiPart){
         deleteSelectedMulti();
     }
@@ -348,6 +351,7 @@ void Editor::restoreSnapshot(const std::string& json){
         case SelType::Thruster: exists = _design.findThruster(_selId) != nullptr; break;
         case SelType::Sensor:   exists = _design.findSensor(_selId) != nullptr; break;
         case SelType::RaySensor: exists = _design.findRaySensor(_selId) != nullptr; break;
+        case SelType::Scanner:  exists = _design.findScanner(_selId) != nullptr; break;
         default: break;
     }
     if (!exists) select(SelType::None,-1);
@@ -722,29 +726,22 @@ std::string Editor::getEditFieldName() const { return _uiManager.getEditFieldNam
 TextEdit* Editor::fieldEdit() { return &_uiManager.fieldEdit(); }
 int Editor::getEditPartId() const { return _uiManager.getEditPartId(); }
 
-void Editor::togglePartShape(int partId){
-    auto* p = _design.findPart(partId);
-    if (!p) return;
-    if (p->shape==DesignPart::Box){
-        double r = std::max(p->width, p->height)*0.5;
-        p->shape = DesignPart::Circle;
-        p->radius = r;
-    } else {
-        p->shape = DesignPart::Box;
-        p->width = p->radius*2;
-        p->height = p->radius*2;
-    }
-}
-
 void Editor::applyEditForPart(DesignPart* p, const std::string& f, double d){
     if (f=="partPosX") p->pos.x=d;
     else if (f=="partPosY") p->pos.y=d;
     else if (f=="partAngle") p->angle=d;
     else if (f=="partMass") { if (d<0.05) d=0.05; p->mass=d; }
-    else if (f=="partFriction") p->friction=std::clamp(d,0.0,1.5);
-    else if (f=="partRestitution") p->restitution=std::clamp(d,0.0,1.0);
-    else if (f=="partWidth") { if (d<0.05) d=0.05; p->width=d; }
-    else if (f=="partHeight") { if (d<0.05) d=0.05; p->height=d; }
+    else if (f=="partFriction") { p->friction=std::clamp(d,0.0,1.5); p->material=PartMaterial::Custom; }
+    else if (f=="partRestitution") { p->restitution=std::clamp(d,0.0,1.0); p->material=PartMaterial::Custom; }
+    else if (f=="partWidth" || f=="partHeight") {
+        if (d<0.05) d=0.05;
+        double& dim = f=="partWidth" ? p->width : p->height;
+        if (p->shape==DesignPart::Polygon && dim > 1e-9)   // scale the corners with the bounds
+            for (auto& v : p->verts) (f=="partWidth" ? v.x : v.y) *= d / dim;
+        dim = d;
+        if (p->shape==DesignPart::Capsule) p->width = std::max(p->width, p->height);
+    }
+    else if (f=="partSides") p->makeRegularPolygon((int)std::lround(d));
     else if (f=="partRadius") { if (d<0.05) d=0.05; p->radius=d; }
     if (f=="partPosX"||f=="partPosY"||f=="partAngle"){
         for (auto& j: _design.joints){
@@ -759,6 +756,13 @@ void Editor::applyEditForJoint(DesignJoint* j, const std::string& f, double d){
     else if (f=="jointMaxSpeed") j->maxMotorSpeed=std::max(0.0,d);
     else if (f=="jointLowerDeg") j->lowerAngle = std::clamp(d, -170.0, 170.0) * M_PI / 180.0;
     else if (f=="jointUpperDeg") j->upperAngle = std::clamp(d, -170.0, 170.0) * M_PI / 180.0;
+    else if (f=="jointServoGain") j->servoGain = std::clamp(d, 0.0, 200.0);
+    else if (f=="jointSpringHz") j->springHz = std::clamp(d, 0.0, 60.0);
+    else if (f=="jointSpringDamping") j->springDamping = std::clamp(d, 0.0, 10.0);
+    else if (f=="jointAxisDeg") j->axisAngle = d * M_PI / 180.0;
+    else if (f=="jointLowerT") j->lowerTranslation = std::clamp(d, -5.0, 5.0);
+    else if (f=="jointUpperT") j->upperTranslation = std::clamp(d, -5.0, 5.0);
+    else if (f=="jointBreakForce") j->breakForce = std::max(0.0, d);
     if (f=="jointAx"||f=="jointAy") refreshJointLocals(*j, _design.findPart(j->bodyA), _design.findPart(j->bodyB));
 }
 void Editor::applyEditForThruster(DesignThruster* t, const std::string& f, double d){
@@ -767,6 +771,9 @@ void Editor::applyEditForThruster(DesignThruster* t, const std::string& f, doubl
     else if (f=="thrusterDirX") t->localDirection.x=d;
     else if (f=="thrusterDirY") t->localDirection.y=d;
     else if (f=="thrusterMaxForce") t->maxForce=std::max(0.0,d);
+    else if (f=="thrusterImpulse") t->impulse=std::clamp(d,0.0,500.0);
+    else if (f=="thrusterCooldown") t->cooldown=std::clamp(d,0.05,60.0);
+    else if (f=="thrusterGimbalDeg") t->gimbalRange=std::clamp(d,0.0,180.0)*M_PI/180.0;
     if (f=="thrusterDirX"||f=="thrusterDirY"){
         double len = std::sqrt(t->localDirection.x*t->localDirection.x + t->localDirection.y*t->localDirection.y);
         if (len>1e-6){ t->localDirection.x/=len; t->localDirection.y/=len; }
@@ -777,6 +784,9 @@ void Editor::applyEditForSensor(DesignSensor* s, const std::string& f, double d)
     if (f=="sensorOffX") s->localOffset.x=d;
     else if (f=="sensorOffY") s->localOffset.y=d;
     else if (f=="sensorRadius") { if (d<0.05) d=0.05; s->radius=d; }
+    else if (f=="sensorGripMinF") s->gripMinFriction=std::clamp(d,0.0,3.0);
+    else if (f=="sensorGripMaxF") s->gripMaxFriction=std::clamp(d,0.0,3.0);
+    else if (f=="sensorGripMaxForce") s->gripMaxForce=std::max(0.0,d);
 }
 
 void Editor::applyEditForRaySensor(DesignRaySensor* s, const std::string& f, double d){
@@ -854,6 +864,7 @@ void Editor::commitPropertyEdit(const std::string& fieldName, const std::string&
     // Train/Terrain tab fields apply regardless of the current selection.
     auto startsWith = [&](const char* p){ return fieldName.rfind(p, 0) == 0; };
     if (fieldName=="gravityY" || startsWith("sim") || startsWith("es") || startsWith("terrain")){ applyEditForGlobal(fieldName, d); return; }
+    if (startsWith("brain")){ applyEditForBrain(fieldName, d); return; }
     if (_selType==SelType::Part){
         auto* p=_design.findPart(partId);
         if (!p) return;
@@ -874,6 +885,10 @@ void Editor::commitPropertyEdit(const std::string& fieldName, const std::string&
         auto* s=_design.findRaySensor(partId);
         if (!s) return;
         applyEditForRaySensor(s, fieldName, d);
+    } else if (_selType==SelType::Scanner){
+        auto* s=_design.findScanner(partId);
+        if (!s) return;
+        applyEditForScanner(s, fieldName, d);
     } else if (_selType==SelType::None){
         applyEditForGlobal(fieldName, d);
     } else if (_selType==SelType::MultiPart){
@@ -1017,6 +1032,8 @@ void Editor::onMouseButton(int button, int action, int mods){
                 return;
             }
             if (_dragSelecting) { handleMarqueeEnd(); _dragSelecting = false; }
+            if (_dragMode==DragMode::Resize && _dragHandle>=kVertexHandleBase && _selType==SelType::Part)
+                if (auto* p=_design.findPart(_selId)) p->normalizePolygon(); // keep it convex
             _leftDown=false; _draggingPart=false; _dragMode=DragMode::None;
         }
     } else if (button==GLFW_MOUSE_BUTTON_RIGHT){
@@ -1066,6 +1083,8 @@ void Editor::handleCanvasClick(Vec2 worldPos, int mods){
         if (sid!=-1){ select(SelType::Sensor, sid); return; }
         int rid = _design.pickRaySensor(worldPos, 0.3);
         if (rid!=-1){ select(SelType::RaySensor, rid); return; }
+        int cid = _design.pickScanner(worldPos, 0.3);
+        if (cid!=-1){ select(SelType::Scanner, cid); return; }
         if (!multiMod) select(SelType::None,-1);
     } else if (_tool==Tool::AddBox){
         int id = _design.addBox(worldPos, 0.6, 0.4, 1.0);
@@ -1073,7 +1092,13 @@ void Editor::handleCanvasClick(Vec2 worldPos, int mods){
     } else if (_tool==Tool::AddCircle){
         int id = _design.addCircle(worldPos, 0.4, 0.8);
         select(SelType::Part, id); _tool=Tool::Select;
-    } else if (_tool==Tool::AddJoint){
+    } else if (_tool==Tool::AddCapsule){
+        int id = _design.addCapsule(worldPos, 0.8, 0.22, 0.8);
+        select(SelType::Part, id); _tool=Tool::Select;
+    } else if (_tool==Tool::AddPolygon){
+        int id = _design.addPolygon(worldPos, 5, 0.6, 1.0);
+        select(SelType::Part, id); _tool=Tool::Select;
+    } else if (_tool==Tool::AddJoint || _tool==Tool::AddPiston || _tool==Tool::AddWheel){
         int pid = _design.pickPart(worldPos, 0.12);
         if (pid==-1) return;
         if (_jointFirstBody==-1){
@@ -1091,17 +1116,41 @@ void Editor::handleCanvasClick(Vec2 worldPos, int mods){
                     if (d1>3 && d2>3) anchor = (a->pos + b->pos)*0.5;
                 }
                 int jid = _design.addJoint(_jointFirstBody, second, anchor);
+                if (auto* j = _design.findJoint(jid); j && a && b && _tool != Tool::AddJoint){
+                    if (_tool == Tool::AddPiston){
+                        // Slide along A -> B (in A's frame), +-0.15 m stroke.
+                        Vec2 d = b->pos - a->pos;
+                        j->type = DesignJoint::Type::Piston;
+                        j->axisAngle = (d.length() > 1e-6 ? std::atan2(d.y, d.x) : -M_PI / 2) - a->angle;
+                        j->limitEnabled = true;
+                        j->lowerTranslation = -0.15; j->upperTranslation = 0.15;
+                        j->maxForce = 100.0; j->maxMotorSpeed = 2.0;
+                    } else {
+                        // Suspension travels along world up; B spins freely.
+                        j->type = DesignJoint::Type::Wheel;
+                        j->axisAngle = M_PI / 2 - a->angle;
+                        j->lowerTranslation = -0.1; j->upperTranslation = 0.1;
+                        j->springHz = 5.0; j->springDamping = 0.7;
+                        j->maxForce = 20.0; j->maxMotorSpeed = 15.0;
+                    }
+                }
                 if (jid!=-1){ std::cout<<"Created joint "<<jid<<" between "<<_jointFirstBody<<" and "<<second<<"\n"; select(SelType::Joint, jid); }
             }
             _jointFirstBody=-1; _tool=Tool::Select;
         }
-    } else if (_tool==Tool::AddThruster){
+    } else if (_tool==Tool::AddThruster || _tool==Tool::AddJumpPad){
         int pid = _design.pickPart(worldPos, 0.12);
         if (pid==-1) return;
         auto* part=_design.findPart(pid); if (!part) return;
         Vec2 local = toLocalSpace(worldPos - part->pos, part->angle);
         Vec2 dir(0,1);
         int tid = _design.addThruster(pid, local, dir);
+        if (_tool==Tool::AddJumpPad)
+            if (auto* t = _design.findThruster(tid)){
+                // Nozzle points down in world space, so the kick goes up.
+                t->localDirection = Vec2(0,-1).rotated(-part->angle);
+                t->mode = DesignThruster::Mode::Impulse;
+            }
         if (tid!=-1){ select(SelType::Thruster, tid); std::cout<<"Added thruster "<<tid<<" to body "<<pid<<"\n"; }
         _tool=Tool::Select;
     } else if (_tool==Tool::AddSensor){
@@ -1119,6 +1168,23 @@ void Editor::handleCanvasClick(Vec2 worldPos, int mods){
         Vec2 local = toLocalSpace(worldPos - part->pos, part->angle);
         int rid = _design.addRaySensor(pid, local);
         if (rid!=-1){ select(SelType::RaySensor, rid); std::cout<<"Added ray sensor "<<rid<<" to body "<<pid<<"\n"; }
+        _tool=Tool::Select;
+    } else if (_tool==Tool::AddScanner){
+        int pid = _design.pickPart(worldPos, 0.12);
+        if (pid==-1) return;
+        auto* part=_design.findPart(pid); if (!part) return;
+        int cid = _design.addScanner(pid, toLocalSpace(worldPos - part->pos, part->angle));
+        if (cid!=-1) select(SelType::Scanner, cid);
+        _tool=Tool::Select;
+    } else if (_tool==Tool::PlacePreset){
+        int pid = _design.pickPart(worldPos, 0.12);
+        if (pid==-1) return;
+        RobotDesign::Preset kind = RobotDesign::Preset::Tail;
+        if (_presetId=="preset_wheels") kind = RobotDesign::Preset::WheelPair;
+        else if (_presetId=="preset_piston_leg") kind = RobotDesign::Preset::PistonLeg;
+        else if (_presetId=="preset_spring_foot") kind = RobotDesign::Preset::SpringFoot;
+        int first = _design.insertPreset(kind, pid, worldPos);
+        if (first!=-1) select(SelType::Part, first);
         _tool=Tool::Select;
     }
 }
@@ -1209,6 +1275,11 @@ void Editor::updateDrag(Vec2 worldPos){
         auto* part=_design.findPart(s->body); if (!part) return;
         Vec2 newWorldPos = _dragStartPartPos + delta;
         s->localOffset = toLocalSpace(newWorldPos - part->pos, part->angle);
+    } else if (_selType==SelType::Scanner){
+        auto* s=_design.findScanner(_selId); if (!s) return;
+        auto* part=_design.findPart(s->body); if (!part) return;
+        Vec2 newWorldPos = _dragStartPartPos + delta;
+        s->localOffset = toLocalSpace(newWorldPos - part->pos, part->angle);
     }
 }
 
@@ -1262,9 +1333,9 @@ void Editor::onKey(int key, int scancode, int action, int mods){
     if (key==GLFW_KEY_L && action==GLFW_PRESS) { cyclePreviewMode(); }
     if ((mods & GLFW_MOD_CONTROL) && key==GLFW_KEY_D){
         if (_selType==SelType::Part){
-            auto* p=_design.findPart(_selId); if (p){ Vec2 newPos = p->pos + Vec2(0.5,0.5); int nid=-1; if (p->shape==DesignPart::Box) nid=_design.addBox(newPos,p->width,p->height,p->mass); else nid=_design.addCircle(newPos,p->radius,p->mass); auto* np=_design.findPart(nid); if (np){ np->angle=p->angle; np->friction=p->friction; np->restitution=p->restitution; np->name=p->name+"_copy"; } select(SelType::Part,nid); }
+            auto* p=_design.findPart(_selId); if (p){ const DesignPart src=*p; int nid=_design.duplicatePart(src, src.pos + Vec2(0.5,0.5)); select(SelType::Part,nid); }
         } else if (_selType==SelType::MultiPart){
-            std::vector<int> newIds; for (int pid : _multiSelectedIds){ auto* p=_design.findPart(pid); if (!p) continue; Vec2 newPos = p->pos + Vec2(0.5,0.5); int nid=-1; if (p->shape==DesignPart::Box) nid=_design.addBox(newPos,p->width,p->height,p->mass); else nid=_design.addCircle(newPos,p->radius,p->mass); auto* np=_design.findPart(nid); if (np){ np->angle=p->angle; np->friction=p->friction; np->restitution=p->restitution; np->name=p->name+"_copy"; } newIds.push_back(nid); } _multiSelectedIds = newIds; if (newIds.size()==1) select(SelType::Part, newIds[0]);
+            std::vector<int> newIds; for (int pid : _multiSelectedIds){ auto* p=_design.findPart(pid); if (!p) continue; const DesignPart src=*p; int nid=_design.duplicatePart(src, src.pos + Vec2(0.5,0.5)); newIds.push_back(nid); } _multiSelectedIds = newIds; if (newIds.size()==1) select(SelType::Part, newIds[0]);
         }
     }
     if (key==GLFW_KEY_A && (mods & GLFW_MOD_CONTROL)){
@@ -1758,7 +1829,7 @@ void Editor::renderWorld(){
             }
             if (j.breakForce > 0.0) _renderer.drawCircleOutline(j.anchor, 0.17, 1.0,0.35,0.25, 0.7*a, 1.0);
         }
-        if (_tool==Tool::AddJoint && _jointFirstBody!=-1){
+        if ((_tool==Tool::AddJoint || _tool==Tool::AddPiston || _tool==Tool::AddWheel) && _jointFirstBody!=-1){
             auto* p=_design.findPart(_jointFirstBody);
             if (p){ _renderer.drawCircle(p->pos, p->boundRadius()*1.05, 0.2,1.0,0.4,0.6); _renderer.drawLine(p->pos, _lastWorldPos, 0.2,1.0,0.4,0.7,2.0); }
         }

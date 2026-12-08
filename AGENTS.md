@@ -20,7 +20,8 @@ cmake -S . -B build && cmake --build build -j
 - `src/physics.*` is a thin **Box2D 3.x wrapper** (also static terrain chains, ray casts, ground-contact counting).
 - **New .cpp files must be added to `SOURCES` in `CMakeLists.txt`** (no globbing).
 - No test suite; verify by building and running (headless mode is the quickest smoke test).
-  Visual check without interacting: `./build/neuralmech --design X --terrain-gen stairs --screenshot out.png [--screenshot-run --screenshot-frames 300]`; `--screenshot-select ID[:HANDLE:DX:DY]` pre-selects a part (and simulates dragging a resize/rotate handle; ids in `editor_handles.cpp`); `tID[:DX:DY]` does the same for a thruster's rotate handle.
+  Visual check without interacting: `./build/neuralmech --design X --terrain-gen stairs --screenshot out.png [--screenshot-run --screenshot-frames 300]`; `--screenshot-select ID[:HANDLE:DX:DY]` pre-selects a part (and simulates dragging a resize/rotate/vertex handle; ids in `editor_handles.cpp`); `tID[:DX:DY]` does the same for a thruster's rotate handle, `jID[:DX:DY]` for a piston/wheel axis handle; `xID`/`yID`/`sID` select a contact sensor / ray sensor / scanner.
+  `--check-design F` prints a design's input/output channels and its re-saved JSON (round-trip checks).
 
 ## Layout (`src/`)
 | Path | Purpose |
@@ -28,7 +29,7 @@ cmake -S . -B build && cmake --build build -j
 | `main.cpp` | CLI parsing, mode selection (real-time / headless / editor) |
 | `mech_math.*` | Vec2/Mat3/Mat4/Rng |
 | `physics.*` | Body/Joint/Thruster over Box2D; `ownerId != -1` robots don't collide with each other |
-| `robot/` | Robot built from a design; sensors → network → motors/thrusters. `input_layout.*` is the single source of network input count/order/names |
+| `robot/` | Robot built from a design; sensors → network → motors/thrusters. `input_layout.*` is the single source of network input **and output** count/order/names (`buildInputLayout`, `buildOutputLayout`) |
 | `terrain/` | `TerrainDesign` (polylines, obstacles, spawn/finish/killY, JSON) and seeded `terrain_generator` |
 | `simulation*.*`, `champion_replay.*` | Population sim loop, runner, best-genome replay |
 | `evolution/` | Strategy abstraction: `IEvolutionStrategy`, `INetwork`, `strategy_factory`, `EvoStrategyType` (NEAT, OpenAI-ES), `fitness_config` |
@@ -36,12 +37,12 @@ cmake -S . -B build && cmake --build build -j
 | `evolution/openai_es/` | OpenAI-ES strategy with `mlp_network` |
 | `render/renderer.*` | Immediate-mode GL drawing helpers (unified draw helpers live here) |
 | `render/render_settings.*` | GL-free `RenderSettings` (per-layer visible/opacity, population/color modes, overlays), JSON persisted to `render_settings.json` |
-| `editor/` | Editor app, `robot_design` (JSON serialization), `ui_text` |
+| `editor/` | Editor app, `robot_design` (JSON serialization, presets), `editor_handles` (canvas handles), `editor_actions` (properties-panel `act:` buttons and newer fields), `ui_text` |
 | `editor/ui/` | Hand-rolled UI: widgets, menu bar, toolbar, properties/library panels, render panel (Render tab of the right panel), file dialog, fitness editor, status bar; `*_layout` files compute geometry |
 | `evolution/network_io.*` | Save/load a single network (NEAT genome or ES MLP) as `neuralmech-network` JSON |
 | `util/mini_json.*` | Self-written JSON parser/writer |
 
-Root JSON files: `robot.json` / `example_robot.json` / `example_robot_vision.json` (robot designs), `fitness_*.json` (fitness configs), `terrain_*.json` (terrains).
+Root JSON files: `robot.json` / `example_robot.json` / `example_robot_vision.json` / `example_robot_advanced.json` (robot designs; the last uses every part/sensor/actuator type), `fitness_*.json` (fitness configs), `terrain_*.json` (terrains).
 
 ## Conventions
 - Namespace `mech`, `#pragma once`, snake_case filenames, PascalCase types, camelCase methods.
@@ -50,8 +51,18 @@ Root JSON files: `robot.json` / `example_robot.json` / `example_robot_vision.jso
   `evolution_strategy_type.h` (name + string parsing), register in `strategy_factory.cpp`, add to CMake.
   To support saved networks, also add the network type to `network_io.cpp` and override `seedFrom()`.
 - Network inputs: add a channel kind in `robot/input_layout.h`, emit it in `buildInputLayout()`, compute
-  it in `Robot::getInputs()`. If the meaning of existing inputs changes, bump `kInputLayoutVersion`
-  (saved networks record it and mismatches are rejected).
+  it in `Robot::getInputs()`. Outputs likewise: `OutputChannel` / `buildOutputLayout()` /
+  `Robot::applyOutputs()`. Optional channels are appended after the original ones and only emitted
+  when enabled, so designs without them keep the exact old layout (no version bump needed). If the
+  meaning of existing inputs changes, bump `kInputLayoutVersion` (saved networks record it and
+  mismatches are rejected).
+- Per-step robot state (clock, energy, cooldowns, grips, joint breaking) advances in
+  `Robot::applyOutputs()`, which every loop calls once per step; `ChampionReplay` never calls
+  `updateScore()`.
+- `world->joints` entries are never removed at runtime (robots hold indices): broken joints and grip
+  welds use `PhysicsWorld::breakJoint()` / `reviveJoint()`.
+- Properties-panel toggles/cycles for design items use button ids `act:<name>`, handled by
+  `Editor::designAction()` / `designActionOn()` in `editor/editor_actions.cpp`.
 - Robots spawn at `TerrainDesign::spawnOffset()`; designs are authored relative to the legacy ground top
   (`kLegacyGroundTop = -0.1`). Height/fall fitness terms are terrain-relative via `FitnessSample::groundOffset`.
 - Loaded NEAT genomes must go through `NEATGenome::claimFreshInnovations()` before joining a population

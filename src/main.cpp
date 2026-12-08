@@ -107,7 +107,9 @@ int main(int argc, char** argv) {
                       << "  --screenshot F   Editor: save a PNG of the window after N frames, then quit\n"
                       << "  --screenshot-frames N  Frames before the screenshot (default 60)\n"
                       << "  --screenshot-run Start a run before taking the screenshot\n"
-                      << "  --screenshot-select ID[:H:DX:DY]  Select part ID (and drag handle H by DX,DY); tID[:DX:DY] = thruster\n"
+                      << "  --screenshot-select ID[:H:DX:DY]  Select part ID (and drag handle H by DX,DY); tID[:DX:DY] = thruster;\n"
+                      << "                   jID[:DX:DY] = piston/wheel joint (drags its axis handle);\n"
+                      << "                   xID / yID / sID = contact sensor / ray sensor / scanner\n"
                       << "  --check-design F Print the design's network inputs/outputs (stderr) and its\n"
                       << "                   re-saved JSON (stdout), then exit\n"
                       << "  --fitness FILE   Fitness config JSON for --headless (default: max height x10)\n"
@@ -254,7 +256,13 @@ int main(int argc, char** argv) {
     if (!screenshotPath.empty()) editor.setScreenshot(screenshotPath, screenshotFrames, screenshotRun);
     if (!screenshotSelect.empty()) {
         int id = -1, h = -1; double dx = 0, dy = 0;
-        if (screenshotSelect[0] == 't') {   // thruster: tID[:DX:DY] drags its rotate handle
+        const char k = screenshotSelect[0];
+        if ((k == 'x' || k == 'y' || k == 's') && std::sscanf(screenshotSelect.c_str() + 1, "%d", &id) == 1) {
+            editor.debugSelect(k == 'x' ? SelType::Sensor : k == 'y' ? SelType::RaySensor : SelType::Scanner, id);
+        } else if (screenshotSelect[0] == 'j') {   // joint: jID[:DX:DY] drags its axis handle
+            const int n = std::sscanf(screenshotSelect.c_str() + 1, "%d:%lf:%lf", &id, &dx, &dy);
+            if (n >= 1) editor.debugSelectJoint(id, n >= 3, Vec2(dx, dy));
+        } else if (screenshotSelect[0] == 't') {   // thruster: tID[:DX:DY] drags its rotate handle
             const int n = std::sscanf(screenshotSelect.c_str() + 1, "%d:%lf:%lf", &id, &dx, &dy);
             if (n >= 1) editor.debugSelectThruster(id, n >= 3, Vec2(dx, dy));
         } else if (std::sscanf(screenshotSelect.c_str(), "%d:%d:%lf:%lf", &id, &h, &dx, &dy) >= 1)

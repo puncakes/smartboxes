@@ -43,6 +43,8 @@ public:
     // dragging that handle by `delta` (world units) so the indicators show.
     void debugSelectPart(int partId, int handle, Vec2 delta);
     void debugSelectThruster(int thrusterId, bool drag, Vec2 delta);  // --screenshot-select tID[:DX:DY]
+    void debugSelectJoint(int jointId, bool drag, Vec2 delta);        // --screenshot-select jID[:DX:DY]
+    void debugSelect(SelType t, int id) { select(t, id); }            // --screenshot-select xID / yID / sID
     // Flat = the legacy flat ground; other types enable the generator.
     void setTerrainType(TerrainGenType type);
     void newTerrainSeed();
@@ -116,7 +118,10 @@ public:
     void zoomOut();
     void commitPropertyEdit(const std::string& fieldName, const std::string& value, int partId);
     void beginEditField(const std::string& fieldName, const std::string& currentValue, int partId, bool selectAll = true);
-    void togglePartShape(int partId);
+    void togglePartShape(int partId);   // cycles Box -> Circle -> Capsule -> Polygon
+    // Properties-panel "act:<name>" buttons (editor_actions.cpp).
+    void designAction(const std::string& name);
+    bool designActionOn(const std::string& name) const;
 
     // Best-robot preview window
     void togglePreview() { _previewVisible = !_previewVisible; }
@@ -150,6 +155,9 @@ public:
     Tool getTool() const { return _tool; }
     Tool& getToolRef() { return _tool; }
     int getJointFirstBody() const { return _jointFirstBody; }
+    // Library preset placed by Tool::PlacePreset ("preset_tail", ...).
+    void setPreset(const std::string& id) { _presetId = id; }
+    const std::string& presetId() const { return _presetId; }
     Vec2 getLastWorldPos() const { return _lastWorldPos; }
     bool isSimRunning() const { return _simRunner.isRunning(); }
     bool isEditingField() const;
@@ -218,6 +226,7 @@ private:
     // Tool
     Tool _tool = Tool::Select;
     int _jointFirstBody = -1;
+    std::string _presetId;
 
     // Dragging / panning
     bool _leftDown = false;
@@ -238,15 +247,23 @@ private:
     int _canvasCursor = 0;
     enum class DragMode { None, Move, Resize, Rotate };
     DragMode _dragMode = DragMode::None;
-    enum class HandleKind { Corner, Edge, Radius, Rotate };
+    enum class HandleKind { Corner, Edge, Radius, Rotate, Vertex };
     struct PartHandle { int id; HandleKind kind; Vec2 sign; Vec2 world; }; // id stable per handle; sign: local axis signs (-1/0/1)
     int _hoverHandle = -1;
     int _dragHandle = -1;
     DesignPart _dragStartPart;
     double _dragStartMouseAngle = 0.0;
-    std::unordered_map<int, Vec2> _dragStartThrusterOff, _dragStartSensorOff, _dragStartRayOff;
+    std::unordered_map<int, Vec2> _dragStartThrusterOff, _dragStartSensorOff, _dragStartRayOff, _dragStartScanOff;
     // Selected thruster's rotate handle (handle id kThrusterRotateHandle).
     static constexpr int kThrusterRotateHandle = 10;
+    // Selected piston/wheel joint's slide-axis handle.
+    static constexpr int kJointAxisHandle = 11;
+    // Polygon vertex i has handle id kVertexHandleBase + i.
+    static constexpr int kVertexHandleBase = 20;
+    double _dragStartAxis = 0.0;
+    std::vector<Vec2> _dragStartVerts;
+    bool jointAxisHandle(Vec2& anchor, Vec2& handle) const; // world positions
+    void drawJointAxisHandle();
     Vec2 _dragStartThrusterDir;
     bool thrusterRotateHandle(Vec2& base, Vec2& tip, Vec2& handle) const; // world positions
     void drawThrusterHandle();
@@ -332,6 +349,8 @@ private:
     void applyEditForThruster(DesignThruster* t, const std::string& f, double d);
     void applyEditForSensor(DesignSensor* s, const std::string& f, double d);
     void applyEditForRaySensor(DesignRaySensor* s, const std::string& f, double d);
+    void applyEditForScanner(DesignScanner* s, const std::string& f, double d);
+    void applyEditForBrain(const std::string& f, double d);
     void applyEditForGlobal(const std::string& f, double d);
     void syncLiveThruster(int designThrusterId);
 

@@ -14,7 +14,8 @@ class LibraryPanel {
 public:
     LibraryPanel();
 
-    void render(Renderer& renderer, const LayoutMetrics& layout, Tool currentTool, bool isSimRunning);
+    void render(Renderer& renderer, const LayoutMetrics& layout, Tool currentTool, bool isSimRunning,
+                const std::string& activePreset = "");
 
     bool handleMouseButton(Editor& editor, int button,int action,int mods,double mx,double my, const LayoutMetrics& layout);
     bool handleKey(int key,int scancode,int action,int mods, GLFWwindow* window);

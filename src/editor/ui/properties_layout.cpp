@@ -72,6 +72,13 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         out.buttons.push_back(Button{id, label, r});
         curY -= lm.gapL();
     };
+    // Toggle/cycle button handled by Editor::designAction ("act:<name>").
+    auto actButton = [&](const std::string& name, const std::string& label){ fullButton("act:" + name, label); };
+    // Network cost of the selected item.
+    auto ioNote = [&](int in, int outs){
+        note("Network: +" + std::to_string(in) + " input" + (in==1?"":"s") + ", +" +
+             std::to_string(outs) + " output" + (outs==1?"":"s"));
+    };
     // Collapsible section header; returns true when open. Sections with more
     // than `autoCollapse` items start collapsed until toggled.
     auto section = [&](const std::string& id, const std::string& title, int count = -1, int autoCollapse = 1000)->bool{
@@ -282,17 +289,41 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
                     addRow(p.id, SelType::Part, partName(design, p.id) + (p.id == 0 ? "  (chest)" : ""));
             }
             curY -= lm.gapXS();
-            const int nAttach = (int)(design->joints.size() + design->thrusters.size() + design->sensors.size() + design->raySensors.size());
+            const int nAttach = (int)(design->joints.size() + design->thrusters.size() + design->sensors.size() +
+                                      design->raySensors.size() + design->scanners.size());
             if (section("attach", "Attachments", nAttach, 8)) {
                 for (auto& j : design->joints)
-                    addRow(j.id, SelType::Joint, "Hinge  " + partName(design, j.bodyA) + " - " + partName(design, j.bodyB));
+                    addRow(j.id, SelType::Joint, std::string(jointTypeName(j.type)) + "  " + partName(design, j.bodyA) + " - " + partName(design, j.bodyB));
                 for (auto& t : design->thrusters)
-                    addRow(t.id, SelType::Thruster, "Thruster  on " + partName(design, t.body));
+                    addRow(t.id, SelType::Thruster, std::string(t.mode == DesignThruster::Mode::Impulse ? "Jump pad" : "Thruster") + "  on " + partName(design, t.body));
                 for (auto& s : design->sensors)
-                    addRow(s.id, SelType::Sensor, "Contact  on " + partName(design, s.body));
+                    addRow(s.id, SelType::Sensor, std::string(s.senseAccel && !s.senseForce && !s.senseSlope && !s.senseHeight && s.grip == DesignSensor::Grip::None
+                                                              ? "Sensor (IMU)" : "Contact") + "  on " + partName(design, s.body));
                 for (auto& s : design->raySensors)
                     addRow(s.id, SelType::RaySensor, "Rays x" + std::to_string(s.count) + "  on " + partName(design, s.body));
+                for (auto& s : design->scanners)
+                    addRow(s.id, SelType::Scanner, "Scanner x" + std::to_string(s.count) + "  on " + partName(design, s.body));
                 if (nAttach == 0) note("Add hinges/sensors from the library.");
+            }
+            curY -= lm.gapXS();
+            const BrainConfig& b = design->brain;
+            if (section("brain", "Brain extras", -1)) {
+                addField("brainClockCount", "Clocks:", curY, std::to_string(b.clockCount), -1, lm.wPct(12)); curY -= lm.gapL();
+                if (b.clockCount > 0) {
+                    addField("brainClockHz", "Clock Hz:", curY, fmt(b.clockHz,2), -1, lm.wPct(12)); curY -= lm.gapL();
+                    actButton("clockEvolve", b.clockEvolve ? "Clock rate: evolved (+1 out)" : "Clock rate: fixed");
+                }
+                addField("brainMemory", "Memory:", curY, std::to_string(b.memoryCells), -1, lm.wPct(12)); curY -= lm.gapL();
+                actButton("goalCompass", b.goalCompass ? "Goal compass: On" : "Goal compass: Off");
+                actButton("energy", b.energyEnabled ? "Energy budget: On" : "Energy budget: Off");
+                if (b.energyEnabled) {
+                    addField("brainEnergyCap", "Cap (J):", curY, fmt(b.energyCapacity,0), -1, lm.wPct(12)); curY -= lm.gapL();
+                    addField("brainEnergyRegen", "Regen J/s:", curY, fmt(b.energyRegen,1), -1, lm.wPct(12)); curY -= lm.gapL();
+                    addField("brainThrustEnergy", "J/(N*s):", curY, fmt(b.thrusterEnergy,2), -1, lm.wPct(12)); curY -= lm.gapL();
+                    note("Empty battery stops motors/thrust.");
+                }
+                ioNote(2*b.clockCount + b.memoryCells + (b.goalCompass?3:0) + (b.energyEnabled?1:0),
+                       b.memoryCells + (b.clockCount > 0 && b.clockEvolve ? 1 : 0));
             }
             curY -= lm.gapXS();
             note("Inputs " + std::to_string(std::max(4, design->inputCountNeeded())) + "  /  outputs " +
@@ -311,10 +342,11 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         out.lines.push_back(Line{out.px+lm.wPct(10), curY+lm.hPct(8), out.px+lm.rightPanelW()-lm.wPct(10), curY+lm.hPct(8), 0.25,0.26,0.32,1});
         out.statics.push_back(StaticText{"Shape:", out.px+lm.wPct(10), curY, lm.fontSmall(), 0.7,0.71,0.76});
         // Shape value at px+100
-        out.statics.push_back(StaticText{p->shape==DesignPart::Box?"Box":"Circle", out.px+lm.wPct(100), curY, lm.fontBody(), 0.9,0.92,0.95});
+        static const char* kShapeName[] = {"Box", "Circle", "Capsule", "Polygon"};
+        out.statics.push_back(StaticText{kShapeName[p->shape], out.px+lm.wPct(100), curY, lm.fontBody(), 0.9,0.92,0.95});
         {
             UIRect tog{out.px+lm.wPct(160), curY-lm.hPct(2), lm.wPct(50), lm.hPct(14)};
-            out.buttons.push_back(Button{"toggleShape", "Toggle", tog});
+            out.buttons.push_back(Button{"act:shapeCycle", "Next", tog});
         }
         curY -= lm.gapL();
         out.statics.push_back(StaticText{"Transform", out.px+lm.wPct(10), curY, lm.fontBody(), 0.85,0.86,0.92});
@@ -331,7 +363,12 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         curY -= lm.gapS();
         out.lines.push_back(Line{out.px+lm.wPct(10), curY+lm.hPct(6), out.px+lm.rightPanelW()-lm.wPct(10), curY+lm.hPct(6), 0.20,0.21,0.27,1});
         curY -= lm.gapS();
+        actButton("materialCycle", std::string("Material: ") + partMaterialName(p->material));
         addField("partMass", "Mass:", curY, fmt(p->mass,2), p->id, lm.wPct(12));
+        {
+            UIRect am{out.px+lm.wPct(160), curY-lm.hPct(2), lm.wPct(50), lm.hPct(14)};
+            out.buttons.push_back(Button{"act:autoMass", "Auto", am});
+        }
         curY -= lm.gapL();
         addField("partFriction", "Friction:", curY, fmt(p->friction,2), p->id, lm.wPct(12));
         curY -= lm.gapL();
@@ -341,11 +378,17 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         curY -= lm.gapS();
         out.lines.push_back(Line{out.px+lm.wPct(10), curY+lm.hPct(6), out.px+lm.rightPanelW()-lm.wPct(10), curY+lm.hPct(6), 0.20,0.21,0.27,1});
         curY -= lm.gapS();
-        if (p->shape == DesignPart::Box){
-            addField("partWidth", "Width:", curY, fmt(p->width,2), p->id, lm.wPct(12));
+        if (p->shape != DesignPart::Circle){
+            const bool cap = p->shape == DesignPart::Capsule;
+            if (p->shape == DesignPart::Polygon){
+                addField("partSides", "Sides:", curY, std::to_string(p->verts.size()), p->id, lm.wPct(12));
+                curY -= lm.gapL();
+            }
+            addField("partWidth", cap ? "Length:" : "Width:", curY, fmt(p->width,2), p->id, lm.wPct(12));
             curY -= lm.gapL();
-            addField("partHeight", "Height:", curY, fmt(p->height,2), p->id, lm.wPct(12));
+            addField("partHeight", cap ? "Diameter:" : "Height:", curY, fmt(p->height,2), p->id, lm.wPct(12));
             curY -= lm.gapL();
+            if (p->shape == DesignPart::Polygon) note("Drag corners; Sides resets.");
         } else {
             addField("partRadius", "Radius:", curY, fmt(p->radius,2), p->id, lm.wPct(12));
             curY -= lm.gapL();
@@ -402,30 +445,75 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         curY -= lm.gapL();
         addField("jointAy", "Y:", curY, fmt(j->anchor.y,2), j->id, lm.wPct(12));
         curY -= lm.gapXL();
+        using JT = DesignJoint::Type;
+        using JC = DesignJoint::Control;
+        const bool piston = j->type == JT::Piston, wheel = j->type == JT::Wheel;
+        actButton("jointType", std::string("Type: ") + jointTypeName(j->type));
+        actButton("jointControl", std::string("Control: ") + jointControlName(j->control));
+        {
+            const char* help = j->control == JC::Speed ? "Network sets the motor speed."
+                             : j->control == JC::Servo ? "Network sets a target position."
+                             : j->control == JC::Spring ? (wheel ? "Sprung suspension; network drives." : "Spring; network shifts its rest pose.")
+                             : "Spring only, no network output.";
+            note(help);
+        }
+        auto toggleRow = [&](const std::string& id, const std::string& label, bool on){
+            out.statics.push_back(StaticText{label, out.px+lm.wPct(12), curY, lm.fontSmall(), 0.7,0.71,0.76});
+            UIRect t{out.px+lm.wPct(100), curY-lm.hPct(2), lm.wPct(50), lm.hPct(14)};
+            out.buttons.push_back(Button{id, on?"On":"Off", t});
+            curY -= lm.gapL();
+        };
+        curY -= lm.gapS();
         out.statics.push_back(StaticText{"Motor", out.px+lm.wPct(10), curY, lm.fontBody(), 0.85,0.86,0.92});
         curY -= lm.gapM();
-        addField("jointMaxForce", "Max Force:", curY, fmt(j->maxForce,1), j->id, lm.wPct(12));
-        curY -= lm.gapL();
-        addField("jointMaxSpeed", "Max Speed:", curY, fmt(j->maxMotorSpeed,1), j->id, lm.wPct(12));
-        curY -= lm.gapL();
-        out.statics.push_back(StaticText{"Enabled:", out.px+lm.wPct(12), curY, lm.fontSmall(), 0.7,0.71,0.76});
-        {
-            UIRect t{out.px+lm.wPct(100), curY-lm.hPct(2), lm.wPct(50), lm.hPct(14)};
-            out.buttons.push_back(Button{"jointMotorToggle", j->motorEnabled?"Yes":"No", t});
-        }
-        curY -= lm.gapL();
-        out.statics.push_back(StaticText{"Limits:", out.px+lm.wPct(12), curY, lm.fontSmall(), 0.7,0.71,0.76});
-        {
-            UIRect t{out.px+lm.wPct(100), curY-lm.hPct(2), lm.wPct(50), lm.hPct(14)};
-            out.buttons.push_back(Button{"jointLimitToggle", j->limitEnabled?"On":"Off", t});
-        }
-        curY -= lm.gapL();
-        if (j->limitEnabled){
-            addField("jointLowerDeg", "Lower (deg):", curY, fmt(j->lowerAngle*180.0/M_PI,1), j->id, lm.wPct(12));
+        if (j->control != JC::Passive) {
+            addField("jointMaxForce", piston ? "Max Force:" : "Max Torque:", curY, fmt(j->maxForce,1), j->id, lm.wPct(12));
             curY -= lm.gapL();
-            addField("jointUpperDeg", "Upper (deg):", curY, fmt(j->upperAngle*180.0/M_PI,1), j->id, lm.wPct(12));
+            addField("jointMaxSpeed", piston ? "Max Speed:" : "Max Speed:", curY, fmt(j->maxMotorSpeed,1), j->id, lm.wPct(12));
             curY -= lm.gapL();
         }
+        if (j->control == JC::Speed || (j->control == JC::Spring && wheel))
+            toggleRow("jointMotorToggle", "Enabled:", j->motorEnabled);
+        if (j->control == JC::Servo) {
+            addField("jointServoGain", "Servo gain:", curY, fmt(j->servoGain,1), j->id, lm.wPct(12));
+            curY -= lm.gapL();
+        }
+        if (j->control == JC::Spring || j->control == JC::Passive || wheel) {
+            addField("jointSpringHz", wheel ? "Susp. Hz:" : "Spring Hz:", curY, fmt(j->springHz,2), j->id, lm.wPct(12));
+            curY -= lm.gapL();
+            addField("jointSpringDamping", "Damping:", curY, fmt(j->springDamping,2), j->id, lm.wPct(12));
+            curY -= lm.gapL();
+        }
+        curY -= lm.gapS();
+        if (piston || wheel) {
+            out.statics.push_back(StaticText{piston ? "Slide axis" : "Suspension", out.px+lm.wPct(10), curY, lm.fontBody(), 0.85,0.86,0.92});
+            curY -= lm.gapM();
+            addField("jointAxisDeg", "Axis (deg):", curY, fmt(j->axisAngle*180.0/M_PI,1), j->id, lm.wPct(12));
+            curY -= lm.gapL();
+            if (piston) toggleRow("jointLimitToggle", "Limits:", j->limitEnabled);
+            if (wheel || j->limitEnabled) {
+                addField("jointLowerT", "Lower (m):", curY, fmt(j->lowerTranslation,2), j->id, lm.wPct(12));
+                curY -= lm.gapL();
+                addField("jointUpperT", "Upper (m):", curY, fmt(j->upperTranslation,2), j->id, lm.wPct(12));
+                curY -= lm.gapL();
+            }
+            note("Drag the round handle to aim.");
+            curY -= lm.gapS();
+        } else {
+            toggleRow("jointLimitToggle", "Limits:", j->limitEnabled);
+            if (j->limitEnabled){
+                addField("jointLowerDeg", "Lower (deg):", curY, fmt(j->lowerAngle*180.0/M_PI,1), j->id, lm.wPct(12));
+                curY -= lm.gapL();
+                addField("jointUpperDeg", "Upper (deg):", curY, fmt(j->upperAngle*180.0/M_PI,1), j->id, lm.wPct(12));
+                curY -= lm.gapL();
+            }
+        }
+        curY -= lm.gapS();
+        addField("jointBreakForce", "Break (N):", curY, fmt(j->breakForce,0), j->id, lm.wPct(12));
+        curY -= lm.gapL();
+        note("0 = unbreakable.");
+        actButton("senseLoad", j->senseLoad ? "Sense load: On" : "Sense load: Off");
+        ioNote(2 + (j->senseLoad ? 1 : 0), j->hasOutput() ? 1 : 0);
         curY -= lm.gapS();
         out.statics.push_back(StaticText{"Drag anchor in canvas to move", out.px+lm.wPct(10), curY, lm.fontTiny(), 0.55,0.56,0.62});
         curY -= lm.gapL();
@@ -459,7 +547,22 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         addField("thrusterDirY", "Dir Y:", curY, fmt(t->localDirection.y,2), t->id, lm.wPct(12));
         curY -= lm.gapXL();
         addField("thrusterMaxForce", "Max Force:", curY, fmt(t->maxForce,1), t->id, lm.wPct(12));
-        curY -= lm.gapXL();
+        curY -= lm.gapL();
+        const bool impulse = t->mode == DesignThruster::Mode::Impulse;
+        actButton("thrusterMode", impulse ? "Mode: Jump (impulse)" : "Mode: Continuous");
+        if (impulse) {
+            addField("thrusterImpulse", "Impulse:", curY, fmt(t->impulse,2), t->id, lm.wPct(12));
+            curY -= lm.gapL();
+            addField("thrusterCooldown", "Cooldown:", curY, fmt(t->cooldown,2), t->id, lm.wPct(12));
+            curY -= lm.gapL();
+            note("Fires when output > 0 and ready.");
+            curY -= lm.gapS();
+        }
+        addField("thrusterGimbalDeg", "Gimbal deg:", curY, fmt(t->gimbalRange*180.0/M_PI,1), t->id, lm.wPct(12));
+        curY -= lm.gapL();
+        note("> 0 adds a steering output.");
+        ioNote(1, 1 + (t->gimbalRange > 0 ? 1 : 0));
+        curY -= lm.gapS();
         out.statics.push_back(StaticText{"Drag thruster point to move", out.px+lm.wPct(10), curY, lm.fontTiny(), 0.55,0.56,0.62});
         curY -= lm.gapL();
         {
@@ -486,7 +589,28 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         addField("sensorOffY", "Off Y:", curY, fmt(s->localOffset.y,2), s->id, lm.wPct(12));
         curY -= lm.gapXL();
         addField("sensorRadius", "Radius:", curY, fmt(s->radius,2), s->id, lm.wPct(12));
-        curY -= lm.gapXL();
+        curY -= lm.gapL();
+        curY -= lm.gapS();
+        out.statics.push_back(StaticText{"Senses (host part)", out.px+lm.wPct(10), curY, lm.fontBody(), 0.85,0.86,0.92});
+        curY -= lm.gapL();
+        actButton("senseForce", s->senseForce ? "Contact force: On" : "Contact force: Off");
+        actButton("senseSlope", s->senseSlope ? "Ground slope: On" : "Ground slope: Off");
+        actButton("senseHeight", s->senseHeight ? "Height above ground: On" : "Height above ground: Off");
+        actButton("senseAccel", s->senseAccel ? "Accelerometer (2): On" : "Accelerometer (2): Off");
+        curY -= lm.gapS();
+        out.statics.push_back(StaticText{"Grip actuator", out.px+lm.wPct(10), curY, lm.fontBody(), 0.85,0.86,0.92});
+        curY -= lm.gapL();
+        actButton("gripCycle", s->grip == DesignSensor::Grip::None ? "Grip: None"
+                              : s->grip == DesignSensor::Grip::Friction ? "Grip: Variable friction" : "Grip: Sticky");
+        if (s->grip == DesignSensor::Grip::Friction) {
+            addField("sensorGripMinF", "Min fric.:", curY, fmt(s->gripMinFriction,2), s->id, lm.wPct(12)); curY -= lm.gapL();
+            addField("sensorGripMaxF", "Max fric.:", curY, fmt(s->gripMaxFriction,2), s->id, lm.wPct(12)); curY -= lm.gapL();
+        } else if (s->grip == DesignSensor::Grip::Sticky) {
+            addField("sensorGripMaxForce", "Hold (N):", curY, fmt(s->gripMaxForce,0), s->id, lm.wPct(12)); curY -= lm.gapL();
+            note("Output > 0 on ground welds it.");
+        }
+        ioNote(1 + s->extraInputs(), s->grip != DesignSensor::Grip::None ? 1 : 0);
+        curY -= lm.gapS();
         out.statics.push_back(StaticText{"Drag sensor point to move", out.px+lm.wPct(10), curY, lm.fontTiny(), 0.55,0.56,0.62});
         curY -= lm.gapL();
         {
@@ -523,6 +647,8 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
             out.buttons.push_back(Button{"rayWorldToggle", s->worldAligned ? "Mount: Gimballed (level)" : "Mount: Body (rotates)", tog});
         }
         curY -= lm.gapL();
+        actButton("rayHitType", s->senseHitType ? "Hit types: On (+2/ray)" : "Hit types: Off");
+        ioNote(s->count * (s->senseHitType ? 3 : 1), 0);
         out.statics.push_back(StaticText{"0 deg = forward, -90 = down. Each ray is", out.px+lm.wPct(10), curY, lm.fontTiny(), 0.55,0.56,0.62});
         curY -= lm.gapM();
         out.statics.push_back(StaticText{"one network input (1 = touching).", out.px+lm.wPct(10), curY, lm.fontTiny(), 0.55,0.56,0.62});
@@ -530,6 +656,32 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         {
             UIRect delR{out.px+lm.wPct(12), curY-lm.hPct(6), lm.rightPanelW()-lm.wPct(24), lm.hPct(18)};
             out.buttons.push_back(Button{"deleteRaySensor", "Delete Ray Sensor", delR});
+        }
+        out.curY = curY;
+        return out;
+    } else if (st == SelType::Scanner) {
+        auto* s = design ? design->findScanner(editor.getSelId()) : nullptr;
+        if (!s) { out.curY = curY; return out; }
+        out.statics.push_back(StaticText{"Robot > Terrain Scanner", out.px+lm.wPct(10), curY, lm.fontTiny(), 0.55,0.56,0.62});
+        curY -= lm.gapM();
+        out.statics.push_back(StaticText{"Scanner #" + std::to_string(s->id), out.px+lm.wPct(10), curY, lm.fontMedium(), 0.95,0.96,0.85});
+        curY -= lm.gapL();
+        out.statics.push_back(StaticText{"Body:", out.px+lm.wPct(10), curY, lm.fontSmall(), 0.7,0.71,0.76});
+        out.statics.push_back(StaticText{std::to_string(s->body), out.px+lm.wPct(100), curY, lm.fontBody(), 0.9,0.92,0.95});
+        curY -= lm.gapL();
+        addField("scanOffX", "Off X:", curY, fmt(s->localOffset.x,2), s->id, lm.wPct(12)); curY -= lm.gapL();
+        addField("scanOffY", "Off Y:", curY, fmt(s->localOffset.y,2), s->id, lm.wPct(12)); curY -= lm.gapL();
+        addField("scanCount", "Probes:", curY, std::to_string(s->count), s->id, lm.wPct(12)); curY -= lm.gapL();
+        addField("scanSpacing", "Spacing:", curY, fmt(s->spacing,2), s->id, lm.wPct(12)); curY -= lm.gapL();
+        addField("scanAhead", "Ahead (m):", curY, fmt(s->startAhead,2), s->id, lm.wPct(12)); curY -= lm.gapL();
+        addField("scanRange", "Range (m):", curY, fmt(s->range,2), s->id, lm.wPct(12)); curY -= lm.gapL();
+        note("Ground height per probe,");
+        note("relative to the host.");
+        ioNote(s->count, 0);
+        curY -= lm.gapS();
+        {
+            UIRect delR{out.px+lm.wPct(12), curY-lm.hPct(6), lm.rightPanelW()-lm.wPct(24), lm.hPct(18)};
+            out.buttons.push_back(Button{"deleteScanner", "Delete Scanner", delR});
         }
         out.curY = curY;
         return out;

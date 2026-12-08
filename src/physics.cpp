@@ -314,22 +314,25 @@ void PhysicsWorld::_createB2Joint(Joint& j) {
     };
     switch (j.type) {
     case Joint::Hinge: {
+        // Frame B is rotated so the joint angle is 0 in the creation pose: limits
+        // and the spring target are then relative to that pose and stay inside
+        // Box2D's [-0.99*pi, 0.99*pi] even for parts created at large angles.
+        // (Parts at the same angle get an identity rotation, as before.)
         b2RevoluteJointDef def = b2DefaultRevoluteJointDef();
-        setBase(def.base, 0.0, 0.0);
+        setBase(def.base, 0.0, angA - angB);
         def.enableMotor = j.motorEnabled;
         def.motorSpeed = (float)j.motorSpeed;
         def.maxMotorTorque = (float)j.maxForce;
         def.enableLimit = j.enableLimit;
+        constexpr double kMaxLimit = 0.99 * M_PI;
         if (j.enableLimit) {
-            // Limits are relative to the pose the joint was created in.
-            const float rest = (float)j.restAngle;
-            def.lowerAngle = rest + (float)std::min(j.lowerAngle, j.upperAngle);
-            def.upperAngle = rest + (float)std::max(j.lowerAngle, j.upperAngle);
+            def.lowerAngle = (float)std::clamp(std::min(j.lowerAngle, j.upperAngle), -kMaxLimit, kMaxLimit);
+            def.upperAngle = (float)std::clamp(std::max(j.lowerAngle, j.upperAngle), -kMaxLimit, kMaxLimit);
         }
         def.enableSpring = j.springEnabled;
         def.hertz = (float)j.springHz;
         def.dampingRatio = (float)j.springDamping;
-        def.targetAngle = (float)(j.restAngle + j.springTarget);
+        def.targetAngle = (float)std::clamp(j.springTarget, -kMaxLimit, kMaxLimit);
         j.b2jointId = b2CreateRevoluteJoint(_worldId, &def);
         break;
     }
@@ -509,7 +512,7 @@ void PhysicsWorld::_updateMotors() {
             b2RevoluteJoint_EnableMotor(j.b2jointId, j.motorEnabled);
             b2RevoluteJoint_SetTargetMotorSpeed(j.b2jointId, (float)j.motorSpeed);
             b2RevoluteJoint_SetMaxMotorTorque(j.b2jointId, (float)j.maxForce);
-            if (j.springEnabled) b2RevoluteJoint_SetTargetAngle(j.b2jointId, (float)(j.restAngle + j.springTarget));
+            if (j.springEnabled) b2RevoluteJoint_SetTargetAngle(j.b2jointId, (float)std::clamp(j.springTarget, -0.99 * M_PI, 0.99 * M_PI));
             break;
         case Joint::Piston:
             b2PrismaticJoint_EnableMotor(j.b2jointId, j.motorEnabled);

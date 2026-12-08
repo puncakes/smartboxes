@@ -19,20 +19,32 @@ void LibraryPanel::buildDefaultCategories(){
     LibraryCategory bodies; bodies.name = "Bodies";
     bodies.items.push_back(LibraryItem{"box", "Box", "Rectangular rigid body", "Bodies", Tool::AddBox, "B"});
     bodies.items.push_back(LibraryItem{"circle", "Circle", "Round rigid body", "Bodies", Tool::AddCircle, "C"});
+    bodies.items.push_back(LibraryItem{"capsule", "Capsule", "Rounded rod (limbs, feet)", "Bodies", Tool::AddCapsule, ""});
+    bodies.items.push_back(LibraryItem{"polygon", "Polygon", "Convex polygon, drag its corners", "Bodies", Tool::AddPolygon, ""});
     LibraryCategory joints; joints.name = "Joints";
     joints.items.push_back(LibraryItem{"joint", "Hinge Joint", "Connect two bodies", "Joints", Tool::AddJoint, "J"});
+    joints.items.push_back(LibraryItem{"piston", "Piston", "Linear actuator: B slides on an axis", "Joints", Tool::AddPiston, ""});
+    joints.items.push_back(LibraryItem{"wheel", "Wheel", "Motorized wheel with suspension", "Joints", Tool::AddWheel, ""});
     LibraryCategory actuators; actuators.name = "Actuators";
     actuators.items.push_back(LibraryItem{"thruster", "Thruster", "Directional force emitter", "Actuators", Tool::AddThruster, "T"});
+    actuators.items.push_back(LibraryItem{"jump_pad", "Jump Pad", "Impulse kick with a cooldown", "Actuators", Tool::AddJumpPad, ""});
     LibraryCategory tools; tools.name = "Tools";
     tools.items.push_back(LibraryItem{"select", "Select / Move", "Click & drag to select", "Tools", Tool::Select, "V"});
     LibraryCategory sensors; sensors.name = "Sensors";
     sensors.items.push_back(LibraryItem{"contact_sensor", "Contact Sensor", "Circle contact sensor", "Sensors", Tool::AddSensor, "X"});
     sensors.items.push_back(LibraryItem{"ray_sensor", "Ray Sensor", "Ray-cast terrain vision", "Sensors", Tool::AddRaySensor, "Y"});
+    sensors.items.push_back(LibraryItem{"scanner", "Terrain Scanner", "Ground heights ahead", "Sensors", Tool::AddScanner, ""});
+    LibraryCategory presets; presets.name = "Presets";
+    presets.items.push_back(LibraryItem{"preset_tail", "Tail", "Servo boom + spring weight; click a part", "Presets", Tool::PlacePreset, ""});
+    presets.items.push_back(LibraryItem{"preset_wheels", "Wheel Pair", "Two sprung wheels under a part", "Presets", Tool::PlacePreset, ""});
+    presets.items.push_back(LibraryItem{"preset_piston_leg", "Piston Leg", "Servo hip + telescoping foot", "Presets", Tool::PlacePreset, ""});
+    presets.items.push_back(LibraryItem{"preset_spring_foot", "Spring Foot", "Passive sprung foot + sensor", "Presets", Tool::PlacePreset, ""});
     _categories.push_back(std::move(bodies));
     _categories.push_back(std::move(joints));
     _categories.push_back(std::move(actuators));
     _categories.push_back(std::move(tools));
     _categories.push_back(std::move(sensors));
+    _categories.push_back(std::move(presets));
     for (auto& c : _categories) _collapsed[c.name] = false;
 }
 
@@ -58,7 +70,8 @@ double LibraryPanel::contentHeight(const LayoutMetrics& layout) const {
     return LibraryLayout::contentHeight(layout, _categories, _collapsed, _searchQuery);
 }
 
-void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool currentTool, bool isSimRunning) {
+void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool currentTool, bool isSimRunning,
+                          const std::string& activePreset) {
     double px = layout.leftPanelX0();
     double pw = layout.leftPanelW();
     double pyTop = layout.topBarY0();
@@ -113,7 +126,8 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
             double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
             double uiY = layout.winH - my;
             bool hover = row.contains(mx, uiY) && mx < px+pw && uiY < lyt.contentTopY && uiY > lyt.contentBottomY;
-            bool isActive = (!isSimRunning && it.tool == currentTool);
+            bool isActive = (!isSimRunning && it.tool == currentTool &&
+                             (it.tool != Tool::PlacePreset || it.id == activePreset));
             if (isActive){
                 drawUIRect(renderer, row.x, row.y, row.w, row.h, Theme::BtnActiveR, Theme::BtnActiveG, Theme::BtnActiveB,1);
             } else if (hover){
@@ -122,14 +136,8 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
                 drawUIRect(renderer, row.x, row.y, row.w, row.h, Theme::PanelBg2R, Theme::PanelBg2G, Theme::PanelBg2B,1);
             }
             drawUIRectOutline(renderer, row.x, row.y, row.w, row.h, Theme::BtnBorderR, Theme::BtnBorderG, Theme::BtnBorderB,0.9,1);
-            double iconColR=0.6, iconColG=0.65, iconColB=0.75;
-            if (it.id=="box") { iconColR=0.45; iconColG=0.7; iconColB=0.88; }
-            else if (it.id=="circle") { iconColR=0.88; iconColG=0.58; iconColB=0.42; }
-            else if (it.id=="joint") { iconColR=0.88; iconColG=0.82; iconColB=0.22; }
-            else if (it.id=="thruster") { iconColR=0.88; iconColG=0.35; iconColB=0.16; }
-            else if (it.id=="select") { iconColR=0.58; iconColG=0.82; iconColB=0.52; }
-            else if (it.id=="contact_sensor") { iconColR=0.9; iconColG=0.7; iconColB=0.3; }
-            else if (it.id=="ray_sensor") { iconColR=0.3; iconColG=0.85; iconColB=0.95; }
+            double iconColR, iconColG, iconColB;
+            libraryItemColor(it.id, iconColR, iconColG, iconColB);
             drawUIRect(renderer, row.x+layout.wPct(4), row.y + (row.h - layout.hPct(10))*0.5, layout.wPct(9), layout.hPct(9), iconColR,iconColG,iconColB,1);
             drawText(renderer, row.x+layout.wPct(18), row.y + row.h - 7*layout.fontSmall() - layout.hPct(2), layout.fontSmall(), it.label, 0.92,0.93,0.96,1);
             if (!it.shortcut.empty()){
@@ -197,6 +205,7 @@ bool LibraryPanel::handleMouseButton(Editor& editor, int button,int action,int m
                 const LibraryItem* itPtr = cat.items[i];
                 if (!itPtr->isAction){
                     editor.setTool(itPtr->tool);
+                    if (itPtr->tool == Tool::PlacePreset) editor.setPreset(itPtr->id);
                 }
                 return true;
             }
