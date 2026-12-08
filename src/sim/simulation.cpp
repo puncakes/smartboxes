@@ -1,4 +1,4 @@
-#include "simulation.h"
+#include "sim/simulation.h"
 #include "mech_math.h"
 #include <iostream>
 #include <algorithm>

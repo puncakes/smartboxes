@@ -1,7 +1,7 @@
 #include "editor/ui/ui_fitness_editor.h"
 #include "editor/ui/ui_help.h"
 #include "editor/ui/ui_widgets.h"
-#include "editor/ui_text.h"
+#include "editor/ui/ui_text.h"
 #include "editor/editor.h"
 #include "render/renderer.h"
 #include <GLFW/glfw3.h>

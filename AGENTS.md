@@ -20,7 +20,7 @@ cmake -S . -B build && cmake --build build -j
 - Windows: deps via vcpkg manifest (`vcpkg.json`, baseline in `vcpkg-configuration.json`), `VCPKG_ROOT` must be set;
   `cmake --preset windows-debug && cmake --build --preset windows-debug` (MinGW + Ninja, `x64-mingw-static`).
   Keep code portable: no POSIX-only calls (e.g. `localtime_r`) without a `_WIN32` branch.
-- `src/physics.*` is a thin **Box2D 3.x wrapper** (also static terrain chains, ray casts, ground-contact counting).
+- `src/physics/` is a thin **Box2D 3.x wrapper** (also static terrain chains, ray casts, ground-contact counting).
 - **New .cpp files must be added to `SOURCES` in `CMakeLists.txt`** (no globbing).
 - No test suite; verify by building and running (headless mode is the quickest smoke test).
   Visual check without interacting: `./build/neuralmech --design X --terrain-gen stairs --screenshot out.png [--screenshot-run --screenshot-frames 300]`; `--screenshot-select ID[:HANDLE:DX:DY]` pre-selects a part (and simulates dragging a resize/rotate/vertex handle; ids in `editor_handles.cpp`); `tID[:DX:DY]` does the same for a thruster's rotate handle, `jID[:DX:DY]` for a piston/wheel axis handle; `xID`/`yID`/`sID` select a contact sensor / ray sensor / scanner.
@@ -33,21 +33,21 @@ cmake -S . -B build && cmake --build build -j
 |------|---------|
 | `main.cpp` | CLI parsing, mode selection (real-time / headless / editor) |
 | `mech_math.*` | Vec2/Mat3/Mat4/Rng |
-| `physics.*` | Body/Joint/Thruster over Box2D; `ownerId != -1` robots don't collide with each other |
-| `robot/` | Robot built from a design; sensors → network → motors/thrusters. `input_layout.*` is the single source of network input **and output** count/order/names (`buildInputLayout`, `buildOutputLayout`) |
+| `physics/` | Body/Joint/Thruster over Box2D; `ownerId != -1` robots don't collide with each other |
+| `robot/` | `robot_design` (the editable blueprint: parts/joints/sensors, presets; JSON in `robot_design_json.cpp`) and the Robot built from it; sensors → network → motors/thrusters. `input_layout.*` is the single source of network input **and output** count/order/names (`buildInputLayout`, `buildOutputLayout`) |
 | `terrain/` | `TerrainDesign` (polylines, obstacles, spawn/finish/killY, JSON) and seeded `terrain_generator` |
-| `simulation*.*`, `champion_replay.*` | Population sim loop, runner, best-genome replay |
+| `sim/` | Population sim loop, runner, best-genome replay |
 | `evolution/` | Strategy abstraction: `IEvolutionStrategy`, `INetwork`, `strategy_factory`, `EvoStrategyType` (NEAT, OpenAI-ES), `fitness_config` |
 | `evolution/neat/` | NEAT genome, k-means speciation, roulette wheel, GA, plus strategy adapter |
 | `evolution/openai_es/` | OpenAI-ES strategy with `mlp_network` |
 | `render/renderer.*` | Immediate-mode GL drawing helpers (unified draw helpers live here) |
 | `render/render_settings.*` | GL-free `RenderSettings` (per-layer visible/opacity, population/color modes, overlays), JSON persisted to `render_settings.json` |
-| `editor/` | Editor app, `robot_design` (JSON serialization, presets), `editor_handles` (canvas handles), `editor_actions` (properties-panel `act:` buttons and newer fields), `ui_text` |
-| `editor/ui/` | Side-panel widths/collapse live in `LayoutMetrics` (from `RenderSettings`, set by `UIManager`): always use `leftPanelW()` / `rightPanelW()` / `canvas*()`, never fixed fractions. Hand-rolled UI: widgets, menu bar, toolbar, properties/library panels, render panel (Render tab of the right panel), file dialog, fitness editor, status bar; `*_layout` files compute geometry |
+| `editor/` | Editor app split by concern: `editor` (lifecycle, selection, file I/O, undo, run loop), `editor_input`, `editor_render`, `editor_preview` (best-robot window), `editor_terrain` (terrain edit mode), `editor_handles` (canvas handles), `editor_actions` (properties-panel `act:` buttons and numeric field edits) |
+| `editor/ui/` | Side-panel widths/collapse live in `LayoutMetrics` (from `RenderSettings`, set by `UIManager`): always use `leftPanelW()` / `rightPanelW()` / `canvas*()`, never fixed fractions. Hand-rolled UI: bitmap font (`ui_text`), widgets, menu bar, toolbar, properties/library panels, render panel (Render tab of the right panel), file dialog, fitness editor, status bar; `*_layout` files compute geometry |
 | `evolution/network_io.*` | Save/load a single network (NEAT genome or ES MLP) as `neuralmech-network` JSON |
 | `util/mini_json.*` | Self-written JSON parser/writer |
 
-Root JSON files: `robot.json` / `example_robot.json` / `example_robot_vision.json` / `example_robot_advanced.json` (robot designs; the last uses every part/sensor/actuator type), `fitness_*.json` (fitness configs), `terrain_*.json` (terrains).
+Example JSON files in `examples/`: `robot.json` / `example_robot.json` / `example_robot_vision.json` / `example_robot_advanced.json` (robot designs; the last uses every part/sensor/actuator type), `fitness_*.json` (fitness configs), `terrain_*.json` (terrains).
 
 ## Conventions
 - Namespace `mech`, `#pragma once`, snake_case filenames, PascalCase types, camelCase methods.
@@ -73,3 +73,6 @@ Root JSON files: `robot.json` / `example_robot.json` / `example_robot_vision.jso
 - Loaded NEAT genomes must go through `NEATGenome::claimFreshInnovations()` before joining a population
   (innovation IDs are global statics and would otherwise collide).
 - Prefer self-written code over new libraries.
+
+## Git
+- Never `git add` or `git commit` (or push). Leave all changes unstaged in the working tree; the user reviews and commits them.

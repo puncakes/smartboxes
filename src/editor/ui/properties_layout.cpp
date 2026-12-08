@@ -1,12 +1,12 @@
 #include "editor/ui/properties_layout.h"
 #include "editor/editor.h"
-#include "editor/robot_design.h"
+#include "robot/robot_design.h"
 #include <sstream>
 #include <functional>
 #include <iomanip>
 #include <cmath>
 #include <algorithm>
-#include "editor/ui_text.h"
+#include "editor/ui/ui_text.h"
 
 namespace mech {
 
@@ -111,8 +111,7 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         auto it = collapsed.find(id);
         if (it != collapsed.end()) open = !it->second;
         std::string text = std::string(open ? "- " : "+ ") + title + (count >= 0 ? " (" + std::to_string(count) + ")" : "");
-        Header h{UIRect{out.px+lm.wPct(8), curY-lm.hPct(4), lm.rightPanelW()-lm.wPct(16), lm.hPct(16)}, text, out.px+lm.wPct(14), curY};
-        h.id = id; h.open = open;
+        Header h{UIRect{out.px+lm.wPct(8), curY-lm.hPct(4), lm.rightPanelW()-lm.wPct(16), lm.hPct(16)}, text, out.px+lm.wPct(14), curY, id, open};
         out.headers.push_back(h);
         curY -= lm.gapL();
         return open;

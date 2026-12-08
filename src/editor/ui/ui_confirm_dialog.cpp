@@ -1,6 +1,6 @@
 #include "editor/ui/ui_confirm_dialog.h"
 #include "editor/ui/ui_widgets.h"
-#include "editor/ui_text.h"
+#include "editor/ui/ui_text.h"
 #include "render/renderer.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>

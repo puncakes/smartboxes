@@ -1,5 +1,5 @@
 #include "robot/input_layout.h"
-#include "editor/robot_design.h"
+#include "robot/robot_design.h"
 
 namespace mech {
 

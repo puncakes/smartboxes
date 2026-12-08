@@ -1,6 +1,6 @@
 #include <map>
 #include "editor/ui/ui_widgets.h"
-#include "editor/ui_text.h"
+#include "editor/ui/ui_text.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <vector>

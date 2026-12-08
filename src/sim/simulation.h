@@ -1,8 +1,8 @@
 #pragma once
 
-#include "physics.h"
+#include "physics/physics.h"
 #include "render/renderer.h"
-#include "simulation_runner.h"
+#include "sim/simulation_runner.h"
 #include <vector>
 
 namespace mech {

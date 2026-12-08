@@ -1,7 +1,7 @@
 #include "terrain/terrain.h"
 #include "terrain/terrain_generator.h"
-#include "editor/robot_design.h"
-#include "physics.h"
+#include "robot/robot_design.h"
+#include "physics/physics.h"
 #include "util/mini_json.h"
 #include <algorithm>
 #include <cmath>

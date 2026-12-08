@@ -1,7 +1,7 @@
 // Canvas hover highlighting, selection-priority hit tests, and the resize /
 // rotate handles drawn on a single selected part.
 #include "editor/editor.h"
-#include "editor/ui_text.h"
+#include "editor/ui/ui_text.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cmath>

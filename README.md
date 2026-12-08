@@ -87,15 +87,15 @@ Robots can train on more than flat ground. The default is the legacy flat 40 m g
 ```bash
 # Generated terrain: flat | hills | stairs | gaps | rubble | slope | mixed
 ./neuralmech --headless --generations 100 --terrain-gen stairs,seed=3,difficulty=0.5,length=40 \
-             --design example_robot_vision.json --fitness fitness_terrain_walk.json
-# A saved terrain file (see terrain_*.json), or write a generated one out:
-./neuralmech --terrain terrain_gaps.json
+             --design examples/example_robot_vision.json --fitness examples/fitness_terrain_walk.json
+# A saved terrain file (see examples/terrain_*.json), or write a generated one out:
+./neuralmech --terrain examples/terrain_gaps.json
 ./neuralmech --terrain-gen hills,seed=9 --save-terrain my_hills.json
 # Generalization: a new terrain every generation, difficulty ramping 0 -> 0.8 over 150
 # generations; the champion is chosen on fixed validation terrains
 ./neuralmech --headless --generations 200 --terrain-random --terrain-gen mixed,length=30 \
-             --curriculum 0:0.8:150 --validate-every 5 --design example_robot_vision.json \
-             --fitness fitness_terrain_walk.json --save-network terrain_walker.json
+             --curriculum 0:0.8:150 --validate-every 5 --design examples/example_robot_vision.json \
+             --fitness examples/fitness_terrain_walk.json --save-network terrain_walker.json
 ```
 
 - **Terrain** (`neuralmech-terrain` JSON): ground polylines (solid below, Box2D one-sided chains),
@@ -113,7 +113,7 @@ Robots can train on more than flat ground. The default is the legacy flat 40 m g
 - **Fitness on terrain**: height terms and the fall test are measured relative to the ground
   under the chest. Terrain terms: *Course Progress* (fraction of spawn→finish covered), *Finish
   Bonus*, *Stuck* (time without progress), *Chest Contact*. Use the *Terrain* preset or
-  `fitness_terrain_walk.json`. With *Stop scoring on fall*, a generation ends early once every robot
+  `examples/fitness_terrain_walk.json`. With *Stop scoring on fall*, a generation ends early once every robot
   has fallen (scores are unaffected).
 - **Idle Death** (Survival term): a robot whose chest stays within *min move* metres of one spot
   for *window* seconds dies — its score freezes and it is drawn as dead, whatever *Stop scoring on
@@ -133,7 +133,7 @@ Robots can train on more than flat ground. The default is the legacy flat 40 m g
 
 Everything below is configured in the editor's right panel (*Robot* tab) after selecting the
 item; buttons cycle modes or toggle options, and each page ends with the network cost
-("Network: +N inputs, +M outputs"). `example_robot_advanced.json` uses all of them.
+("Network: +N inputs, +M outputs"). `examples/example_robot_advanced.json` uses all of them.
 
 - **Part shapes**: Box, Circle, **Capsule** (length × diameter) and convex **Polygon** (3–8
   corners; drag the round corner handles, *Sides* resets it to a regular polygon). *Shape: Next*
@@ -182,7 +182,7 @@ item; buttons cycle modes or toggle options, and each page ends with the network
 A visual editor to design custom robot morphologies and test them with physics:
 
 ```bash
-./neuralmech --editor        # launch editor directly (opens example_robot.json as untitled if present, so saving asks for a name; --design X opens a file for editing)
+./neuralmech --editor        # launch editor directly (opens examples/example_robot.json as untitled if present, so saving asks for a name; --design X opens a file for editing)
 ./neuralmech                 # then press E in real-time mode to switch to editor
 ```
 
@@ -236,27 +236,31 @@ Workflow: design → Save → Run to test → tweak properties → re-Run.
 
 ```
 src/
+  main.cpp                — CLI parsing, mode selection (real-time / headless / editor)
   mech_math.{h,cpp}       — Vec2, Mat3, Mat4, Xorshift RNG
-  physics.{h,cpp}         — 2D rigid body physics (Box2D wrapper)
-  neat/
-    neat_genes.h          — NodeGene, ConnectionGene, innovation records
-    neat_genome.{h,cpp}   — NEAT genome, feed-forward eval, mutation, crossover
-    roulette_wheel.{h,cpp}— fitness-proportionate selection
-    specie.{h,cpp}        — Specie + distance/centroid helpers
-    kmeans_speciation.{h,cpp}  — k-means speciation strategy
-    genetic_algorithm.{h,cpp}  — NEAT evolutionary loop
+  physics/                — thin Box2D 3.x wrapper (bodies, joints, thrusters, terrain chains, ray casts)
   robot/
-    robot.{h,cpp}         — Robot body + sensor inputs / actuator outputs
-  render/
-    renderer.{h,cpp}      — OpenGL renderer (boxes, circles, lines, thrusters + UI overlay)
+    robot_design.{h,cpp}  — editable blueprint (parts, joints, thrusters, sensors, presets)
+    robot_design_json.cpp — design JSON save/load
+    input_layout.{h,cpp}  — network input/output channel order and names
+    robot.{h,cpp}         — robot built from a design: sensors -> network -> motors/thrusters
+  terrain/                — TerrainDesign (polylines, obstacles, JSON) + seeded terrain generator
+  sim/                    — population simulation loop, runner, champion replay
+  evolution/              — strategy abstraction, fitness config, network save/load
+    neat/                 — NEAT genome, k-means speciation, roulette wheel, GA
+    openai_es/            — OpenAI-ES strategy + MLP network
+  render/                 — immediate-mode OpenGL renderer + persisted render settings
   editor/
-    robot_design.{h,cpp}  — Editable blueprint (parts/joints/thrusters) + JSON save/load
-    ui_text.{h,cpp}       — Bitmap font + UI primitive helpers (no external deps)
-    editor.{h,cpp}        — Interactive editor (mouse tools, hierarchical menu, simulation)
-  simulation.{h,cpp}      — ties physics/NEAT/rendering together
-  main.cpp                — entry point (supports --editor / E toggle)
-shaders/
-  simple.vert / simple.frag — basic fixed-pipeline shaders (not used in immediate mode)
+    editor.{h,cpp}        — editor lifecycle, selection, file I/O, undo, run loop
+    editor_input.cpp      — mouse / keyboard handling
+    editor_render.cpp     — canvas drawing
+    editor_preview.cpp    — floating best-robot preview window
+    editor_terrain.cpp    — terrain edit mode
+    editor_actions.cpp    — properties-panel buttons and field edits
+    editor_handles.cpp    — canvas resize/rotate/vertex handles
+    ui/                   — hand-rolled UI: panels, menus, dialogs, widgets, bitmap font
+  util/                   — JSON parser/writer, PNG writer, thread pool
+examples/                 — example robot designs, fitness configs and terrains
 ```
 
 ## Two execution modes

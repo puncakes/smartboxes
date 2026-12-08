@@ -1,5 +1,5 @@
-#include "champion_replay.h"
-#include "simulation_runner.h"
+#include "sim/champion_replay.h"
+#include "sim/simulation_runner.h"
 
 namespace mech {
 

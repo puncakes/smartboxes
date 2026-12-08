@@ -1,0 +1,363 @@
+// RobotDesign JSON serialization (toJsonString / fromJsonString / file I/O).
+#include "robot/robot_design.h"
+#include "util/mini_json.h"
+#include <functional>
+#include <fstream>
+#include <sstream>
+#include <iostream>
+#include <cmath>
+#include <algorithm>
+#include <filesystem>
+#include <unordered_map>
+
+namespace mech {
+
+std::string RobotDesign::toJsonString() const {
+    std::ostringstream oss;
+    oss << "{\n";
+    oss << "  \"version\": 2,\n";
+    oss << "  \"name\": \"" << json::escape(name) << "\",\n";
+    oss << "  \"gravity\": [" << gravity.x << ", " << gravity.y << "],\n";
+    oss << "  \"selfCollision\": " << (selfCollision ? 1 : 0) << ",\n";
+    {
+        // Robot-wide network extras; written only when something is on.
+        const BrainConfig& b = brain;
+        if (b.clockCount) oss << "  \"brainClockCount\": " << b.clockCount << ", \"brainClockHz\": " << b.clockHz
+                              << ", \"brainClockEvolve\": " << (b.clockEvolve ? 1 : 0) << ",\n";
+        if (b.memoryCells) oss << "  \"brainMemoryCells\": " << b.memoryCells << ",\n";
+        if (b.goalCompass) oss << "  \"brainGoalCompass\": 1,\n";
+        if (b.energyEnabled) oss << "  \"brainEnergy\": 1, \"brainEnergyCapacity\": " << b.energyCapacity
+                                 << ", \"brainEnergyRegen\": " << b.energyRegen << ", \"brainThrusterEnergy\": " << b.thrusterEnergy << ",\n";
+    }
+    oss << "  \"parts\": [\n";
+    for (size_t i=0;i<parts.size();++i){
+        auto& p = parts[i];
+        static const char* kShape[] = {"box", "circle", "capsule", "polygon"};
+        oss << "    {\"id\":"<<p.id<<", \"name\":\""<<json::escape(p.name)<<"\", \"shape\":\""<<kShape[p.shape]<<"\", ";
+        oss << "\"x\":"<<p.pos.x<<", \"y\":"<<p.pos.y<<", \"angle\":"<<p.angle<<", ";
+        if (p.shape==DesignPart::Circle) oss << "\"r\":"<<p.radius<<", ";
+        else oss << "\"w\":"<<p.width<<", \"h\":"<<p.height<<", ";
+        if (p.shape==DesignPart::Polygon) {
+            oss << "\"verts\": [";
+            for (size_t k=0;k<p.verts.size();++k) oss << (k?", ":"") << p.verts[k].x << ", " << p.verts[k].y;
+            oss << "], ";
+        }
+        if (p.material != PartMaterial::Custom) oss << "\"material\":\"" << partMaterialName(p.material) << "\", ";
+        oss << "\"mass\":"<<p.mass<<", \"friction\":"<<p.friction<<", \"restitution\":"<<p.restitution<<"}";
+        if (i+1<parts.size()) oss << ",";
+        oss << "\n";
+    }
+    oss << "  ],\n";
+    oss << "  \"joints\": [\n";
+    for (size_t i=0;i<joints.size();++i){
+        auto& j=joints[i];
+        oss << "    {\"id\":"<<j.id<<", \"bodyA\":"<<j.bodyA<<", \"bodyB\":"<<j.bodyB<<", \"ax\":"<<j.anchor.x<<", \"ay\":"<<j.anchor.y
+            <<", \"laAx\":"<<j.localAnchorA.x<<", \"laAy\":"<<j.localAnchorA.y<<", \"laBx\":"<<j.localAnchorB.x<<", \"laBy\":"<<j.localAnchorB.y
+            <<", \"hasLocal\":"<<(j.hasLocalAnchors?1:0)<<", \"maxForce\":"<<j.maxForce<<", \"maxSpeed\":"<<j.maxMotorSpeed<<", \"enabled\":"<<(j.motorEnabled?1:0);
+        if (j.limitEnabled) oss << ", \"limit\":1, \"lower\":"<<j.lowerAngle<<", \"upper\":"<<j.upperAngle;
+        const DesignJoint dj;
+        if (j.type != DesignJoint::Type::Hinge)
+            oss << ", \"type\":\"" << jointTypeName(j.type) << "\", \"axis\":" << j.axisAngle
+                << ", \"lowerT\":" << j.lowerTranslation << ", \"upperT\":" << j.upperTranslation;
+        if (j.control != DesignJoint::Control::Speed) oss << ", \"control\":\"" << jointControlName(j.control) << "\"";
+        if (j.control == DesignJoint::Control::Servo || j.servoGain != dj.servoGain) oss << ", \"servoGain\":" << j.servoGain;
+        if (j.control == DesignJoint::Control::Spring || j.type == DesignJoint::Type::Wheel ||
+            j.springHz != dj.springHz || j.springDamping != dj.springDamping)
+            oss << ", \"springHz\":" << j.springHz << ", \"springDamping\":" << j.springDamping;
+        if (j.breakForce > 0) oss << ", \"breakForce\":" << j.breakForce;
+        if (j.senseLoad) oss << ", \"senseLoad\":1";
+        oss << "}";
+        if (i+1<joints.size()) oss << ",";
+        oss << "\n";
+    }
+    oss << "  ],\n";
+    oss << "  \"thrusters\": [\n";
+    for (size_t i=0;i<thrusters.size();++i){
+        auto& t=thrusters[i];
+        oss << "    {\"id\":"<<t.id<<", \"body\":"<<t.body<<", \"offX\":"<<t.localOffset.x<<", \"offY\":"<<t.localOffset.y
+            <<", \"dirX\":"<<t.localDirection.x<<", \"dirY\":"<<t.localDirection.y<<", \"maxForce\":"<<t.maxForce;
+        if (t.mode == DesignThruster::Mode::Impulse)
+            oss << ", \"mode\":\"impulse\", \"impulse\":" << t.impulse << ", \"cooldown\":" << t.cooldown;
+        if (t.gimbalRange > 0) oss << ", \"gimbal\":" << t.gimbalRange;
+        oss << "}";
+        if (i+1<thrusters.size()) oss << ",";
+        oss << "\n";
+    }
+    oss << "  ],\n";
+    // All sensors share one array, tagged by "type" (contact first, then ray).
+    oss << "  \"sensors\": [\n";
+    const size_t nSensors = sensors.size() + raySensors.size() + scanners.size();
+    size_t written = 0;
+    for (auto& s : sensors){
+        oss << "    {\"type\":\"contact\", \"id\":"<<s.id<<", \"body\":"<<s.body<<", \"offX\":"<<s.localOffset.x<<", \"offY\":"<<s.localOffset.y<<", \"r\":"<<s.radius;
+        if (s.senseForce) oss << ", \"senseForce\":1";
+        if (s.senseSlope) oss << ", \"senseSlope\":1";
+        if (s.senseHeight) oss << ", \"senseHeight\":1";
+        if (s.senseAccel) oss << ", \"senseAccel\":1";
+        if (s.grip != DesignSensor::Grip::None)
+            oss << ", \"grip\":\"" << (s.grip == DesignSensor::Grip::Sticky ? "sticky" : "friction") << "\""
+                << ", \"gripMinF\":" << s.gripMinFriction << ", \"gripMaxF\":" << s.gripMaxFriction
+                << ", \"gripMaxForce\":" << s.gripMaxForce;
+        oss << "}";
+        if (++written<nSensors) oss << ",";
+        oss << "\n";
+    }
+    for (auto& s : raySensors){
+        oss << "    {\"type\":\"ray\", \"id\":"<<s.id<<", \"body\":"<<s.body<<", \"offX\":"<<s.localOffset.x<<", \"offY\":"<<s.localOffset.y
+            <<", \"angle\":"<<s.angle<<", \"fov\":"<<s.fov<<", \"count\":"<<s.count<<", \"range\":"<<s.range
+            <<", \"world\":"<<(s.worldAligned?1:0);
+        if (s.senseHitType) oss << ", \"hitType\":1";
+        oss << "}";
+        if (++written<nSensors) oss << ",";
+        oss << "\n";
+    }
+    for (auto& s : scanners){
+        oss << "    {\"type\":\"scanner\", \"id\":"<<s.id<<", \"body\":"<<s.body<<", \"offX\":"<<s.localOffset.x<<", \"offY\":"<<s.localOffset.y
+            <<", \"count\":"<<s.count<<", \"spacing\":"<<s.spacing<<", \"ahead\":"<<s.startAhead<<", \"range\":"<<s.range<<"}";
+        if (++written<nSensors) oss << ",";
+        oss << "\n";
+    }
+    oss << "  ]\n";
+    oss << "}\n";
+    return oss.str();
+}
+
+using json::toDouble;
+using json::toInt;
+
+bool RobotDesign::fromJsonString(const std::string& json) {
+    clear();
+    // name
+    std::string n = json::extractValue(json, "name");
+    if (!n.empty()) name = n;
+    selfCollision = toInt(json::extractValue(json, "selfCollision"), 0) != 0;
+    brain.clockCount = std::clamp(toInt(json::extractValue(json, "brainClockCount"), 0), 0, 8);
+    brain.clockHz = std::clamp(toDouble(json::extractValue(json, "brainClockHz"), 1.0), 0.01, 20.0);
+    brain.clockEvolve = toInt(json::extractValue(json, "brainClockEvolve"), 0) != 0;
+    brain.memoryCells = std::clamp(toInt(json::extractValue(json, "brainMemoryCells"), 0), 0, 16);
+    brain.goalCompass = toInt(json::extractValue(json, "brainGoalCompass"), 0) != 0;
+    brain.energyEnabled = toInt(json::extractValue(json, "brainEnergy"), 0) != 0;
+    brain.energyCapacity = std::max(1.0, toDouble(json::extractValue(json, "brainEnergyCapacity"), 200.0));
+    brain.energyRegen = std::max(0.0, toDouble(json::extractValue(json, "brainEnergyRegen"), 5.0));
+    brain.thrusterEnergy = std::max(0.0, toDouble(json::extractValue(json, "brainThrusterEnergy"), 1.0));
+
+    // gravity array: look for "gravity": [x, y]
+    {
+        size_t p = json.find("\"gravity\"");
+        if (p!=std::string::npos) {
+            size_t lb = json.find('[', p);
+            size_t rb = json.find(']', lb);
+            if (lb!=std::string::npos && rb!=std::string::npos) {
+                std::string arr = json.substr(lb+1, rb-lb-1);
+                // split by comma
+                size_t c = arr.find(',');
+                if (c!=std::string::npos) {
+                    gravity.x = toDouble(arr.substr(0,c));
+                    gravity.y = toDouble(arr.substr(c+1));
+                }
+            }
+        }
+    }
+
+    auto parseArrayObjects = [&](const std::string& key, const std::function<void(const std::string&)>& cb){
+        mech::json::forEachArrayObject(json, key, cb);
+    };
+
+    parseArrayObjects("parts", [&](const std::string& obj){
+        DesignPart p;
+        p.id = toInt(json::extractValue(obj, "id"));
+        std::string shape = json::extractValue(obj, "shape");
+        p.shape = shape=="circle" ? DesignPart::Circle : shape=="capsule" ? DesignPart::Capsule
+                : shape=="polygon" ? DesignPart::Polygon : DesignPart::Box;
+        p.name = json::extractValue(obj, "name");
+        p.pos.x = toDouble(json::extractValue(obj, "x"));
+        p.pos.y = toDouble(json::extractValue(obj, "y"));
+        p.angle = toDouble(json::extractValue(obj, "angle"));
+        if (p.shape==DesignPart::Circle){
+            p.radius = toDouble(json::extractValue(obj, "r"), 0.5);
+        } else {
+            p.width = std::max(0.05, toDouble(json::extractValue(obj, "w"), 0.6));
+            p.height = std::max(0.05, toDouble(json::extractValue(obj, "h"), 0.4));
+        }
+        if (p.shape==DesignPart::Capsule) p.width = std::max(p.width, p.height);
+        if (p.shape==DesignPart::Polygon){
+            std::vector<double> v = json::parseNumberArray(obj, "verts");
+            for (size_t k=0;k+1<v.size() && p.verts.size()<8;k+=2) p.verts.push_back(Vec2(v[k], v[k+1]));
+            if (p.verts.size() < 3) p.makeRegularPolygon(5);
+        }
+        p.material = partMaterialFromName(json::extractValue(obj, "material"));
+        p.mass = toDouble(json::extractValue(obj, "mass"), 1.0);
+        p.friction = toDouble(json::extractValue(obj, "friction"), 0.6);
+        p.restitution = toDouble(json::extractValue(obj, "restitution"), 0.1);
+        parts.push_back(p);
+        nextPartId = std::max(nextPartId, p.id+1);
+    });
+
+    parseArrayObjects("joints", [&](const std::string& obj){
+        DesignJoint j;
+        j.id = toInt(json::extractValue(obj, "id"));
+        j.bodyA = toInt(json::extractValue(obj, "bodyA"));
+        j.bodyB = toInt(json::extractValue(obj, "bodyB"));
+        j.anchor.x = toDouble(json::extractValue(obj, "ax"));
+        j.anchor.y = toDouble(json::extractValue(obj, "ay"));
+        j.localAnchorA.x = toDouble(json::extractValue(obj, "laAx"));
+        j.localAnchorA.y = toDouble(json::extractValue(obj, "laAy"));
+        j.localAnchorB.x = toDouble(json::extractValue(obj, "laBx"));
+        j.localAnchorB.y = toDouble(json::extractValue(obj, "laBy"));
+        j.hasLocalAnchors = toInt(json::extractValue(obj, "hasLocal"))!=0;
+        j.maxForce = toDouble(json::extractValue(obj, "maxForce"), 60);
+        j.maxMotorSpeed = toDouble(json::extractValue(obj, "maxSpeed"), 8);
+        j.motorEnabled = toInt(json::extractValue(obj, "enabled"),1)!=0;
+        j.limitEnabled = toInt(json::extractValue(obj, "limit"),0)!=0;
+        j.lowerAngle = std::clamp(toDouble(json::extractValue(obj, "lower"), -1.2), -3.0, 3.0);
+        j.upperAngle = std::clamp(toDouble(json::extractValue(obj, "upper"), 1.2), -3.0, 3.0);
+        {
+            const std::string type = json::extractValue(obj, "type");
+            j.type = type=="Piston" ? DesignJoint::Type::Piston : type=="Wheel" ? DesignJoint::Type::Wheel : DesignJoint::Type::Hinge;
+            const std::string ctl = json::extractValue(obj, "control");
+            j.control = ctl=="Servo" ? DesignJoint::Control::Servo : ctl=="Spring" ? DesignJoint::Control::Spring
+                      : ctl=="Passive" ? DesignJoint::Control::Passive : DesignJoint::Control::Speed;
+            const DesignJoint dj;
+            j.axisAngle = toDouble(json::extractValue(obj, "axis"), dj.axisAngle);
+            j.lowerTranslation = std::clamp(toDouble(json::extractValue(obj, "lowerT"), dj.lowerTranslation), -5.0, 5.0);
+            j.upperTranslation = std::clamp(toDouble(json::extractValue(obj, "upperT"), dj.upperTranslation), -5.0, 5.0);
+            j.servoGain = std::clamp(toDouble(json::extractValue(obj, "servoGain"), dj.servoGain), 0.0, 200.0);
+            j.springHz = std::clamp(toDouble(json::extractValue(obj, "springHz"), dj.springHz), 0.0, 60.0);
+            j.springDamping = std::clamp(toDouble(json::extractValue(obj, "springDamping"), dj.springDamping), 0.0, 10.0);
+            j.breakForce = std::max(0.0, toDouble(json::extractValue(obj, "breakForce"), 0.0));
+            j.senseLoad = toInt(json::extractValue(obj, "senseLoad"), 0) != 0;
+        }
+        joints.push_back(j);
+        nextJointId = std::max(nextJointId, j.id+1);
+    });
+
+    parseArrayObjects("thrusters", [&](const std::string& obj){
+        DesignThruster t;
+        t.id = toInt(json::extractValue(obj, "id"));
+        t.body = toInt(json::extractValue(obj, "body"));
+        t.localOffset.x = toDouble(json::extractValue(obj, "offX"));
+        t.localOffset.y = toDouble(json::extractValue(obj, "offY"));
+        t.localDirection.x = toDouble(json::extractValue(obj, "dirX"),0);
+        t.localDirection.y = toDouble(json::extractValue(obj, "dirY"),1);
+        t.maxForce = toDouble(json::extractValue(obj, "maxForce"), 12);
+        t.mode = json::extractValue(obj, "mode")=="impulse" ? DesignThruster::Mode::Impulse : DesignThruster::Mode::Continuous;
+        t.impulse = std::clamp(toDouble(json::extractValue(obj, "impulse"), 4.0), 0.0, 500.0);
+        t.cooldown = std::clamp(toDouble(json::extractValue(obj, "cooldown"), 1.0), 0.05, 60.0);
+        t.gimbalRange = std::clamp(toDouble(json::extractValue(obj, "gimbal"), 0.0), 0.0, M_PI);
+        thrusters.push_back(t);
+        nextThrusterId = std::max(nextThrusterId, t.id+1);
+    });
+
+    auto parseRay = [&](const std::string& obj){
+        DesignRaySensor s;
+        s.id = toInt(json::extractValue(obj, "id"));
+        s.body = toInt(json::extractValue(obj, "body"));
+        s.localOffset.x = toDouble(json::extractValue(obj, "offX"));
+        s.localOffset.y = toDouble(json::extractValue(obj, "offY"));
+        s.angle = toDouble(json::extractValue(obj, "angle"), -0.5);
+        s.fov = std::clamp(toDouble(json::extractValue(obj, "fov"), 1.0), 0.0, 2.0 * M_PI);
+        s.count = std::clamp(toInt(json::extractValue(obj, "count"), 5), 1, 64);
+        s.range = std::clamp(toDouble(json::extractValue(obj, "range"), 3.0), 0.1, 50.0);
+        s.worldAligned = toInt(json::extractValue(obj, "world"), 1) != 0;
+        s.senseHitType = toInt(json::extractValue(obj, "hitType"), 0) != 0;
+        raySensors.push_back(s);
+        nextRaySensorId = std::max(nextRaySensorId, s.id+1);
+    };
+
+    parseArrayObjects("sensors", [&](const std::string& obj){
+        const std::string type = json::extractValue(obj, "type");
+        if (type == "ray") { parseRay(obj); return; }
+        if (type == "scanner") {
+            DesignScanner sc;
+            sc.id = toInt(json::extractValue(obj, "id"));
+            sc.body = toInt(json::extractValue(obj, "body"));
+            sc.localOffset.x = toDouble(json::extractValue(obj, "offX"));
+            sc.localOffset.y = toDouble(json::extractValue(obj, "offY"));
+            sc.count = std::clamp(toInt(json::extractValue(obj, "count"), 5), 1, 32);
+            sc.spacing = std::clamp(toDouble(json::extractValue(obj, "spacing"), 0.4), 0.05, 5.0);
+            sc.startAhead = std::clamp(toDouble(json::extractValue(obj, "ahead"), 0.3), -5.0, 10.0);
+            sc.range = std::clamp(toDouble(json::extractValue(obj, "range"), 2.0), 0.1, 20.0);
+            scanners.push_back(sc);
+            nextScannerId = std::max(nextScannerId, sc.id+1);
+            return;
+        }
+        DesignSensor s;
+        s.id = toInt(json::extractValue(obj, "id"));
+        s.body = toInt(json::extractValue(obj, "body"));
+        s.localOffset.x = toDouble(json::extractValue(obj, "offX"));
+        s.localOffset.y = toDouble(json::extractValue(obj, "offY"));
+        s.radius = toDouble(json::extractValue(obj, "r"), 0.25);
+        s.senseForce = toInt(json::extractValue(obj, "senseForce"), 0) != 0;
+        s.senseSlope = toInt(json::extractValue(obj, "senseSlope"), 0) != 0;
+        s.senseHeight = toInt(json::extractValue(obj, "senseHeight"), 0) != 0;
+        s.senseAccel = toInt(json::extractValue(obj, "senseAccel"), 0) != 0;
+        const std::string grip = json::extractValue(obj, "grip");
+        s.grip = grip=="sticky" ? DesignSensor::Grip::Sticky : grip=="friction" ? DesignSensor::Grip::Friction : DesignSensor::Grip::None;
+        s.gripMinFriction = std::clamp(toDouble(json::extractValue(obj, "gripMinF"), 0.05), 0.0, 3.0);
+        s.gripMaxFriction = std::clamp(toDouble(json::extractValue(obj, "gripMaxF"), 1.5), 0.0, 3.0);
+        s.gripMaxForce = std::max(0.0, toDouble(json::extractValue(obj, "gripMaxForce"), 80.0));
+        sensors.push_back(s);
+        nextSensorId = std::max(nextSensorId, s.id+1);
+    });
+
+    // Legacy: ray sensors in their own top-level array.
+    parseArrayObjects("raySensors", parseRay);
+
+    // if no next ids set correctly and file was empty, keep 0
+    return true;
+}
+
+bool RobotDesign::saveToFile(const std::string& path) const {
+    std::ofstream f(path);
+    if (!f) return false;
+    f << toJsonString();
+    return f.good();
+}
+bool RobotDesign::loadFromFile(const std::string& path) {
+    namespace fs = std::filesystem;
+    std::vector<std::string> candidates;
+    candidates.reserve(6);
+    candidates.push_back(path);
+    bool isAbs = !path.empty() && (path[0]=='/' || path[0]=='\\' || (path.size()>=2 && path[1]==':'));
+    if (!isAbs) {
+        candidates.push_back("../" + path);
+        candidates.push_back("../../" + path);
+        candidates.push_back("../../../" + path);
+        try {
+            fs::path cwd = fs::current_path();
+            candidates.push_back((cwd / path).string());
+            candidates.push_back((cwd.parent_path() / path).string());
+            candidates.push_back((cwd.parent_path().parent_path() / path).string());
+        } catch(...) {}
+    }
+    // Deduplicate while preserving order
+    {
+        std::vector<std::string> uniq;
+        for (auto &c : candidates) {
+            if (std::find(uniq.begin(), uniq.end(), c)==uniq.end()) uniq.push_back(c);
+        }
+        candidates.swap(uniq);
+    }
+    for (auto &p : candidates) {
+        std::ifstream f(p);
+        if (!f) continue;
+        std::stringstream ss;
+        ss << f.rdbuf();
+        std::string content = ss.str();
+        if (content.empty()) continue;
+        // Basic check: must contain at least "parts"
+        if (fromJsonString(content)) {
+            if (p != path) std::cout << "Loaded design from " << p << " (requested " << path << ")\n";
+            return true;
+        } else {
+            std::cerr << "Failed to parse " << p << "\n";
+            return false;
+        }
+    }
+    std::cerr << "Failed to load " << path << " (tried ";
+    for (size_t i=0;i<candidates.size();++i){ if(i) std::cerr<<", "; std::cerr<<candidates[i]; }
+    std::cerr << ")\n";
+    return false;
+}
+
+} // namespace mech

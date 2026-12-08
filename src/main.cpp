@@ -1,5 +1,5 @@
 #include <fstream>
-#include "simulation.h"
+#include "sim/simulation.h"
 #include "editor/editor.h"
 #include "util/thread_pool.h"
 #include "terrain/terrain.h"
@@ -12,7 +12,7 @@
 using namespace mech;
 
 // Design the editor opens when no --design is given (if the file exists).
-static const char* kDefaultEditorDesign = "example_robot.json";
+static const char* kDefaultEditorDesign = "examples/example_robot.json";
 
 int main(int argc, char** argv) {
     bool headless = false;

@@ -29,7 +29,7 @@ set(SOURCES
   src/util/mini_json.cpp
   src/util/thread_pool.cpp
   src/util/png_writer.cpp
-  src/physics.cpp
+  src/physics/physics.cpp
   src/evolution/neat/neat_genome.cpp
   src/evolution/neat/roulette_wheel.cpp
   src/evolution/neat/specie.cpp
@@ -41,14 +41,19 @@ set(SOURCES
   src/terrain/terrain_generator.cpp
   src/render/renderer.cpp
   src/render/render_settings.cpp
-  src/simulation.cpp
-  src/simulation_runner.cpp
-  src/champion_replay.cpp
-  src/editor/robot_design.cpp
-  src/editor/ui_text.cpp
+  src/sim/simulation.cpp
+  src/sim/simulation_runner.cpp
+  src/sim/champion_replay.cpp
+  src/robot/robot_design.cpp
+  src/robot/robot_design_json.cpp
+  src/editor/ui/ui_text.cpp
   src/editor/editor.cpp
   src/editor/editor_handles.cpp
   src/editor/editor_actions.cpp
+  src/editor/editor_input.cpp
+  src/editor/editor_render.cpp
+  src/editor/editor_preview.cpp
+  src/editor/editor_terrain.cpp
   src/editor/design_history.cpp
   src/editor/ui/ui_widgets.cpp
   src/editor/ui/text_edit.cpp
@@ -85,6 +90,8 @@ if(WIN32)
 endif()
 
 if(APPLE)
+  # Immediate-mode OpenGL is deprecated on macOS; silence the per-call warnings so real ones stay visible.
+  target_compile_definitions(neuralmech PRIVATE GL_SILENCE_DEPRECATION)
   target_link_libraries(neuralmech PRIVATE glfw box2d::box2d)
   target_link_options(neuralmech PRIVATE
     "-framework" "OpenGL"
@@ -106,12 +113,9 @@ else()
   target_compile_options(neuralmech PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-# Make example JSONs available next to the binary regardless of CWD (fixes “Failed to load example_robot.json” when running from build/)
-foreach(json robot.json example_robot.json)
-  if(EXISTS "${CMAKE_SOURCE_DIR}/${json}")
-    add_custom_command(TARGET neuralmech POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different
-              "${CMAKE_SOURCE_DIR}/${json}" "$<TARGET_FILE_DIR:neuralmech>/${json}"
-      COMMENT "Copying ${json} to binary dir")
-  endif()
-endforeach()
+# Make the example designs/fitness/terrains available next to the binary, so examples/... paths
+# (and the editor's default design) resolve whether the binary is run from the repo root or from build/.
+add_custom_command(TARGET neuralmech POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+          "${CMAKE_SOURCE_DIR}/examples" "$<TARGET_FILE_DIR:neuralmech>/examples"
+  COMMENT "Copying examples/ to binary dir")

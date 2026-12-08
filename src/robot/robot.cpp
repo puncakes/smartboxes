@@ -1,8 +1,8 @@
 #include "robot/robot.h"
 #include "robot/input_layout.h"
 #include "terrain/terrain.h"
-#include "editor/robot_design.h"
-#include "physics.h"
+#include "robot/robot_design.h"
+#include "physics/physics.h"
 #include "mech_math.h"
 #include <cmath>
 #include <algorithm>

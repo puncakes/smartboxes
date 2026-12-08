@@ -86,6 +86,7 @@ struct RenderSettings {
 
     std::string toJson() const;
     bool fromJson(const std::string& json);
+    static constexpr const char* kDefaultFile = "render_settings.json";
     bool save(const std::string& path) const;
     bool load(const std::string& path);
 

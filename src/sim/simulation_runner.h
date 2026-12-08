@@ -1,8 +1,8 @@
 #pragma once
 
-#include "physics.h"
+#include "physics/physics.h"
 #include "robot/robot.h"
-#include "editor/robot_design.h"
+#include "robot/robot_design.h"
 #include "evolution/evolution_config.h"
 #include "evolution/i_evolution_strategy.h"
 #include "evolution/neat/genetic_algorithm.h"

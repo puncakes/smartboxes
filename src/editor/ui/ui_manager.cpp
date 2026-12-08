@@ -1,9 +1,9 @@
 #include "editor/ui/ui_manager.h"
 #include "editor/ui/ui_widgets.h"
-#include "editor/ui_text.h"
+#include "editor/ui/ui_text.h"
 #include "render/renderer.h"
 #include "editor/editor.h"
-#include "editor/robot_design.h"
+#include "robot/robot_design.h"
 #include "editor/ui/properties_layout.h"
 #include <algorithm>
 #include <cmath>

@@ -2,10 +2,10 @@
 #include "editor/ui/library_layout.h"
 #include "editor/ui/ui_help.h"
 #include "editor/ui/ui_widgets.h"
-#include "editor/ui_text.h"
+#include "editor/ui/ui_text.h"
 #include "render/renderer.h"
 #include "editor/editor.h"
-#include "editor/robot_design.h"
+#include "robot/robot_design.h"
 #include <sstream>
 #include <iomanip>
 #include <algorithm>
