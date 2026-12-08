@@ -9,6 +9,7 @@
 #include <cmath>
 #include <algorithm>
 #include <filesystem>
+#include <unordered_map>
 
 namespace mech {
 
@@ -513,6 +514,111 @@ int RobotDesign::pickScanner(Vec2 wp, double radius) const {
         if ((wPos - wp).length() < radius) return s.id;
     }
     return -1;
+}
+
+RobotDesign RobotDesign::copyParts(const std::vector<int>& partIds) const {
+    RobotDesign f;
+    f.clear();
+    f.name = "clipboard";
+    auto in = [&](int id) { return std::find(partIds.begin(), partIds.end(), id) != partIds.end(); };
+    for (auto& p : parts) if (in(p.id)) f.parts.push_back(p);
+    for (auto& j : joints) if (in(j.bodyA) && in(j.bodyB)) f.joints.push_back(j);
+    for (auto& t : thrusters) if (in(t.body)) f.thrusters.push_back(t);
+    for (auto& s : sensors) if (in(s.body)) f.sensors.push_back(s);
+    for (auto& s : raySensors) if (in(s.body)) f.raySensors.push_back(s);
+    for (auto& s : scanners) if (in(s.body)) f.scanners.push_back(s);
+    return f;
+}
+
+std::vector<int> RobotDesign::pasteFragment(const RobotDesign& frag, Vec2 offset) {
+    std::unordered_map<int, int> idMap;
+    std::vector<int> out;
+    for (auto p : frag.parts) {
+        const int newId = nextPartId++;
+        idMap[p.id] = newId;
+        p.id = newId;
+        p.pos = p.pos + offset;
+        if (p.name.size() < 5 || p.name.compare(p.name.size() - 5, 5, "_copy") != 0) p.name += "_copy";
+        parts.push_back(p);
+        out.push_back(newId);
+    }
+    auto mapped = [&](int id) { auto it = idMap.find(id); return it == idMap.end() ? -1 : it->second; };
+    for (auto j : frag.joints) {
+        j.bodyA = mapped(j.bodyA); j.bodyB = mapped(j.bodyB);
+        if (j.bodyA < 0 || j.bodyB < 0) continue;
+        j.id = nextJointId++;
+        j.anchor = j.anchor + offset;
+        refreshJointLocals(j, findPart(j.bodyA), findPart(j.bodyB));
+        joints.push_back(j);
+    }
+    for (auto t : frag.thrusters)  { if ((t.body = mapped(t.body)) < 0) continue; t.id = nextThrusterId++;  thrusters.push_back(t); }
+    for (auto s : frag.sensors)    { if ((s.body = mapped(s.body)) < 0) continue; s.id = nextSensorId++;    sensors.push_back(s); }
+    for (auto s : frag.raySensors) { if ((s.body = mapped(s.body)) < 0) continue; s.id = nextRaySensorId++; raySensors.push_back(s); }
+    for (auto s : frag.scanners)   { if ((s.body = mapped(s.body)) < 0) continue; s.id = nextScannerId++;   scanners.push_back(s); }
+    return out;
+}
+
+bool RobotDesign::reparentAttachment(AttachKind kind, int id, int newHost) {
+    const DesignPart* np = findPart(newHost);
+    if (!np) return false;
+    // Re-express an attach point (and optionally a direction angle) in the new host's frame.
+    auto move = [&](int& body, Vec2& offset) -> double {
+        const DesignPart* op = findPart(body);
+        if (!op || body == newHost) return 0.0;
+        const Vec2 world = op->pos + offset.rotated(op->angle);
+        offset = toLocalSpace(world - np->pos, np->angle);
+        body = newHost;
+        return op->angle - np->angle; // rotation to apply to host-relative directions
+    };
+    switch (kind) {
+    case AttachKind::Thruster:
+        if (auto* t = findThruster(id)) { const double d = move(t->body, t->localOffset); t->localDirection = t->localDirection.rotated(d); return true; }
+        return false;
+    case AttachKind::Sensor:
+        if (auto* s = findSensor(id)) { move(s->body, s->localOffset); return true; }
+        return false;
+    case AttachKind::RaySensor:
+        if (auto* s = findRaySensor(id)) { const double d = move(s->body, s->localOffset); if (!s->worldAligned) s->angle += d; return true; }
+        return false;
+    case AttachKind::Scanner:
+        if (auto* s = findScanner(id)) { move(s->body, s->localOffset); return true; }
+        return false;
+    }
+    return false;
+}
+
+bool RobotDesign::setJointBody(int jointId, bool bodyA, int newBody) {
+    DesignJoint* j = findJoint(jointId);
+    const DesignPart* np = findPart(newBody);
+    if (!j || !np) return false;
+    if (newBody == (bodyA ? j->bodyB : j->bodyA)) return false;
+    if (bodyA) {
+        // The slide axis lives in A's frame: keep it fixed in the world.
+        if (const DesignPart* oa = findPart(j->bodyA)) j->axisAngle += oa->angle - np->angle;
+        j->bodyA = newBody;
+    } else {
+        j->bodyB = newBody;
+    }
+    refreshJointLocals(*j, findPart(j->bodyA), findPart(j->bodyB));
+    return true;
+}
+
+bool RobotDesign::swapJointBodies(int jointId) {
+    DesignJoint* j = findJoint(jointId);
+    if (!j) return false;
+    const DesignPart* a = findPart(j->bodyA);
+    const DesignPart* b = findPart(j->bodyB);
+    if (!a || !b) return false;
+    j->axisAngle += a->angle - b->angle;   // axis into the new A's (old B's) frame
+    std::swap(j->bodyA, j->bodyB);
+    // Hinge angle is measured B - A, so the limits flip sign.
+    const double lo = j->lowerAngle, hi = j->upperAngle;
+    j->lowerAngle = -hi; j->upperAngle = -lo;
+    // Piston/wheel translation is measured B relative to A along the axis: flips too.
+    const double tlo = j->lowerTranslation, thi = j->upperTranslation;
+    j->lowerTranslation = -thi; j->upperTranslation = -tlo;
+    refreshJointLocals(*j, findPart(j->bodyA), findPart(j->bodyB));
+    return true;
 }
 
 int RobotDesign::insertPreset(Preset preset, int hostId, Vec2 at) {

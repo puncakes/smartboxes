@@ -274,6 +274,19 @@ public:
     const DesignScanner* findScanner(int id) const;
     int pickScanner(Vec2 worldPos, double radius=0.3) const;
 
+    // Copy/paste: a fragment holding `partIds`, the joints between them and the
+    // attachments hosted on them. pasteFragment() adds a fragment with fresh ids,
+    // moved by `offset`; returns the new part ids in fragment order.
+    RobotDesign copyParts(const std::vector<int>& partIds) const;
+    std::vector<int> pasteFragment(const RobotDesign& frag, Vec2 offset);
+
+    // Re-parenting keeps the item where it is in the world (offsets, directions
+    // and axes are re-expressed in the new part's frame). Return false if refused.
+    enum class AttachKind { Thruster, Sensor, RaySensor, Scanner };
+    bool reparentAttachment(AttachKind kind, int id, int newHost);
+    bool setJointBody(int jointId, bool bodyA, int newBody); // refuses the other body's id
+    bool swapJointBodies(int jointId);
+
     // Insert a ready-made fragment attached to part `hostId` at world point `at`.
     // Returns the id of the first new part (or -1).
     enum class Preset { Tail, WheelPair, PistonLeg, SpringFoot };

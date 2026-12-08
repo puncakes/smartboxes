@@ -150,6 +150,8 @@ void Editor::select(SelType t, int id){
         _hasDraggedMulti = false;
     }
     if (_uiManager.isEditingField()) _uiManager.cancelEdit();
+    _parentChooser.clear();
+    _pickParentSlot.clear();
 }
 void Editor::deleteSelected(){
     if (_simRunner.isRunning()) return;
@@ -933,6 +935,17 @@ void Editor::onMouseButton(int button, int action, int mods){
             _dragMode = DragMode::None;
             if (_simRunner.isRunning()) return;
 
+            // Parent pick mode: a click on a part re-parents the selection;
+            // anywhere else cancels. The press is consumed either way.
+            if (!_pickParentSlot.empty()) {
+                const int pid = _design.pickPart(worldPos, 0.12);
+                const std::string slot = _pickParentSlot;
+                _pickParentSlot.clear();
+                if (pid != -1) setParent(slot, pid);
+                _leftDown = false;
+                return;
+            }
+
             // The current selection gets first claim on the click: its resize/rotate
             // handles, then the item itself (so overlapping parts can't steal it).
             if (_tool==Tool::Select && !(mods & (GLFW_MOD_SHIFT|GLFW_MOD_CONTROL)) && _selType!=SelType::MultiPart) {
@@ -1304,6 +1317,12 @@ void Editor::onKey(int key, int scancode, int action, int mods){
         if (auto* p=_design.findPart(_selId)) beginEditField("partName", p->name, p->id, true);
         return;
     }
+    // Clipboard / selection shortcuts (Cmd on macOS too); handled before the
+    // single-letter tool keys so Ctrl+C doesn't also pick the circle tool.
+    if (cmd && key==GLFW_KEY_C){ copySelection(); return; }
+    if (cmd && key==GLFW_KEY_V){ pasteClipboard(true); return; }
+    if (cmd && key==GLFW_KEY_D){ duplicateSelection(); return; }
+    if (cmd && key==GLFW_KEY_A){ selectAll(); return; }
     if ((mods & GLFW_MOD_CONTROL) && key==GLFW_KEY_S){ showSaveDialog(); return; }
     if ((mods & GLFW_MOD_CONTROL) && key==GLFW_KEY_O){ requestLoad(); return; }
     if (key==GLFW_KEY_DELETE || key==GLFW_KEY_BACKSPACE){
@@ -1318,9 +1337,11 @@ void Editor::onKey(int key, int scancode, int action, int mods){
     if (key==GLFW_KEY_R){ if (_simRunner.isRunning()) resetSimulation(); return; }
     if (key==GLFW_KEY_ESCAPE){
         if (_uiManager.getOpenMenu()!=OpenMenu::None){ _uiManager.closeMenu(); return; }
+        if (!_pickParentSlot.empty() || !_parentChooser.empty()){ _pickParentSlot.clear(); _parentChooser.clear(); return; }
         if (_selType==SelType::MultiPart) { clearMultiSelection(); select(SelType::None,-1); return; }
         select(SelType::None,-1); _tool=Tool::Select; _jointFirstBody=-1; return;
     }
+    if (cmd) return; // no tool keys with Ctrl/Cmd held
     if (key==GLFW_KEY_V) { _tool=Tool::Select; }
     if (key==GLFW_KEY_B) { _tool=Tool::AddBox; }
     if (key==GLFW_KEY_C) { _tool=Tool::AddCircle; }
@@ -1331,19 +1352,6 @@ void Editor::onKey(int key, int scancode, int action, int mods){
     if (key==GLFW_KEY_H) { resetCamera(); }
     if (key==GLFW_KEY_P && action==GLFW_PRESS) { togglePreview(); }
     if (key==GLFW_KEY_L && action==GLFW_PRESS) { cyclePreviewMode(); }
-    if ((mods & GLFW_MOD_CONTROL) && key==GLFW_KEY_D){
-        if (_selType==SelType::Part){
-            auto* p=_design.findPart(_selId); if (p){ const DesignPart src=*p; int nid=_design.duplicatePart(src, src.pos + Vec2(0.5,0.5)); select(SelType::Part,nid); }
-        } else if (_selType==SelType::MultiPart){
-            std::vector<int> newIds; for (int pid : _multiSelectedIds){ auto* p=_design.findPart(pid); if (!p) continue; const DesignPart src=*p; int nid=_design.duplicatePart(src, src.pos + Vec2(0.5,0.5)); newIds.push_back(nid); } _multiSelectedIds = newIds; if (newIds.size()==1) select(SelType::Part, newIds[0]);
-        }
-    }
-    if (key==GLFW_KEY_A && (mods & GLFW_MOD_CONTROL)){
-        if (_tool==Tool::Select && !_simRunner.isRunning()){
-            _multiSelectedIds.clear(); for (auto& pp : _design.parts) _multiSelectedIds.push_back(pp.id);
-            if (!_multiSelectedIds.empty()){ _selType=SelType::MultiPart; _selId=-1; }
-        } return;
-    }
 }
 
 void Editor::onChar(unsigned int cp){
@@ -1882,6 +1890,7 @@ void Editor::renderWorld(){
             drawScannerGizmo(sc, sel, sel ? 1.0 : rayA);
         }
         drawHoverHighlight();
+        drawParentLinks();
         drawPartHandles();
         if (_dragSelecting) {
             Vec2 w1 = screenToWorld(_selectStartScreen.x, _selectStartScreen.y);

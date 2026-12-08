@@ -39,8 +39,8 @@ double EditorMenu::itemsHeight(const LayoutMetrics& lm, const std::vector<std::s
 
 std::vector<std::string> EditorMenu::itemsForMenu(OpenMenu menu, bool simRunning) const {
     if (menu == OpenMenu::File) return {"New","Save As...","Save","Load...",kSeparator,"Quit"};
-    if (menu == OpenMenu::Edit) return {"Undo [Ctrl+Z]","Redo [Ctrl+Y]",kSeparator,"Select [V]","Add Box [B]","Add Circle [C]","Add Joint [J]","Add Thruster [T]","Add Sensor [X]","Add Ray Sensor [Y]",
-                                           "Add Capsule","Add Polygon","Add Piston","Add Wheel","Add Jump Pad","Add Terrain Scanner",kSeparator,"Delete"};
+    if (menu == OpenMenu::Edit) return {"Undo [Ctrl+Z]","Redo [Ctrl+Y]",kSeparator,"Copy [Ctrl+C]","Paste [Ctrl+V]",
+                                           "Duplicate [Ctrl+D]","Select All [Ctrl+A]",kSeparator,"Delete [Del]"};
     if (menu == OpenMenu::Simulate) return {simRunning ? "Stop [Space]" : "Run [Space]","Reset [R]","Gravity Earth","Gravity Low","Fitness Function...",
                                                kSeparator,"Save Best Network...","Load Network...","Watch Loaded Network","Clear Loaded Network"};
     if (menu == OpenMenu::Terrain) return {"Flat","Hills","Stairs","Gaps","Rubble","Slope","Mixed",kSeparator,
@@ -62,21 +62,12 @@ void EditorMenu::dispatch(Editor& editor, OpenMenu menu, int idx) const {
         if (idx==0){ editor.undo(); }
         else if (idx==1){ editor.redo(); }
         // idx 2: separator
-        else if (idx==3){ editor.setTool(Tool::Select); }
-        else if (idx==4){ editor.setTool(Tool::AddBox); }
-        else if (idx==5){ editor.setTool(Tool::AddCircle); }
-        else if (idx==6){ editor.setTool(Tool::AddJoint); }
-        else if (idx==7){ editor.setTool(Tool::AddThruster); }
-        else if (idx==8){ editor.setTool(Tool::AddSensor); }
-        else if (idx==9){ editor.setTool(Tool::AddRaySensor); }
-        else if (idx==10){ editor.setTool(Tool::AddCapsule); }
-        else if (idx==11){ editor.setTool(Tool::AddPolygon); }
-        else if (idx==12){ editor.setTool(Tool::AddPiston); }
-        else if (idx==13){ editor.setTool(Tool::AddWheel); }
-        else if (idx==14){ editor.setTool(Tool::AddJumpPad); }
-        else if (idx==15){ editor.setTool(Tool::AddScanner); }
-        // idx 16: separator
-        else if (idx==17){ editor.deleteSelected(); }
+        else if (idx==3){ editor.copySelection(); }
+        else if (idx==4){ editor.pasteClipboard(false); }
+        else if (idx==5){ editor.duplicateSelection(); }
+        else if (idx==6){ editor.selectAll(); }
+        // idx 7: separator
+        else if (idx==8){ editor.deleteSelected(); }
     } else if (menu == OpenMenu::Simulate){
         if (idx==0){ editor.toggleSimulation(); }
         else if (idx==1){ editor.resetSimulation(); }

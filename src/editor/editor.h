@@ -45,6 +45,7 @@ public:
     void debugSelectThruster(int thrusterId, bool drag, Vec2 delta);  // --screenshot-select tID[:DX:DY]
     void debugSelectJoint(int jointId, bool drag, Vec2 delta);        // --screenshot-select jID[:DX:DY]
     void debugSelect(SelType t, int id) { select(t, id); }            // --screenshot-select xID / yID / sID
+    void debugOpenParentChooser() { _parentChooser = _selType == SelType::Joint ? "A" : "host"; } // suffix ":open"
     // Flat = the legacy flat ground; other types enable the generator.
     void setTerrainType(TerrainGenType type);
     void newTerrainSeed();
@@ -119,6 +120,21 @@ public:
     void commitPropertyEdit(const std::string& fieldName, const std::string& value, int partId);
     void beginEditField(const std::string& fieldName, const std::string& currentValue, int partId, bool selectAll = true);
     void togglePartShape(int partId);   // cycles Box -> Circle -> Capsule -> Polygon
+    // Copy/paste of the selected part(s) with their joints and attachments
+    // (editor_actions.cpp). atCursor: paste centred on the mouse if it is over the canvas.
+    void copySelection();
+    void pasteClipboard(bool atCursor);
+    void duplicateSelection();
+    void selectAll();
+    // Short status-bar message (e.g. "Copied 3 parts"), shown for a few seconds.
+    void showToast(const std::string& msg);
+    Vec2 screenToWorldCursor();
+    void setParent(const std::string& slot, int partId);
+    const std::string& parentChooserSlot() const { return _parentChooser; }
+    const std::string& pickParentSlot() const { return _pickParentSlot; }
+    // Parent part ids of the current selection: A (or host) and B (joints), -1 if none.
+    void selectionParents(int& parent, int& child) const;
+    std::string toast() const;
     // Properties-panel "act:<name>" buttons (editor_actions.cpp).
     void designAction(const std::string& name);
     bool designActionOn(const std::string& name) const;
@@ -227,6 +243,15 @@ private:
     Tool _tool = Tool::Select;
     int _jointFirstBody = -1;
     std::string _presetId;
+    std::string _clipboard;      // copied fragment (design JSON with a clipboard marker)
+    int _pasteCount = 0;         // consecutive pastes without the cursor, for the offset
+    std::string _toast;
+    double _toastTime = -1e9;
+    void selectPartIds(const std::vector<int>& ids);
+    // Parent editing for the selected joint/attachment (editor_actions.cpp).
+    // Slots: "A" / "B" (joint bodies) or "host" (attachment parent).
+    std::string _parentChooser;   // slot whose inline part list is open ("" = none)
+    std::string _pickParentSlot;  // slot waiting for a canvas click ("" = off)
 
     // Dragging / panning
     bool _leftDown = false;
@@ -264,6 +289,7 @@ private:
     std::vector<Vec2> _dragStartVerts;
     bool jointAxisHandle(Vec2& anchor, Vec2& handle) const; // world positions
     void drawJointAxisHandle();
+    void drawParentLinks(); // selected joint/attachment: outline + link to its parent(/child)
     Vec2 _dragStartThrusterDir;
     bool thrusterRotateHandle(Vec2& base, Vec2& tip, Vec2& handle) const; // world positions
     void drawThrusterHandle();

@@ -256,6 +256,12 @@ int main(int argc, char** argv) {
     if (!screenshotPath.empty()) editor.setScreenshot(screenshotPath, screenshotFrames, screenshotRun);
     if (!screenshotSelect.empty()) {
         int id = -1, h = -1; double dx = 0, dy = 0;
+        // Test aid: a trailing ":open" opens the parent chooser of the selection.
+        bool openChooser = false;
+        if (screenshotSelect.size() > 5 && screenshotSelect.compare(screenshotSelect.size() - 5, 5, ":open") == 0) {
+            openChooser = true;
+            screenshotSelect.resize(screenshotSelect.size() - 5);
+        }
         const char k = screenshotSelect[0];
         if ((k == 'x' || k == 'y' || k == 's') && std::sscanf(screenshotSelect.c_str() + 1, "%d", &id) == 1) {
             editor.debugSelect(k == 'x' ? SelType::Sensor : k == 'y' ? SelType::RaySensor : SelType::Scanner, id);
@@ -267,6 +273,7 @@ int main(int argc, char** argv) {
             if (n >= 1) editor.debugSelectThruster(id, n >= 3, Vec2(dx, dy));
         } else if (std::sscanf(screenshotSelect.c_str(), "%d:%d:%lf:%lf", &id, &h, &dx, &dy) >= 1)
             editor.debugSelectPart(id, h, Vec2(dx, dy));
+        if (openChooser) editor.debugOpenParentChooser();
     }
     std::cout << "=== Robot Editor Mode ===\n"
               << "Design your robot with mouse clicks/drags.\n"

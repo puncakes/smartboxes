@@ -2,14 +2,107 @@
 // (toggles and cycles) and numeric fields for joints/thrusters/sensors modes,
 // part shapes and materials, terrain scanners, and the robot-wide brain extras.
 #include "editor/editor.h"
+#include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 namespace mech {
 
 namespace {
 template <class E> E cycleEnum(E v, int count) { return (E)(((int)v + 1) % count); }
 } // namespace
+
+// ---------------------------------------------------------------------------
+// Copy / paste
+// ---------------------------------------------------------------------------
+
+static const char* kClipboardMarker = "\"clipboard\": \"neuralmech-parts\"";
+
+void Editor::showToast(const std::string& msg){ _toast = msg; _toastTime = glfwGetTime(); }
+std::string Editor::toast() const { return glfwGetTime() - _toastTime < 2.5 ? _toast : std::string(); }
+
+void Editor::selectPartIds(const std::vector<int>& ids){
+    if (ids.empty()) return;
+    if (ids.size() == 1) { select(SelType::Part, ids[0]); return; }
+    select(SelType::None, -1);
+    _multiSelectedIds = ids;
+    _selType = SelType::MultiPart; _selId = -1;
+}
+
+void Editor::selectAll(){
+    if (_tool != Tool::Select || _simRunner.isRunning() || _terrainEdit) return;
+    std::vector<int> ids;
+    for (auto& p : _design.parts) ids.push_back(p.id);
+    selectPartIds(ids);
+}
+
+void Editor::copySelection(){
+    if (_terrainEdit) return;
+    std::vector<int> ids;
+    if (_selType == SelType::Part) ids.push_back(_selId);
+    else if (_selType == SelType::MultiPart) ids = _multiSelectedIds;
+    if (ids.empty()) { showToast("Copy: select one or more parts"); return; }
+    RobotDesign frag = _design.copyParts(ids);
+    std::string json = frag.toJsonString();
+    json.insert(json.find('{') + 1, std::string("\n  ") + kClipboardMarker + ",");
+    _clipboard = json;
+    _pasteCount = 0;
+    glfwSetClipboardString(_renderer.window(), json.c_str());
+    showToast("Copied " + std::to_string(frag.parts.size()) + (frag.parts.size() == 1 ? " part" : " parts"));
+}
+
+void Editor::pasteClipboard(bool atCursor){
+    if (_simRunner.isRunning() || _terrainEdit) return;
+    // Prefer the system clipboard (paste between editor windows) when it holds parts.
+    std::string json = _clipboard;
+    if (const char* sys = glfwGetClipboardString(_renderer.window()))
+        if (std::string(sys).find(kClipboardMarker) != std::string::npos) json = sys;
+    if (json.empty()) { showToast("Paste: nothing copied yet"); return; }
+    RobotDesign frag;
+    frag.fromJsonString(json);
+    if (frag.parts.empty()) return;
+
+    Vec2 offset;
+    bool cursorInCanvas = false;
+    if (atCursor) {
+        double mx, my;
+        glfwGetCursorPos(_renderer.window(), &mx, &my);
+        auto lm = _uiManager.layout();
+        const double uiY = lm.winH - my;
+        cursorInCanvas = mx >= lm.canvasX() && mx < lm.canvasX() + lm.canvasW() &&
+                         uiY >= lm.canvasY() && uiY <= lm.canvasY() + lm.canvasH();
+    }
+    if (cursorInCanvas) {
+        // Centre of the copied group's bounds goes to the mouse.
+        Vec2 mn, mx;
+        frag.bounds(mn, mx);
+        offset = screenToWorldCursor() - (mn + mx) * 0.5;
+    } else {
+        ++_pasteCount;
+        offset = Vec2(0.5, 0.5) * (double)_pasteCount;
+    }
+    auto ids = _design.pasteFragment(frag, offset);
+    selectPartIds(ids);
+    showToast("Pasted " + std::to_string(ids.size()) + (ids.size() == 1 ? " part" : " parts"));
+}
+
+Vec2 Editor::screenToWorldCursor(){
+    double mx, my;
+    glfwGetCursorPos(_renderer.window(), &mx, &my);
+    return screenToWorld(mx, my);
+}
+
+void Editor::duplicateSelection(){
+    if (_simRunner.isRunning() || _terrainEdit) return;
+    std::vector<int> ids;
+    if (_selType == SelType::Part) ids.push_back(_selId);
+    else if (_selType == SelType::MultiPart) ids = _multiSelectedIds;
+    if (ids.empty()) return;
+    auto newIds = _design.pasteFragment(_design.copyParts(ids), Vec2(0.5, 0.5));
+    selectPartIds(newIds);
+    showToast("Duplicated " + std::to_string(newIds.size()) + (newIds.size() == 1 ? " part" : " parts"));
+}
 
 void Editor::togglePartShape(int partId){
     auto* p = _design.findPart(partId);
@@ -37,8 +130,63 @@ void Editor::togglePartShape(int partId){
     }
 }
 
+void Editor::selectionParents(int& parent, int& child) const {
+    parent = child = -1;
+    switch (_selType) {
+    case SelType::Joint:
+        if (auto* j = _design.findJoint(_selId)) { parent = j->bodyA; child = j->bodyB; }
+        break;
+    case SelType::Thruster:  if (auto* t = _design.findThruster(_selId)) parent = t->body; break;
+    case SelType::Sensor:    if (auto* s = _design.findSensor(_selId)) parent = s->body; break;
+    case SelType::RaySensor: if (auto* s = _design.findRaySensor(_selId)) parent = s->body; break;
+    case SelType::Scanner:   if (auto* s = _design.findScanner(_selId)) parent = s->body; break;
+    default: break;
+    }
+}
+
+void Editor::setParent(const std::string& slot, int partId){
+    if (_simRunner.isRunning() || !_design.findPart(partId)) return;
+    using AK = RobotDesign::AttachKind;
+    bool ok = false;
+    switch (_selType) {
+    case SelType::Joint:
+        if (slot == "A" || slot == "B") ok = _design.setJointBody(_selId, slot == "A", partId);
+        break;
+    case SelType::Thruster:  ok = _design.reparentAttachment(AK::Thruster, _selId, partId); break;
+    case SelType::Sensor:    ok = _design.reparentAttachment(AK::Sensor, _selId, partId); break;
+    case SelType::RaySensor: ok = _design.reparentAttachment(AK::RaySensor, _selId, partId); break;
+    case SelType::Scanner:   ok = _design.reparentAttachment(AK::Scanner, _selId, partId); break;
+    default: break;
+    }
+    _parentChooser.clear();
+    const DesignPart* p = _design.findPart(partId);
+    if (ok && p) showToast("Parent: " + (p->name.empty() ? "part " + std::to_string(p->id) : p->name));
+    else if (!ok) showToast("A joint can't connect a part to itself");
+}
+
 void Editor::designAction(const std::string& a){
     if (_simRunner.isRunning()) return;
+    // Parent editing: "parentOpen:<slot>", "parent:<slot>:<id>", "pickParent:<slot>", "swapAB".
+    if (a.rfind("parentOpen:", 0) == 0) {
+        const std::string slot = a.substr(11);
+        _parentChooser = _parentChooser == slot ? "" : slot;
+        _pickParentSlot.clear();
+        return;
+    }
+    if (a.rfind("parent:", 0) == 0) {
+        const size_t c = a.find(':', 7);
+        if (c != std::string::npos) setParent(a.substr(7, c - 7), std::atoi(a.c_str() + c + 1));
+        return;
+    }
+    if (a.rfind("pickParent:", 0) == 0) {
+        _pickParentSlot = a.substr(11);
+        _parentChooser.clear();
+        return;
+    }
+    if (a == "swapAB") {
+        if (_selType == SelType::Joint && _design.swapJointBodies(_selId)) showToast("Swapped parent and child");
+        return;
+    }
     BrainConfig& b = _design.brain;
     // Robot-wide (no selection needed).
     if (a=="clockEvolve"){ b.clockEvolve = !b.clockEvolve; return; }
@@ -98,6 +246,17 @@ void Editor::designAction(const std::string& a){
 }
 
 bool Editor::designActionOn(const std::string& a) const {
+    if (a.rfind("parentOpen:", 0) == 0) return _parentChooser == a.substr(11);
+    if (a.rfind("pickParent:", 0) == 0) return _pickParentSlot == a.substr(11);
+    if (a.rfind("parent:", 0) == 0) {
+        // Highlight the current part in an open chooser.
+        const size_t c = a.find(':', 7);
+        if (c == std::string::npos) return false;
+        const std::string slot = a.substr(7, c - 7);
+        int parent, child;
+        selectionParents(parent, child);
+        return std::atoi(a.c_str() + c + 1) == (slot == "B" ? child : parent);
+    }
     const BrainConfig& b = _design.brain;
     if (a=="clockEvolve") return b.clockEvolve;
     if (a=="goalCompass") return b.goalCompass;

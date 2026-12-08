@@ -139,6 +139,12 @@ item; buttons cycle modes or toggle options, and each page ends with the network
   *Goal compass* (direction and distance to the finish line), *Energy budget* (motors, thrusters
   and jumps drain a battery that regenerates; when empty, actuators stop).
 - **Presets** (library): Tail, Wheel Pair, Piston Leg, Spring Foot — click a part to attach.
+- **Parents**: the Robot tab's *Structure* tree shows each part with its attachments and the joints
+  it parents (joint body A), with the child part (body B) nested below. On a joint or attachment
+  page, the *Parent* button (joints: *Parent A* / *Child B*, plus *Swap parent / child*) opens a
+  list of parts, or *Pick on canvas...* to click one (Esc cancels). Re-parenting keeps the item
+  where it is in the world. The canvas outlines the selection's parent in orange and a joint's
+  child in cyan.
 - **Fitness terms**: *Energy Used*, *Joints Broken*, *Grip Time*.
 - **Compatibility**: new inputs/outputs only appear when enabled and are appended after the
   original ones, so existing designs and saved networks behave exactly as before.
@@ -163,7 +169,7 @@ A visual editor to design custom robot morphologies and test them with physics:
 - **Toolbar (below menu)**: `Select | Box | Circle | Joint | Thruster | Delete | Save | Load | Run` — click a tool, then click the canvas. `Box`/`Circle` place new body parts; `Joint` creates a hinge between two bodies (two clicks); `Thruster` attaches a thruster to the clicked body.
 - **Top menu bar (text-based hierarchical menu)**: `File | Edit | Simulate | View`. Each opens a dropdown with sub-items:
   - *File*: New, Save As..., Save (to the last saved/loaded file, `robot.json` by default), Load..., Quit (below a separator). New, Load... and Quit (also the window close button) ask to **Save / Don't Save / Cancel** when there are unsaved changes; the properties panel marks an unsaved design with `*`.
-  - *Edit*: Undo / Redo, tool selection + Delete, Select All (Ctrl+A), Duplicate (Ctrl+D)
+  - *Edit*: Undo / Redo, Copy (Ctrl+C) / Paste (Ctrl+V) / Duplicate (Ctrl+D), Select All (Ctrl+A), Delete. Copy takes the selected part(s) with the joints between them and their attachments (also onto the system clipboard, so it pastes into another editor window); Paste drops them centred on the mouse when it's over the canvas, otherwise offset from the originals. Parts, joints and sensors are added from the library panel (or the tool keys B/C/J/T/X/Y).
   - *Simulate*: Run / Stop physics, Reset, Gravity presets, Fitness Function..., and network files:
     **Save Best Network...** (the best-ever network of the current or last run; it's still available after Stop),
     **Load Network...** (the next Run seeds evolution from it; the status bar shows `Seed: <file>`),

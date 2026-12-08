@@ -461,6 +461,13 @@ void Editor::updateHover() {
     if (_leftDown || _rightDown || !inCanvas) return;
 
     const Vec2 wp = screenToWorld(mx, my);
+    if (!_pickParentSlot.empty()) {
+        // Choosing a new parent: only parts are targets.
+        int pid = _design.pickPart(wp, 0.12);
+        if (pid != -1) { _hoverType = SelType::Part; _hoverId = pid; _canvasCursor = GLFW_POINTING_HAND_CURSOR; }
+        else _canvasCursor = GLFW_CROSSHAIR_CURSOR;
+        return;
+    }
     if (_tool == Tool::Select) {
         _hoverHandle = pickHandle(wp);
         if (_hoverHandle >= 0) { _canvasCursor = handleCursor(_hoverHandle); return; }
@@ -468,7 +475,6 @@ void Editor::updateHover() {
         if (pickAny(wp, _hoverType, _hoverId)) _canvasCursor = GLFW_POINTING_HAND_CURSOR;
     } else if (_tool != Tool::AddBox && _tool != Tool::AddCircle && _tool != Tool::AddCapsule && _tool != Tool::AddPolygon) {
         // Attach tools (joints, actuators, sensors, presets) hover their host part.
-        // Attachment tools target a part.
         int pid = _design.pickPart(wp, 0.12);
         if (pid != -1) { _hoverType = SelType::Part; _hoverId = pid; }
     }
@@ -548,6 +554,32 @@ void Editor::drawThrusterHandle() {
     _renderer.drawLine(tip, h, 1, 0.95, 0.3, 0.8, 1.5);
     const double s = kHandlePx * wpp * (hot ? 1.3 : 1.0);
     drawRotateGlyph(_renderer, h, s, hot ? 1.0 : 0.3, 0.85, hot ? 0.2 : 0.95);
+}
+
+void Editor::drawParentLinks() {
+    int parent, child;
+    selectionParents(parent, child);
+    if (parent < 0) return;
+    // Attach point of the selection.
+    Vec2 at;
+    switch (_selType) {
+    case SelType::Joint:     at = _design.findJoint(_selId)->anchor; break;
+    case SelType::Thruster:  { auto* t = _design.findThruster(_selId); at = attachWorld(*_design.findPart(t->body), t->localOffset); break; }
+    case SelType::Sensor:    { auto* s = _design.findSensor(_selId); at = attachWorld(*_design.findPart(s->body), s->localOffset); break; }
+    case SelType::RaySensor: { auto* s = _design.findRaySensor(_selId); at = attachWorld(*_design.findPart(s->body), s->localOffset); break; }
+    case SelType::Scanner:   { auto* s = _design.findScanner(_selId); at = attachWorld(*_design.findPart(s->body), s->localOffset); break; }
+    default: return;
+    }
+    const double dash = 5.0 * worldPerPixel();
+    auto link = [&](int partId, double r, double g, double b) {
+        const DesignPart* p = _design.findPart(partId);
+        if (!p) return;
+        drawDesignPartOutline(*p, r, g, b, 0.95, 2.5);
+        dashedLine(_renderer, at, p->pos, dash, r, g, b, 0.9);
+        _renderer.drawCircle(p->pos, 0.045, r, g, b, 1.0);
+    };
+    link(parent, 1.0, 0.6, 0.15);              // parent (A / host): orange
+    if (child >= 0) link(child, 0.3, 0.85, 1.0); // child (B): cyan
 }
 
 void Editor::drawJointAxisHandle() {

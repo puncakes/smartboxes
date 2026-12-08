@@ -15,6 +15,10 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
     const SimulationRunner* runner = editor.getSimRunner();
     if (editor.isSimRunning()) mode = runner->isPlayback() ? "PLAYBACK" : "SIMULATING";
     else if (editor.terrainEditMode()) mode = "TERRAIN";
+    else if (!editor.pickParentSlot().empty()) {
+        const std::string& s = editor.pickParentSlot();
+        mode = std::string("PICK ") + (s == "A" ? "PARENT (A)" : s == "B" ? "CHILD (B)" : "PARENT") + " - click a part, Esc cancels";
+    }
     else {
         Tool t = editor.getTool();
         if (t==Tool::Select) mode="SELECT";
@@ -57,6 +61,8 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
     } else {
         ui::drawLabel(renderer, px, y, layout.fontTiny(), "No selection", 0.55,0.56,0.62);
     }
+    const std::string toast = editor.toast();
+    if (!toast.empty()) ui::drawLabel(renderer, px + layout.wPct(120), y, layout.fontTiny(), toast, 0.55,0.9,0.95);
     if (runner->hasSeedNetwork()){
         std::string seed = runner->seedInfo().path;
         auto slash = seed.find_last_of("/\\");

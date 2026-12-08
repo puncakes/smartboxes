@@ -2,6 +2,7 @@
 #include "editor/editor.h"
 #include "editor/robot_design.h"
 #include <sstream>
+#include <functional>
 #include <iomanip>
 #include <cmath>
 #include <algorithm>
@@ -78,6 +79,30 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
     auto ioNote = [&](int in, int outs){
         note("Network: +" + std::to_string(in) + " input" + (in==1?"":"s") + ", +" +
              std::to_string(outs) + " output" + (outs==1?"":"s"));
+    };
+    // Parent selector: "Label  [Name (#id)  v]" plus, when open, an inline list
+    // of parts (and "Pick on canvas"). `other` (joint's other body) is greyed out.
+    auto parentRow = [&](const std::string& slot, const std::string& label, int partId, int other){
+        out.statics.push_back(StaticText{label, out.px+lm.wPct(12), curY, lm.fontSmall(), 0.7,0.71,0.76});
+        const bool open = editor.parentChooserSlot() == slot;
+        UIRect r{out.px+lm.wPct(100), curY-lm.hPct(2), lm.rightPanelW()-lm.wPct(112), lm.hPct(14)};
+        out.buttons.push_back(Button{"act:parentOpen:" + slot,
+                                     partName(design, partId) + " (#" + std::to_string(partId) + ")" + (open ? "  ^" : "  v"), r});
+        curY -= lm.gapL();
+        if (!open) return;
+        const double x0 = out.px+lm.wPct(100), w = lm.rightPanelW()-lm.wPct(112);
+        out.buttons.push_back(Button{"act:pickParent:" + slot, "Pick on canvas...", UIRect{x0, curY-lm.hPct(2), w, lm.hPct(14)}});
+        curY -= lm.gapL();
+        for (auto& p : design->parts) {
+            const std::string name = partName(design, p.id) + " (#" + std::to_string(p.id) + ")";
+            if (p.id == other) {
+                out.statics.push_back(StaticText{name + "  (other end)", x0 + lm.wPct(4), curY, lm.fontSmall(), 0.45,0.46,0.5});
+            } else {
+                out.buttons.push_back(Button{"act:parent:" + slot + ":" + std::to_string(p.id), name, UIRect{x0, curY-lm.hPct(2), w, lm.hPct(14)}});
+            }
+            curY -= lm.gapL();
+        }
+        curY -= lm.gapXS();
     };
     // Collapsible section header; returns true when open. Sections with more
     // than `autoCollapse` items start collapsed until toggled.
@@ -280,30 +305,38 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         curY -= lm.gapL();
         if (design) {
             const double rowW = lm.rightPanelW()-lm.wPct(20);
-            auto addRow = [&](int id, SelType type, const std::string& label){
-                out.rows.push_back(ListRow{UIRect{out.px+lm.wPct(10), curY-lm.hPct(2), rowW, lm.hPct(16)}, id, type, label});
-                curY -= lm.gapL();
-            };
-            if (section("parts", "Parts", (int)design->parts.size(), 8)) {
-                for (auto& p : design->parts)
-                    addRow(p.id, SelType::Part, partName(design, p.id) + (p.id == 0 ? "  (chest)" : ""));
-            }
-            curY -= lm.gapXS();
-            const int nAttach = (int)(design->joints.size() + design->thrusters.size() + design->sensors.size() +
-                                      design->raySensors.size() + design->scanners.size());
-            if (section("attach", "Attachments", nAttach, 8)) {
-                for (auto& j : design->joints)
-                    addRow(j.id, SelType::Joint, std::string(jointTypeName(j.type)) + "  " + partName(design, j.bodyA) + " - " + partName(design, j.bodyB));
-                for (auto& t : design->thrusters)
-                    addRow(t.id, SelType::Thruster, std::string(t.mode == DesignThruster::Mode::Impulse ? "Jump pad" : "Thruster") + "  on " + partName(design, t.body));
-                for (auto& s : design->sensors)
-                    addRow(s.id, SelType::Sensor, std::string(s.senseAccel && !s.senseForce && !s.senseSlope && !s.senseHeight && s.grip == DesignSensor::Grip::None
-                                                              ? "Sensor (IMU)" : "Contact") + "  on " + partName(design, s.body));
-                for (auto& s : design->raySensors)
-                    addRow(s.id, SelType::RaySensor, "Rays x" + std::to_string(s.count) + "  on " + partName(design, s.body));
-                for (auto& s : design->scanners)
-                    addRow(s.id, SelType::Scanner, "Scanner x" + std::to_string(s.count) + "  on " + partName(design, s.body));
-                if (nAttach == 0) note("Add hinges/sensors from the library.");
+            // Structure tree: each part with its attachments, then the joints it
+            // parents (it is body A) followed by the child part (body B), nested.
+            const int nItems = (int)(design->parts.size() + design->joints.size() + design->thrusters.size() +
+                                     design->sensors.size() + design->raySensors.size() + design->scanners.size());
+            if (section("structure", "Structure", (int)design->parts.size(), 30)) {
+                auto addTreeRow = [&](int depth, int id, SelType type, const std::string& label){
+                    const double ind = lm.wPct(12) * depth;
+                    out.rows.push_back(ListRow{UIRect{out.px+lm.wPct(10)+ind, curY-lm.hPct(2), rowW-ind, lm.hPct(16)}, id, type, label});
+                    curY -= lm.gapL();
+                };
+                std::vector<int> visited;
+                auto seen = [&](int id){ return std::find(visited.begin(), visited.end(), id) != visited.end(); };
+                std::function<void(int,int)> visit = [&](int pid, int depth){
+                    visited.push_back(pid);
+                    addTreeRow(depth, pid, SelType::Part, partName(design, pid) + (pid == design->parts.front().id ? "  (chest)" : ""));
+                    for (auto& t : design->thrusters) if (t.body == pid)
+                        addTreeRow(depth+1, t.id, SelType::Thruster, t.mode == DesignThruster::Mode::Impulse ? "Jump pad" : "Thruster");
+                    for (auto& s : design->sensors) if (s.body == pid)
+                        addTreeRow(depth+1, s.id, SelType::Sensor, s.senseAccel && !s.senseForce && !s.senseSlope && !s.senseHeight &&
+                                                                   s.grip == DesignSensor::Grip::None ? "Sensor (IMU)" : "Contact sensor");
+                    for (auto& s : design->raySensors) if (s.body == pid)
+                        addTreeRow(depth+1, s.id, SelType::RaySensor, "Rays x" + std::to_string(s.count));
+                    for (auto& s : design->scanners) if (s.body == pid)
+                        addTreeRow(depth+1, s.id, SelType::Scanner, "Scanner x" + std::to_string(s.count));
+                    for (auto& j : design->joints) {
+                        if (j.bodyA != pid) continue;
+                        addTreeRow(depth+1, j.id, SelType::Joint, std::string(jointTypeName(j.type)) + " -> " + partName(design, j.bodyB));
+                        if (!seen(j.bodyB) && design->findPart(j.bodyB)) visit(j.bodyB, depth+2);
+                    }
+                };
+                for (auto& p : design->parts) if (!seen(p.id)) visit(p.id, 0);
+                if (nItems == (int)design->parts.size()) note("Add hinges/sensors from the library.");
             }
             curY -= lm.gapXS();
             const BrainConfig& b = design->brain;
@@ -311,7 +344,7 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
                 addField("brainClockCount", "Clocks:", curY, std::to_string(b.clockCount), -1, lm.wPct(12)); curY -= lm.gapL();
                 if (b.clockCount > 0) {
                     addField("brainClockHz", "Clock Hz:", curY, fmt(b.clockHz,2), -1, lm.wPct(12)); curY -= lm.gapL();
-                    actButton("clockEvolve", b.clockEvolve ? "Clock rate: evolved (+1 out)" : "Clock rate: fixed");
+                    actButton("clockEvolve", b.clockEvolve ? "Clock rate: evolved" : "Clock rate: fixed");
                 }
                 addField("brainMemory", "Memory:", curY, std::to_string(b.memoryCells), -1, lm.wPct(12)); curY -= lm.gapL();
                 actButton("goalCompass", b.goalCompass ? "Goal compass: On" : "Goal compass: Off");
@@ -431,14 +464,12 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         out.statics.push_back(StaticText{"Joint #" + std::to_string(j->id), out.px+lm.wPct(10), curY, lm.fontMedium(), 0.95,0.96,0.85});
         curY -= lm.gapL();
         out.lines.push_back(Line{out.px+lm.wPct(10), curY+lm.hPct(8), out.px+lm.rightPanelW()-lm.wPct(10), curY+lm.hPct(8), 0.25,0.26,0.32,1});
-        out.statics.push_back(StaticText{"Connections", out.px+lm.wPct(10), curY, lm.fontSmall(), 0.85,0.86,0.92});
+        out.statics.push_back(StaticText{"Connects", out.px+lm.wPct(10), curY, lm.fontSmall(), 0.85,0.86,0.92});
         curY -= lm.gapM();
-        out.statics.push_back(StaticText{"Body A:", out.px+lm.wPct(12), curY, lm.fontSmall(), 0.7,0.71,0.76});
-        out.statics.push_back(StaticText{std::to_string(j->bodyA), out.px+lm.wPct(100), curY, lm.fontBody(), 0.9,0.92,0.95});
-        curY -= lm.gapL();
-        out.statics.push_back(StaticText{"Body B:", out.px+lm.wPct(12), curY, lm.fontSmall(), 0.7,0.71,0.76});
-        out.statics.push_back(StaticText{std::to_string(j->bodyB), out.px+lm.wPct(100), curY, lm.fontBody(), 0.9,0.92,0.95});
-        curY -= lm.gapXL();
+        parentRow("A", "Parent A:", j->bodyA, j->bodyB);
+        parentRow("B", "Child B:", j->bodyB, j->bodyA);
+        actButton("swapAB", "Swap parent / child");
+        curY -= lm.gapS();
         out.statics.push_back(StaticText{"Anchor", out.px+lm.wPct(10), curY, lm.fontBody(), 0.85,0.86,0.92});
         curY -= lm.gapM();
         addField("jointAx", "X:", curY, fmt(j->anchor.x,2), j->id, lm.wPct(12));
@@ -531,9 +562,7 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         out.statics.push_back(StaticText{"Thruster #" + std::to_string(t->id), out.px+lm.wPct(10), curY, lm.fontMedium(), 0.95,0.96,0.85});
         curY -= lm.gapL();
         out.lines.push_back(Line{out.px+lm.wPct(10), curY+lm.hPct(8), out.px+lm.rightPanelW()-lm.wPct(10), curY+lm.hPct(8), 0.25,0.26,0.32,1});
-        out.statics.push_back(StaticText{"Body:", out.px+lm.wPct(12), curY, lm.fontSmall(), 0.7,0.71,0.76});
-        out.statics.push_back(StaticText{std::to_string(t->body), out.px+lm.wPct(100), curY, lm.fontBody(), 0.9,0.92,0.95});
-        curY -= lm.gapL();
+        parentRow("host", "Parent:", t->body, -1);
         out.statics.push_back(StaticText{"Offset (local)", out.px+lm.wPct(10), curY, lm.fontBody(), 0.85,0.86,0.92});
         curY -= lm.gapM();
         addField("thrusterOffX", "Off X:", curY, fmt(t->localOffset.x,2), t->id, lm.wPct(12));
@@ -579,9 +608,7 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         out.statics.push_back(StaticText{"Sensor #" + std::to_string(s->id), out.px+lm.wPct(10), curY, lm.fontMedium(), 0.95,0.96,0.85});
         curY -= lm.gapL();
         out.lines.push_back(Line{out.px+lm.wPct(10), curY+lm.hPct(8), out.px+lm.rightPanelW()-lm.wPct(10), curY+lm.hPct(8), 0.25,0.26,0.32,1});
-        out.statics.push_back(StaticText{"Body:", out.px+lm.wPct(10), curY, lm.fontSmall(), 0.7,0.71,0.76});
-        out.statics.push_back(StaticText{std::to_string(s->body), out.px+lm.wPct(100), curY, lm.fontBody(), 0.9,0.92,0.95});
-        curY -= lm.gapL();
+        parentRow("host", "Parent:", s->body, -1);
         out.statics.push_back(StaticText{"Offset (local)", out.px+lm.wPct(10), curY, lm.fontBody(), 0.85,0.86,0.92});
         curY -= lm.gapM();
         addField("sensorOffX", "Off X:", curY, fmt(s->localOffset.x,2), s->id, lm.wPct(12));
@@ -627,9 +654,7 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         out.statics.push_back(StaticText{"Ray Sensor #" + std::to_string(s->id), out.px+lm.wPct(10), curY, lm.fontMedium(), 0.95,0.96,0.85});
         curY -= lm.gapL();
         out.lines.push_back(Line{out.px+lm.wPct(10), curY+lm.hPct(8), out.px+lm.rightPanelW()-lm.wPct(10), curY+lm.hPct(8), 0.25,0.26,0.32,1});
-        out.statics.push_back(StaticText{"Body:", out.px+lm.wPct(10), curY, lm.fontSmall(), 0.7,0.71,0.76});
-        out.statics.push_back(StaticText{std::to_string(s->body), out.px+lm.wPct(100), curY, lm.fontBody(), 0.9,0.92,0.95});
-        curY -= lm.gapL();
+        parentRow("host", "Parent:", s->body, -1);
         addField("rayOffX", "Off X:", curY, fmt(s->localOffset.x,2), s->id, lm.wPct(12));
         curY -= lm.gapL();
         addField("rayOffY", "Off Y:", curY, fmt(s->localOffset.y,2), s->id, lm.wPct(12));
@@ -666,9 +691,7 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         curY -= lm.gapM();
         out.statics.push_back(StaticText{"Scanner #" + std::to_string(s->id), out.px+lm.wPct(10), curY, lm.fontMedium(), 0.95,0.96,0.85});
         curY -= lm.gapL();
-        out.statics.push_back(StaticText{"Body:", out.px+lm.wPct(10), curY, lm.fontSmall(), 0.7,0.71,0.76});
-        out.statics.push_back(StaticText{std::to_string(s->body), out.px+lm.wPct(100), curY, lm.fontBody(), 0.9,0.92,0.95});
-        curY -= lm.gapL();
+        parentRow("host", "Parent:", s->body, -1);
         addField("scanOffX", "Off X:", curY, fmt(s->localOffset.x,2), s->id, lm.wPct(12)); curY -= lm.gapL();
         addField("scanOffY", "Off Y:", curY, fmt(s->localOffset.y,2), s->id, lm.wPct(12)); curY -= lm.gapL();
         addField("scanCount", "Probes:", curY, std::to_string(s->count), s->id, lm.wPct(12)); curY -= lm.gapL();
