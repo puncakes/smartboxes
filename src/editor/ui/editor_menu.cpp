@@ -46,7 +46,7 @@ std::vector<std::string> EditorMenu::itemsForMenu(OpenMenu menu, bool simRunning
     if (menu == OpenMenu::Terrain) return {"Flat","Hills","Stairs","Gaps","Rubble","Slope","Mixed",kSeparator,
                                               "New Seed","Harder (+0.1)","Easier (-0.1)",kSeparator,"Load Terrain...","Save Terrain As...",
                                               kSeparator,"Edit Terrain [Tab]","Add Obstacle","Add Finish Line"};
-    if (menu == OpenMenu::View) return {"Home [H]","Zoom In","Zoom Out","Top View","Toggle Preview [P]","Preview Live/Replay [L]","Render Options..."};
+    if (menu == OpenMenu::View) return {"Home [H]","Zoom In","Zoom Out","Top View","Toggle Preview [P]","Preview Live/Replay [L]","Reset Preview Window","Render Options..."};
     return {};
 }
 
@@ -99,7 +99,8 @@ void EditorMenu::dispatch(Editor& editor, OpenMenu menu, int idx) const {
         else if (idx==3){ /* top view placeholder */ }
         else if (idx==4){ editor.togglePreview(); }
         else if (idx==5){ editor.cyclePreviewMode(); }
-        else if (idx==6){ editor.showRenderOptions(); }
+        else if (idx==6){ editor.resetPreviewWindow(); }
+        else if (idx==7){ editor.showRenderOptions(); }
     }
 }
 

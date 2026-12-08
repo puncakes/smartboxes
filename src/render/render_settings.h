@@ -61,6 +61,9 @@ struct RenderSettings {
     static constexpr double kLeftPanelMin = 0.15, kLeftPanelMax = 0.45;
     static constexpr double kRightPanelMin = 0.22, kRightPanelMax = 0.5;
     static constexpr double kMinCanvasFrac = 0.25; // panels never squeeze the canvas below this
+    // Preview window as fractions of the canvas (left, bottom, width, height);
+    // previewW <= 0 = default placement (bottom-right corner).
+    double previewX = 0, previewY = 0, previewW = -1, previewH = -1;
 
     LayerStyle& layer(RenderLayer l) { return layers[(int)l]; }
     const LayerStyle& layer(RenderLayer l) const { return layers[(int)l]; }
@@ -74,8 +77,10 @@ struct RenderSettings {
     void resetDefaults() {
         const double l = leftPanelFrac, r = rightPanelFrac;
         const bool lc = leftPanelCollapsed, rc = rightPanelCollapsed;
+        const double px = previewX, py = previewY, pw = previewW, ph = previewH;
         *this = RenderSettings();
         leftPanelFrac = l; rightPanelFrac = r; leftPanelCollapsed = lc; rightPanelCollapsed = rc;
+        previewX = px; previewY = py; previewW = pw; previewH = ph;
     }
     void clamp();
 

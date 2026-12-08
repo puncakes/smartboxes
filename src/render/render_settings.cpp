@@ -63,6 +63,10 @@ void RenderSettings::clamp() {
     jointThickness = std::clamp(jointThickness, 0.5, 5.0);
     leftPanelFrac = std::clamp(leftPanelFrac, kLeftPanelMin, kLeftPanelMax);
     rightPanelFrac = std::clamp(rightPanelFrac, kRightPanelMin, kRightPanelMax);
+    if (previewW > 0) {
+        previewW = std::clamp(previewW, 0.05, 1.0); previewH = std::clamp(previewH, 0.05, 1.0);
+        previewX = std::clamp(previewX, 0.0, 1.0 - previewW); previewY = std::clamp(previewY, 0.0, 1.0 - previewH);
+    }
     if (leftPanelFrac + rightPanelFrac > 1.0 - kMinCanvasFrac)
         rightPanelFrac = std::max(kRightPanelMin, 1.0 - kMinCanvasFrac - leftPanelFrac);
 }
@@ -96,7 +100,11 @@ std::string RenderSettings::toJson() const {
     o << "  \"leftPanelFrac\": " << leftPanelFrac << ",\n";
     o << "  \"rightPanelFrac\": " << rightPanelFrac << ",\n";
     o << "  \"leftPanelCollapsed\": " << (leftPanelCollapsed ? 1 : 0) << ",\n";
-    o << "  \"rightPanelCollapsed\": " << (rightPanelCollapsed ? 1 : 0) << "\n";
+    o << "  \"rightPanelCollapsed\": " << (rightPanelCollapsed ? 1 : 0) << ",\n";
+    o << "  \"previewX\": " << previewX << ",\n";
+    o << "  \"previewY\": " << previewY << ",\n";
+    o << "  \"previewW\": " << previewW << ",\n";
+    o << "  \"previewH\": " << previewH << "\n";
     o << "}\n";
     return o.str();
 }
@@ -140,6 +148,10 @@ bool RenderSettings::fromJson(const std::string& text) {
     out.rightPanelFrac = num("rightPanelFrac", d.rightPanelFrac);
     out.leftPanelCollapsed = flag("leftPanelCollapsed", d.leftPanelCollapsed);
     out.rightPanelCollapsed = flag("rightPanelCollapsed", d.rightPanelCollapsed);
+    out.previewX = num("previewX", d.previewX);
+    out.previewY = num("previewY", d.previewY);
+    out.previewW = num("previewW", d.previewW);
+    out.previewH = num("previewH", d.previewH);
     out.clamp();
     *this = out;
     return true;

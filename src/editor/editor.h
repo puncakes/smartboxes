@@ -143,6 +143,7 @@ public:
 
     // Best-robot preview window
     void togglePreview() { _previewVisible = !_previewVisible; }
+    void resetPreviewWindow() { _render.previewW = _render.previewH = -1; _renderDirty = true; }
     void cyclePreviewMode() {
         _previewMode = (_previewMode == PreviewMode::Live) ? PreviewMode::Replay : PreviewMode::Live;
     }
@@ -338,6 +339,15 @@ private:
     // Clickable chrome rects (UI pixel space, origin bottom-left), refreshed each frame.
     UIRect _previewRect{}, _previewLiveTab{}, _previewReplayTab{}, _previewCloseBtn{};
     bool _previewDrawn = false;
+    // Moving (title bar) / resizing (edges, corners) the preview window.
+    enum PreviewEdge { EdgeL = 1, EdgeR = 2, EdgeB = 4, EdgeT = 8 };
+    bool _previewDragging = false;
+    int _previewDragEdges = 0;          // 0 = move, else PreviewEdge bits
+    Vec2 _previewDragStart;             // mouse (UI px) at press
+    UIRect _previewDragRect0{};
+    int previewEdgesAt(double mx, double uiY) const;
+    bool previewTitleAt(double mx, double uiY) const;
+    void updatePreviewDrag(double mx, double uiY);
 
     // Render settings + overlay state
     RenderSettings _render;

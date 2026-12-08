@@ -913,6 +913,8 @@ void Editor::onMouseButton(int button, int action, int mods){
     int w,h; glfwGetWindowSize(_renderer.window(), &w,&h); _winW=w; _winH=h;
     _uiManager.setWindowSize(w,h);
 
+    // Preview window drag ends wherever the mouse is released (even over a panel).
+    if (_previewDragging && button==GLFW_MOUSE_BUTTON_LEFT && action==GLFW_RELEASE){ _previewDragging = false; return; }
     if (_uiManager.onMouseButton(button,action,mods,mx,my)) return;
     if (button==GLFW_MOUSE_BUTTON_LEFT && action==GLFW_PRESS && handlePreviewClick(mx, _winH - my)) return;
 
@@ -1208,6 +1210,7 @@ void Editor::handleCanvasClick(Vec2 worldPos, int mods){
 void Editor::onCursorPos(double x,double y){
     int w,h; glfwGetWindowSize(_renderer.window(), &w,&h); _winW=w; _winH=h;
     _uiManager.setWindowSize(w,h);
+    if (_previewDragging){ updatePreviewDrag(x, _winH - y); return; }
     if (_uiManager.onCursorPos(x,y)) return;
     Vec2 worldPos = screenToWorld(x,y); _lastWorldPos = worldPos;
 
@@ -1933,14 +1936,71 @@ const Robot* Editor::liveLeader() const {
     return best;
 }
 
+// Smallest preview window (UI px), and the grab band around its border.
+static constexpr double kPreviewMinW = 180.0, kPreviewMinH = 110.0, kPreviewGrab = 6.0;
+
 UIRect Editor::previewRect() const {
     auto lm = _uiManager.layout();
-    const double margin = 10.0;
-    double w = lm.canvasW() * 0.32;
-    double h = w * 0.62;
-    double maxH = lm.canvasH() * 0.45;
-    if (h > maxH){ h = maxH; w = h / 0.62; }
-    return UIRect{ lm.canvasX() + lm.canvasW() - w - margin, lm.canvasY() + margin, w, h };
+    const double cx = lm.canvasX(), cy = lm.canvasY(), cw = lm.canvasW(), ch = lm.canvasH();
+    if (_render.previewW <= 0) {
+        // Default: bottom-right corner of the canvas.
+        const double margin = 10.0;
+        double w = cw * 0.32;
+        double h = w * 0.62;
+        double maxH = ch * 0.45;
+        if (h > maxH){ h = maxH; w = h / 0.62; }
+        return UIRect{ cx + cw - w - margin, cy + margin, w, h };
+    }
+    // User placement, stored relative to the canvas so it follows panel/window resizes.
+    double w = std::clamp(_render.previewW * cw, std::min(kPreviewMinW, cw), cw);
+    double h = std::clamp(_render.previewH * ch, std::min(kPreviewMinH, ch), ch);
+    double x = std::clamp(cx + _render.previewX * cw, cx, cx + cw - w);
+    double y = std::clamp(cy + _render.previewY * ch, cy, cy + ch - h);
+    return UIRect{ x, y, w, h };
+}
+
+int Editor::previewEdgesAt(double mx, double uiY) const {
+    if (!_previewDrawn) return 0;
+    const UIRect& r = _previewRect;
+    if (mx < r.x - kPreviewGrab || mx > r.x + r.w + kPreviewGrab || uiY < r.y - kPreviewGrab || uiY > r.y + r.h + kPreviewGrab) return 0;
+    int e = 0;
+    if (std::fabs(mx - r.x) <= kPreviewGrab) e |= EdgeL;
+    else if (std::fabs(mx - (r.x + r.w)) <= kPreviewGrab) e |= EdgeR;
+    if (std::fabs(uiY - r.y) <= kPreviewGrab) e |= EdgeB;
+    else if (std::fabs(uiY - (r.y + r.h)) <= kPreviewGrab) e |= EdgeT;
+    return e;
+}
+
+bool Editor::previewTitleAt(double mx, double uiY) const {
+    if (!_previewDrawn) return false;
+    const UIRect& r = _previewRect;
+    const double titleH = std::max(18.0, _uiManager.layout().rowH());
+    const UIRect title{ r.x, r.y + r.h - titleH, r.w, titleH };
+    return title.contains(mx, uiY) && !_previewLiveTab.contains(mx, uiY) &&
+           !_previewReplayTab.contains(mx, uiY) && !_previewCloseBtn.contains(mx, uiY);
+}
+
+void Editor::updatePreviewDrag(double mx, double uiY){
+    auto lm = _uiManager.layout();
+    const double cx = lm.canvasX(), cy = lm.canvasY(), cw = std::max(1.0, lm.canvasW()), ch = std::max(1.0, lm.canvasH());
+    const double dx = mx - _previewDragStart.x, dy = uiY - _previewDragStart.y;
+    const UIRect& r0 = _previewDragRect0;
+    double x0 = r0.x, x1 = r0.x + r0.w, y0 = r0.y, y1 = r0.y + r0.h;
+    const double minW = std::min(kPreviewMinW, cw), minH = std::min(kPreviewMinH, ch);
+    if (_previewDragEdges == 0) {
+        // Move, kept inside the canvas.
+        const double nx = std::clamp(x0 + dx, cx, cx + cw - r0.w), ny = std::clamp(y0 + dy, cy, cy + ch - r0.h);
+        x1 = nx + r0.w; y1 = ny + r0.h; x0 = nx; y0 = ny;
+    } else {
+        // Resize the grabbed edges; the opposite edges stay put.
+        if (_previewDragEdges & EdgeL) x0 = std::clamp(x0 + dx, cx, x1 - minW);
+        if (_previewDragEdges & EdgeR) x1 = std::clamp(x1 + dx, x0 + minW, cx + cw);
+        if (_previewDragEdges & EdgeB) y0 = std::clamp(y0 + dy, cy, y1 - minH);
+        if (_previewDragEdges & EdgeT) y1 = std::clamp(y1 + dy, y0 + minH, cy + ch);
+    }
+    _render.previewX = (x0 - cx) / cw; _render.previewY = (y0 - cy) / ch;
+    _render.previewW = (x1 - x0) / cw; _render.previewH = (y1 - y0) / ch;
+    _renderDirty = true;
 }
 
 void Editor::renderPreview(){
@@ -1997,6 +2057,20 @@ void Editor::renderPreview(){
 void Editor::renderPreviewChrome(){
     if (!_previewDrawn) return;
     auto lm = _uiManager.layout();
+    {
+        // Cursor: resize arrows on the border, move on the title bar.
+        double cmx, cmy; glfwGetCursorPos(_renderer.window(), &cmx, &cmy);
+        const double cuy = _winH - cmy;
+        const int e = _previewDragging ? _previewDragEdges : previewEdgesAt(cmx, cuy);
+        const bool overUI = uiModalOpen();
+        if (!overUI && (e || _previewDragging || previewTitleAt(cmx, cuy))) {
+            const bool h = e & (EdgeL | EdgeR), v = e & (EdgeB | EdgeT);
+            const bool diagA = ((e & EdgeL) && (e & EdgeT)) || ((e & EdgeR) && (e & EdgeB)); // top-left / bottom-right
+            _canvasCursor = !e ? GLFW_RESIZE_ALL_CURSOR
+                          : (h && v) ? (diagA ? GLFW_RESIZE_NWSE_CURSOR : GLFW_RESIZE_NESW_CURSOR)
+                          : h ? GLFW_RESIZE_EW_CURSOR : GLFW_RESIZE_NS_CURSOR;
+        }
+    }
     const UIRect& r = _previewRect;
     const double titleH = std::max(18.0, lm.rowH());
     const double ts = lm.fontTiny();
@@ -2046,6 +2120,15 @@ bool Editor::handlePreviewClick(double mx, double uiY){
     if (_previewCloseBtn.contains(mx, uiY)) { _previewVisible = false; return true; }
     if (_previewLiveTab.contains(mx, uiY)) { _previewMode = PreviewMode::Live; return true; }
     if (_previewReplayTab.w > 0 && _previewReplayTab.contains(mx, uiY)) { _previewMode = PreviewMode::Replay; return true; }
+    // Edges/corners resize; the title bar moves the window.
+    const int edges = previewEdgesAt(mx, uiY);
+    if (edges || previewTitleAt(mx, uiY)) {
+        _previewDragging = true;
+        _previewDragEdges = edges;
+        _previewDragStart = Vec2(mx, uiY);
+        _previewDragRect0 = _previewRect;
+        return true;
+    }
     // Swallow clicks inside the window so they don't hit the canvas beneath.
     return _previewRect.contains(mx, uiY);
 }
