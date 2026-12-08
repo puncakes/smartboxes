@@ -1,5 +1,6 @@
 #include "editor/ui/ui_render_panel.h"
 #include "editor/ui/ui_widgets.h"
+#include "editor/ui/ui_help.h"
 #include "editor/ui_text.h"
 #include "render/renderer.h"
 #include <GLFW/glfw3.h>
@@ -11,7 +12,7 @@ namespace mech {
 
 using Kind = RenderPanelLayout::Kind;
 
-void RenderPanel::render(Renderer& renderer, const LayoutMetrics& lm, const RenderSettings& s) {
+void RenderPanel::render(Renderer& renderer, const LayoutMetrics& lm, const RenderSettings& s, bool allowTooltip) {
     clampScroll(lm, s);   // window may have been resized
     auto lyt = build(lm, s);
     for (auto& w : lyt.widgets) {
@@ -59,6 +60,18 @@ void RenderPanel::render(Renderer& renderer, const LayoutMetrics& lm, const Rend
         double by = lyt.clip.y + lyt.clip.h - barH - f * (lyt.clip.h - barH);
         drawUIRect(renderer, bx, by, lm.wPct(2.5), barH, 0.35,0.37,0.45,0.8);
     }
+    // Tooltips for checkboxes / cycle buttons / buttons.
+    double mx, my; glfwGetCursorPos(renderer.window(), &mx, &my);
+    const double uiY = lm.winH - my;
+    std::string hovered;
+    if (allowTooltip && _dragId.empty())
+        for (auto& w : lyt.widgets)
+            if ((w.kind == Kind::Checkbox || w.kind == Kind::Cycle || w.kind == Kind::Button) && w.rect.contains(mx, uiY)) { hovered = w.id; break; }
+    const double now = glfwGetTime();
+    _tip.update(hovered, now);
+    if (_tip.ready(now))
+        if (const char* help = renderWidgetHelp(hovered))
+            ui::drawTooltip(renderer, mx, uiY, lm.winW, lm.winH, help, lm.fontSmall(), lm.uiScale);
 }
 
 void RenderPanel::setSlider(RenderSettings& s, const std::string& id, double v) {

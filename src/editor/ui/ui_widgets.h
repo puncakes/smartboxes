@@ -59,6 +59,14 @@ void endFrameCursor(GLFWwindow* window);
 // Shorten text with a trailing "..." (fitText) or leading "..." (fitTextLeft,
 // e.g. for paths) so it fits within maxW pixels at the given scale.
 std::string fitText(const std::string& s, double scale, double maxW);
+// Hover delay for tooltips: call update() each frame with the key under the
+// mouse ("" = nothing); ready() is true once it has stayed there long enough.
+struct TooltipTimer {
+    std::string key;
+    double start = 0.0;
+    void update(const std::string& k, double now) { if (k != key) { key = k; start = now; } }
+    bool ready(double now, double delay = 0.4) const { return !key.empty() && now - start > delay; }
+};
 // Word-wrapped help box placed next to the cursor (mx, uiY), kept inside the window.
 void drawTooltip(Renderer& renderer, double mx, double uiY, double winW, double winH,
                  const std::string& text, double fontScale, double uiScale);

@@ -371,7 +371,7 @@ void UIManager::render(){
     for (int i = 0; i < kRightTabCount; ++i)
         ui::drawToggle(*_renderer, _tabRects[i], kTabNames[i], _rightTab == (RightTab)i, lm.uiScale, lm.winH);
     drawUILine(*_renderer, lm.rightPanelX0(), lm.rightContentTop(), lm.winW, lm.rightContentTop(), 0.22,0.23,0.28,1,1);
-    if (_rightTab == RightTab::Render) _renderPanel.render(*_renderer, lm, _editor->renderSettings());
+    if (_rightTab == RightTab::Render) _renderPanel.render(*_renderer, lm, _editor->renderSettings(), !_editor->uiModalOpen());
     else _propertiesPanel.render(*_renderer, lm, *_editor, _rightTab);
 
     drawUIRect(*_renderer, 0, 0, lm.winW, lm.statusH(), 0.11,0.12,0.15,1.0);

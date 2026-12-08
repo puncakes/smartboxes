@@ -1,6 +1,6 @@
 #include "editor/ui/ui_properties_panel.h"
 #include "editor/ui/library_layout.h"
-#include "editor/ui/field_help.h"
+#include "editor/ui/ui_help.h"
 #include "editor/ui/ui_widgets.h"
 #include "editor/ui_text.h"
 #include "render/renderer.h"
@@ -129,23 +129,34 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
         ui::drawButton(renderer, b.rect, b.label, highlighted, layout.uiScale, layout.winH);
     }
 
-    // Help tooltip for the text field (or its label) under the mouse, after a short delay.
+    // Help tooltip for the text field (or its label) or button under the mouse,
+    // after a short delay. Keys: "f:<field name>" / "b:<button id>".
     std::string hovered;
+    double tipX = mx, tipY = uiY;
     if (!editor.uiModalOpen()) {
         for (auto& f : lyt.fields) {
             const UIRect row{f.labelX, f.rect.y, f.rect.x + f.rect.w - f.labelX, f.rect.h};
-            if (row.contains(mx, uiY)) { hovered = f.name; break; }
+            if (row.contains(mx, uiY)) { hovered = "f:" + f.name; break; }
         }
+        if (hovered.empty())
+            for (auto& b : lyt.buttons)
+                if (b.rect.contains(mx, uiY)) { hovered = "b:" + b.id; break; }
     }
-    double tipX = mx, tipY = uiY;
+    // --screenshot-tooltip NAME: a field name, or a button id.
+    bool forced = false;
     if (!editor.debugTooltipField.empty()) {
+        const std::string& want = editor.debugTooltipField;
         for (auto& f : lyt.fields)
-            if (f.name == editor.debugTooltipField) { hovered = f.name; tipX = f.rect.x + f.rect.w * 0.5; tipY = f.rect.y + f.rect.h * 0.5; _tipStart = -1e9; }
+            if (f.name == want) { hovered = "f:" + want; tipX = f.rect.x + f.rect.w * 0.5; tipY = f.rect.y + f.rect.h * 0.5; forced = true; }
+        for (auto& b : lyt.buttons)
+            if (!forced && b.id == want) { hovered = "b:" + want; tipX = b.rect.x + b.rect.w * 0.5; tipY = b.rect.y + b.rect.h * 0.5; forced = true; }
     }
-    if (hovered != _tipField) { _tipField = hovered; _tipStart = glfwGetTime(); }
-    if (!hovered.empty() && glfwGetTime() - _tipStart > 0.4)
-        if (const char* help = fieldHelp(hovered))
-            ui::drawTooltip(renderer, tipX, tipY, layout.winW, layout.winH, help, layout.fontSmall(), layout.uiScale);
+    const double now = glfwGetTime();
+    _tip.update(hovered, forced ? -1e9 : now);
+    if (_tip.ready(now)) {
+        const char* help = hovered[0] == 'f' ? fieldHelp(hovered.substr(2)) : buttonHelp(hovered.substr(2));
+        if (help) ui::drawTooltip(renderer, tipX, tipY, layout.winW, layout.winH, help, layout.fontSmall(), layout.uiScale);
+    }
 
 }
 

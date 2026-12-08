@@ -1,4 +1,5 @@
 #pragma once
+#include "editor/ui/ui_widgets.h"
 #include "editor/ui/ui_types.h"
 #include "editor/ui/render_panel_layout.h"
 #include "render/render_settings.h"
@@ -10,7 +11,7 @@ class Renderer;
 // Render tab of the right panel: live controls for RenderSettings.
 class RenderPanel {
 public:
-    void render(Renderer& renderer, const LayoutMetrics& lm, const RenderSettings& s);
+    void render(Renderer& renderer, const LayoutMetrics& lm, const RenderSettings& s, bool allowTooltip = true);
     // Returns true when consumed. Sets `changed` when settings were modified and
     // the edit is finished (toggle / button / slider release) — i.e. time to save.
     bool handleMouseButton(int button, int action, double mx, double my,
@@ -31,6 +32,7 @@ private:
     double _scroll = 0;
     bool _collapsed[RenderPanelLayout::SectionCount] = {};
     std::string _dragId;
+    ui::TooltipTimer _tip;
     UIRect _dragRect{};
     double _dragMin = 0, _dragMax = 1;
 };

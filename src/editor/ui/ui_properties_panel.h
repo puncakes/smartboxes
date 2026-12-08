@@ -1,4 +1,5 @@
 #pragma once
+#include "editor/ui/ui_widgets.h"
 #include "editor/ui/ui_types.h"
 #include "editor/ui/properties_layout.h"
 #include <string>
@@ -22,8 +23,7 @@ public:
 private:
     double _scroll[3] = {0, 0, 0};              // per tab (Robot, Train, Terrain)
     std::map<std::string, bool> _collapsed;     // section id -> collapsed
-    std::string _tipField;                      // field under the mouse (tooltip)
-    double _tipStart = 0.0;                     // when the mouse arrived on it
+    ui::TooltipTimer _tip;                      // field/button under the mouse
     static int tabIndex(RightTab t) { return t == RightTab::Train ? 1 : t == RightTab::Terrain ? 2 : 0; }
 };
 

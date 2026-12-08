@@ -22,8 +22,8 @@ cmake -S . -B build && cmake --build build -j
 - No test suite; verify by building and running (headless mode is the quickest smoke test).
   Visual check without interacting: `./build/neuralmech --design X --terrain-gen stairs --screenshot out.png [--screenshot-run --screenshot-frames 300]`; `--screenshot-select ID[:HANDLE:DX:DY]` pre-selects a part (and simulates dragging a resize/rotate/vertex handle; ids in `editor_handles.cpp`); `tID[:DX:DY]` does the same for a thruster's rotate handle, `jID[:DX:DY]` for a piston/wheel axis handle; `xID`/`yID`/`sID` select a contact sensor / ray sensor / scanner.
   `--check-design F` prints a design's input/output channels and its re-saved JSON (round-trip checks).
-  `--screenshot-tooltip FIELD` shows that properties field's tooltip as if hovered; a trailing `:open` on `--screenshot-select` opens the parent chooser.
-- Properties-panel text fields get hover tooltips from `editor/ui/field_help.cpp` (keyed by field name): add an entry when adding a field.
+  `--screenshot-tooltip NAME` shows the tooltip of that properties field or button id as if hovered; a trailing `:open` on `--screenshot-select` opens the parent chooser.
+- Hover tooltips live in `editor/ui/ui_help.cpp`: `fieldHelp` (properties text fields, by field name), `buttonHelp` (properties buttons, by id), `renderWidgetHelp` (Render tab), `fitnessButtonHelp` (fitness editor). Add an entry when adding a field or button.
 
 ## Layout (`src/`)
 | Path | Purpose |

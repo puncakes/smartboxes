@@ -1,4 +1,4 @@
-#include "editor/ui/field_help.h"
+#include "editor/ui/ui_help.h"
 #include <unordered_map>
 
 namespace mech {
@@ -110,6 +110,105 @@ const char* fieldHelp(const std::string& name) {
         {"tSurfFriction", "Friction of the whole selected ground surface."},
     };
     auto it = kHelp.find(name);
+    return it == kHelp.end() ? nullptr : it->second;
+}
+
+const char* buttonHelp(const std::string& id) {
+    // Families with variable suffixes.
+    if (id.rfind("act:parentOpen:", 0) == 0)
+        return id == "act:parentOpen:B"
+            ? "Child (body B) of this joint: the part that moves relative to the parent. Click to choose another part from a list or on the canvas."
+            : id == "act:parentOpen:A"
+            ? "Parent (body A) of this joint. Hinge angles, slide axes and limits are measured relative to it. Click to choose another part."
+            : "Part this item is attached to; it moves with that part. Click to choose another part (the item stays where it is in the world).";
+    if (id.rfind("act:pickParent:", 0) == 0) return "Click a part in the canvas to use it (Esc cancels).";
+    if (id.rfind("act:parent:", 0) == 0) return "Use this part. The item keeps its world position and direction.";
+    if (id.rfind("delete", 0) == 0) return "Remove it from the design (Del key). Deleting a part also removes everything attached to it. Undo with Ctrl+Z.";
+
+    static const std::unordered_map<std::string, const char*> kHelp = {
+        // Robot (no selection)
+        {"selfCollisionToggle", "When on, a robot's own parts collide with each other (parts joined directly by a joint still don't). Off lets limbs overlap freely."},
+        {"act:clockEvolve", "Evolved: adds a network output that speeds the clocks up or down (0.5x to 2x). Fixed: clocks always run at Clock Hz."},
+        {"act:goalCompass", "Adds 3 inputs: direction to the terrain's finish line (sin, cos in the chest frame) and distance to it. Points forward when there is no finish."},
+        {"act:energy", "Gives the robot a battery: motors, thrusters and jumps use energy, it regenerates slowly, and actuators stop when it is empty. Adds an 'energy' input."},
+        // Part
+        {"act:shapeCycle", "Switch the part's shape: Box -> Circle -> Capsule -> Polygon. The size is converted so the part stays about as big."},
+        {"act:materialCycle", "Material preset: sets friction and bounciness (Rubber grips and bounces, Ice slides, Metal is dense). Editing either value makes it Custom."},
+        {"act:autoMass", "Set the mass from the part's area times the material's density (Custom uses 1 kg/m^2)."},
+        // Joint
+        {"act:jointType", "Hinge: rotates around the anchor. Piston: the child slides along an axis without rotating. Wheel: the child spins freely on a sprung suspension."},
+        {"act:jointControl", "What the network output does. Speed: motor speed. Servo: target position within the limits. Spring: shifts a spring's rest position. Passive: nothing (spring only, no output)."},
+        {"act:swapAB", "Swap parent and child. Limits and the slide axis are converted so the joint behaves the same."},
+        {"jointMotorToggle", "Turn the motor on or off. Off = the joint swings freely (its network output still exists but does nothing). On wheels in Spring mode: whether the network drives the wheel."},
+        {"jointLimitToggle", "Restrict how far the joint can rotate (hinge) or slide (piston), relative to the pose in the editor."},
+        {"act:senseLoad", "Adds an input with the motor's current torque/force as a fraction of its maximum, so the robot can feel weight on a leg."},
+        // Thruster
+        {"act:thrusterMode", "Continuous: the network sets the thrust each step. Jump (impulse): a positive output fires one kick, then waits for the cooldown."},
+        // Contact sensor
+        {"act:senseForce", "Adds an input: how hard the parent part presses on the ground, relative to the robot's weight (0..1)."},
+        {"act:senseSlope", "Adds an input: tilt of the ground the parent part touches (positive = rising ahead)."},
+        {"act:senseHeight", "Adds an input: the parent part's height above the terrain (1 = nothing within range below)."},
+        {"act:senseAccel", "Adds 2 inputs: the parent part's acceleration (x, y) in the chest frame - an accelerometer for impacts and falls."},
+        {"act:gripCycle", "Grip actuator on the parent part (adds an output). Variable friction: the network sets how grippy it is. Sticky: it welds to the ground while touching and the output is positive."},
+        // Ray sensor
+        {"rayWorldToggle", "Gimballed: the fan keeps its angle in the world (stays level as the part tilts). Body: the fan rotates with the part."},
+        {"act:rayHitType", "Adds 2 inputs per ray: whether the hit is an obstacle, and whether it is past the finish line."},
+        // Train tab
+        {"strategyToggle", "Evolution algorithm. NEAT evolves network weights and structure. OpenAI-ES tunes a fixed-size network with gradient estimates from noise."},
+        {"elitismToggle", "Copy the best robots unchanged into the next generation, so the best result is never lost."},
+        {"esMirroredToggle", "OpenAI-ES: test each noise sample with + and - sign (mirrored sampling). Reduces noise in the gradient estimate."},
+        {"esAdamToggle", "OpenAI-ES: use the Adam optimizer for updates instead of plain gradient steps."},
+        {"esRankNormToggle", "OpenAI-ES: use fitness ranks instead of raw values when estimating the gradient. More robust to outliers."},
+        {"openFitness", "Open the fitness editor: choose what 'good' means for evolution (distance, speed, staying upright, ...)."},
+        {"clearSeed", "Forget the loaded network, so the next Run starts from random networks."},
+        // Terrain tab
+        {"terrainTypeCycle", "Cycle the generated terrain type (flat, hills, stairs, gaps, rubble, slope, mixed)."},
+        {"terrainNewSeed", "Generate a new random variation of the current terrain type."},
+        {"terrainRandomToggle", "Training on a new random terrain every generation, so robots learn to handle terrain in general. The champion is judged on fixed validation terrains."},
+        {"terrainEditToggle", "Edit the terrain by hand in the canvas: drag ground vertices, obstacles and the spawn/finish markers (Tab)."},
+        {"addObstacle", "Add a box obstacle to the terrain. This switches the terrain to hand-edited."},
+        {"addFinish", "Add a finish line, used by Course Progress / Finish Bonus fitness, the goal compass and ray hit types."},
+    };
+    auto it = kHelp.find(id);
+    return it == kHelp.end() ? nullptr : it->second;
+}
+
+const char* renderWidgetHelp(const std::string& id) {
+    if (id.rfind("vis:", 0) == 0) return "Show or hide this layer.";
+    static const std::unordered_map<std::string, const char*> kHelp = {
+        {"popMode", "Which robots to draw while training: all of them, only the current leader, or the best N."},
+        {"deadMode", "How to draw robots whose score has stopped updating (fallen with 'Stop scoring after fall'): show, fade or hide them."},
+        {"deadTint", "Tint dead robots grey-red so they stand out."},
+        {"deadDetails", "Don't draw joints, thrusters, sensors and overlays of dead robots."},
+        {"fallenDead", "Also treat robots that have fallen as dead for drawing, even when scoring continues."},
+        {"colorMode", "Body colours: default, by fitness (heatmap, hot = better) or a distinct colour per robot."},
+        {"outlines", "Draw an outline around every body."},
+        {"trail", "Draw the path of the leading robot's chest."},
+        {"vel", "Draw the chest velocity as an arrow."},
+        {"motor", "Colour joints by motor speed: blue = reverse, red = forward."},
+        {"com", "Mark each robot's centre of mass."},
+        {"reset", "Restore all render settings to their defaults."},
+    };
+    auto it = kHelp.find(id);
+    return it == kHelp.end() ? nullptr : it->second;
+}
+
+const char* fitnessButtonHelp(const std::string& key) {
+    static const std::unordered_map<std::string, const char*> kHelp = {
+        {"enable", "Include this term in the fitness. Unchecked terms are kept but ignored."},
+        {"remove", "Remove this term from the fitness."},
+        {"stopOnFall", "Once a robot falls (chest below the fall height), freeze its score. Fallen robots stop earning or losing points, and a generation ends early once all have fallen."},
+        {"save", "Save this fitness setup to a JSON file (use it with --fitness for headless training)."},
+        {"load", "Load a fitness setup from a JSON file."},
+        {"reset", "Go back to the default fitness: Max Height x 10."},
+        {"close", "Close the editor. Changes apply on the next Run."},
+        {"preset:Walk 1m/s", "Walk steadily at about 1 m/s while staying upright; penalizes falling, wobble, bouncing and thruster use."},
+        {"preset:Efficient", "Go far while using as little motor effort and thrust as possible; penalizes falling."},
+        {"preset:Jump", "Get the chest as high as possible while staying upright; penalizes thruster use."},
+        {"preset:Terrain", "Cross the course to the finish line: progress, finish bonus, survival, with penalties for getting stuck, falling and dragging the chest."},
+        {"preset:Default", "The original objective: Max Height x 10."},
+    };
+    auto it = kHelp.find(key);
     return it == kHelp.end() ? nullptr : it->second;
 }
 

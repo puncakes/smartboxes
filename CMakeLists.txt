@@ -47,7 +47,7 @@ set(SOURCES
   src/editor/ui/ui_library_panel.cpp
   src/editor/ui/ui_status_bar.cpp
   src/editor/ui/ui_properties_panel.cpp
-  src/editor/ui/field_help.cpp
+  src/editor/ui/ui_help.cpp
   src/editor/ui/ui_manager.cpp
   src/evolution/neat/neat_strategy.cpp
   src/evolution/openai_es/mlp_network.cpp

@@ -1,4 +1,5 @@
 #pragma once
+#include "editor/ui/ui_widgets.h"
 #include "editor/ui/ui_types.h"
 #include "evolution/fitness_config.h"
 #include "editor/ui/text_edit.h"
@@ -48,6 +49,7 @@ private:
     void beginEdit(int row, bool isParam, const FitnessConfig& cfg, bool selectAll);
     void commitEdit(FitnessConfig& cfg);
     void cancelEdit() { _editRow = -1; _edit.end(); }
+    ui::TooltipTimer _tip;
     void tabEdit(FitnessConfig& cfg, int dir);
 
     bool _visible = false;

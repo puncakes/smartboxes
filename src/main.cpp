@@ -111,7 +111,7 @@ int main(int argc, char** argv) {
                       << "  --screenshot-select ID[:H:DX:DY]  Select part ID (and drag handle H by DX,DY); tID[:DX:DY] = thruster;\n"
                       << "                   jID[:DX:DY] = piston/wheel joint (drags its axis handle);\n"
                       << "                   xID / yID / sID = contact sensor / ray sensor / scanner\n"
-                      << "  --screenshot-tooltip FIELD  Show a properties field's tooltip (e.g. jointMaxSpeed)\n"
+                      << "  --screenshot-tooltip NAME  Show a properties field/button tooltip (e.g. jointMaxSpeed, act:jointType)\n"
                       << "  --check-design F Print the design's network inputs/outputs (stderr) and its\n"
                       << "                   re-saved JSON (stdout), then exit\n"
                       << "  --fitness FILE   Fitness config JSON for --headless (default: max height x10)\n"

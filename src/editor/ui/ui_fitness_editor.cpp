@@ -1,4 +1,5 @@
 #include "editor/ui/ui_fitness_editor.h"
+#include "editor/ui/ui_help.h"
 #include "editor/ui/ui_widgets.h"
 #include "editor/ui_text.h"
 #include "editor/editor.h"
@@ -288,6 +289,30 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
             default: break;
         }
     }
+
+    // Tooltips for the buttons and checkboxes (terms have the hint line instead).
+    std::string tipKey;
+    for (auto& tr : g.termRows) {
+        if (tr.toggle.contains(mx, uiY)) tipKey = "enable";
+        else if (tr.remove.contains(mx, uiY)) tipKey = "remove";
+    }
+    for (auto& w : g.widgets) {
+        if (!w.rect.contains(mx, uiY)) continue;
+        switch (w.hit) {
+            case Hit::StopOnFall: tipKey = "stopOnFall"; break;
+            case Hit::Preset: tipKey = "preset:" + presets[w.index]; break;
+            case Hit::Save:   tipKey = "save"; break;
+            case Hit::Load:   tipKey = "load"; break;
+            case Hit::Reset:  tipKey = "reset"; break;
+            case Hit::Close:  tipKey = "close"; break;
+            default: break;
+        }
+    }
+    const double now = glfwGetTime();
+    _tip.update(tipKey, now);
+    if (_tip.ready(now))
+        if (const char* help = fitnessButtonHelp(tipKey))
+            ui::drawTooltip(r, mx, uiY, lm.winW, lm.winH, help, lm.fontSmall(), lm.uiScale);
 }
 
 // ---------------------------------------------------------------------------
