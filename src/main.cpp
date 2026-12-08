@@ -22,7 +22,7 @@ int main(int argc, char** argv) {
     std::string terrainPath, terrainGenSpec, fitnessPath, saveTerrainPath, screenshotPath;
     int screenshotFrames = 60;
     bool screenshotRun = false;
-    std::string screenshotSelect;
+    std::string screenshotSelect, screenshotTooltip;
     bool terrainRandom = false;
     bool editTerrain = false;
     std::string curriculumSpec;
@@ -65,6 +65,7 @@ int main(int argc, char** argv) {
         else if (arg == "--screenshot-frames" && i + 1 < argc) screenshotFrames = std::max(1, std::stoi(argv[++i]));
         else if (arg == "--screenshot-run") screenshotRun = true;
         else if (arg == "--screenshot-select" && i + 1 < argc) screenshotSelect = argv[++i];
+        else if (arg == "--screenshot-tooltip" && i + 1 < argc) screenshotTooltip = argv[++i];
         else if (arg == "--duration" && i + 1 < argc) headlessConfig.duration = std::max(0.5, std::stod(argv[++i]));
         else if (arg == "--population" && i + 1 < argc) headlessConfig.population = std::max(2, std::stoi(argv[++i]));
         else if (arg == "--check-design" && i + 1 < argc) {
@@ -110,6 +111,7 @@ int main(int argc, char** argv) {
                       << "  --screenshot-select ID[:H:DX:DY]  Select part ID (and drag handle H by DX,DY); tID[:DX:DY] = thruster;\n"
                       << "                   jID[:DX:DY] = piston/wheel joint (drags its axis handle);\n"
                       << "                   xID / yID / sID = contact sensor / ray sensor / scanner\n"
+                      << "  --screenshot-tooltip FIELD  Show a properties field's tooltip (e.g. jointMaxSpeed)\n"
                       << "  --check-design F Print the design's network inputs/outputs (stderr) and its\n"
                       << "                   re-saved JSON (stdout), then exit\n"
                       << "  --fitness FILE   Fitness config JSON for --headless (default: max height x10)\n"
@@ -254,6 +256,7 @@ int main(int argc, char** argv) {
     }
     if (editTerrain) editor.toggleTerrainEdit();
     if (!screenshotPath.empty()) editor.setScreenshot(screenshotPath, screenshotFrames, screenshotRun);
+    editor.debugTooltipField = screenshotTooltip;
     if (!screenshotSelect.empty()) {
         int id = -1, h = -1; double dx = 0, dy = 0;
         // Test aid: a trailing ":open" opens the parent chooser of the selection.

@@ -45,6 +45,8 @@ public:
     void debugSelectThruster(int thrusterId, bool drag, Vec2 delta);  // --screenshot-select tID[:DX:DY]
     void debugSelectJoint(int jointId, bool drag, Vec2 delta);        // --screenshot-select jID[:DX:DY]
     void debugSelect(SelType t, int id) { select(t, id); }            // --screenshot-select xID / yID / sID
+    // --screenshot-tooltip FIELD: show that field's tooltip as if hovered.
+    std::string debugTooltipField;
     void debugOpenParentChooser() { _parentChooser = _selType == SelType::Joint ? "A" : "host"; } // suffix ":open"
     // Flat = the legacy flat ground; other types enable the generator.
     void setTerrainType(TerrainGenType type);
@@ -177,6 +179,8 @@ public:
     Vec2 getLastWorldPos() const { return _lastWorldPos; }
     bool isSimRunning() const { return _simRunner.isRunning(); }
     bool isEditingField() const;
+    // A dialog (file, fitness, confirm) or menu covers the panels.
+    bool uiModalOpen() const;
     std::string getEditFieldName() const;
     TextEdit* fieldEdit();
     int getEditPartId() const;

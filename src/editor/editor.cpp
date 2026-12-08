@@ -724,6 +724,9 @@ void Editor::beginEditField(const std::string& fieldName, const std::string& cur
     _uiManager.beginEditField(fieldName, currentValue, partId, selectAll);
 }
 bool Editor::isEditingField() const { return _uiManager.isEditingField(); }
+bool Editor::uiModalOpen() const {
+    return (_uiManager.isEditingAny() && !_uiManager.isEditingField()) || _uiManager.getOpenMenu() != OpenMenu::None;
+}
 std::string Editor::getEditFieldName() const { return _uiManager.getEditFieldName(); }
 TextEdit* Editor::fieldEdit() { return &_uiManager.fieldEdit(); }
 int Editor::getEditPartId() const { return _uiManager.getEditPartId(); }

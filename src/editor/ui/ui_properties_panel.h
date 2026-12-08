@@ -22,6 +22,8 @@ public:
 private:
     double _scroll[3] = {0, 0, 0};              // per tab (Robot, Train, Terrain)
     std::map<std::string, bool> _collapsed;     // section id -> collapsed
+    std::string _tipField;                      // field under the mouse (tooltip)
+    double _tipStart = 0.0;                     // when the mouse arrived on it
     static int tabIndex(RightTab t) { return t == RightTab::Train ? 1 : t == RightTab::Terrain ? 2 : 0; }
 };
 

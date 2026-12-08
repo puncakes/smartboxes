@@ -1,5 +1,6 @@
 #include "editor/ui/ui_properties_panel.h"
 #include "editor/ui/library_layout.h"
+#include "editor/ui/field_help.h"
 #include "editor/ui/ui_widgets.h"
 #include "editor/ui_text.h"
 #include "render/renderer.h"
@@ -127,6 +128,24 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
         }
         ui::drawButton(renderer, b.rect, b.label, highlighted, layout.uiScale, layout.winH);
     }
+
+    // Help tooltip for the text field (or its label) under the mouse, after a short delay.
+    std::string hovered;
+    if (!editor.uiModalOpen()) {
+        for (auto& f : lyt.fields) {
+            const UIRect row{f.labelX, f.rect.y, f.rect.x + f.rect.w - f.labelX, f.rect.h};
+            if (row.contains(mx, uiY)) { hovered = f.name; break; }
+        }
+    }
+    double tipX = mx, tipY = uiY;
+    if (!editor.debugTooltipField.empty()) {
+        for (auto& f : lyt.fields)
+            if (f.name == editor.debugTooltipField) { hovered = f.name; tipX = f.rect.x + f.rect.w * 0.5; tipY = f.rect.y + f.rect.h * 0.5; _tipStart = -1e9; }
+    }
+    if (hovered != _tipField) { _tipField = hovered; _tipStart = glfwGetTime(); }
+    if (!hovered.empty() && glfwGetTime() - _tipStart > 0.4)
+        if (const char* help = fieldHelp(hovered))
+            ui::drawTooltip(renderer, tipX, tipY, layout.winW, layout.winH, help, layout.fontSmall(), layout.uiScale);
 
 }
 

@@ -3,6 +3,7 @@
 #include "editor/ui_text.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
+#include <vector>
 
 namespace mech {
 namespace ui {
@@ -212,6 +213,39 @@ void fillRect(Renderer& r, const UIRect& rc, double cr,double cg,double cb,doubl
 }
 void outlineRect(Renderer& r, const UIRect& rc, double cr,double cg,double cb,double ca, double thickness) {
     drawUIRectOutline(r, rc.x, rc.y, rc.w, rc.h, cr,cg,cb,ca,thickness);
+}
+
+void drawTooltip(Renderer& renderer, double mx, double uiY, double winW, double winH,
+                 const std::string& text, double fs, double uiScale) {
+    if (text.empty()) return;
+    const double maxW = 260.0 * uiScale, pad = 6.0 * uiScale, lineH = 10.0 * fs;
+    // Greedy word wrap.
+    std::vector<std::string> lines;
+    std::string line, word;
+    auto flushWord = [&]() {
+        if (word.empty()) return;
+        const std::string cand = line.empty() ? word : line + " " + word;
+        if (!line.empty() && measureText(cand, fs) > maxW) { lines.push_back(line); line = word; }
+        else line = cand;
+        word.clear();
+    };
+    for (char c : text) { if (c == ' ') flushWord(); else word += c; }
+    flushWord();
+    if (!line.empty()) lines.push_back(line);
+    double w = 0;
+    for (auto& l : lines) w = std::max(w, measureText(l, fs));
+    const double boxW = w + 2 * pad, boxH = lines.size() * lineH + 2 * pad - 3.0 * fs;
+    // Left of the cursor (the properties panel is on the right edge), below it.
+    double x = mx - boxW - 14.0 * uiScale;
+    if (x < 4) x = std::min(mx + 14.0 * uiScale, winW - boxW - 4);
+    double top = uiY - 12.0 * uiScale;
+    if (top - boxH < 4) top = boxH + 4;
+    if (top > winH - 4) top = winH - 4;
+    const double y0 = top - boxH;
+    drawUIRect(renderer, x, y0, boxW, boxH, 0.07, 0.08, 0.10, 0.96);
+    drawUIRectOutline(renderer, x, y0, boxW, boxH, 0.45, 0.75, 0.95, 0.9, 1);
+    for (size_t i = 0; i < lines.size(); ++i)
+        drawText(renderer, x + pad, top - pad - (i + 1) * lineH + 3.0 * fs, fs, lines[i], 0.9, 0.92, 0.96, 1);
 }
 
 } // namespace ui

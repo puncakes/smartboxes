@@ -59,6 +59,9 @@ void endFrameCursor(GLFWwindow* window);
 // Shorten text with a trailing "..." (fitText) or leading "..." (fitTextLeft,
 // e.g. for paths) so it fits within maxW pixels at the given scale.
 std::string fitText(const std::string& s, double scale, double maxW);
+// Word-wrapped help box placed next to the cursor (mx, uiY), kept inside the window.
+void drawTooltip(Renderer& renderer, double mx, double uiY, double winW, double winH,
+                 const std::string& text, double fontScale, double uiScale);
 std::string fitTextLeft(const std::string& s, double scale, double maxW);
 
 // Generic rect/outline/line wrappers that keep UI code concise
