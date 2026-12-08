@@ -10,9 +10,9 @@ void GeneticAlgorithm::initialize(const NEATGenome& seedNetwork,
                                    const GeneticAlgorithmParams& params,
                                    bool randomizeSeed) {
     _populationSize = params.populationSize;
-    _mutationChance = params.mutationChance;
-    _percentToMate = params.percentBreeding;
-    _matingPopulationPercent = params.breedingPoolPercentage;
+    _mutationChance = std::clamp(params.mutationChance, 0.0, 1.0);
+    _percentToMate = std::clamp(params.percentBreeding, 0.0, 1.0);
+    _matingPopulationPercent = std::clamp(params.breedingPoolPercentage, 0.01, 1.0);
     _elitism = params.elitism;
 
     // Build the seed population directly into species. Species own the genomes
@@ -222,7 +222,9 @@ std::vector<NEATGenome> GeneticAlgorithm::createOffspring(const std::vector<Spec
                 const int p2 = RouletteWheel::singleThrowExcluding(rwl, p1);
                 if (p2 >= 0) {
                     NEATGenome child = gl[p1].createOffspring(gl[p2]);
-                    child.mutate(_mutationChance, stagnationFactor());
+                    // Mutation chance: at 1 (default) always, without an extra RNG draw.
+                    if (_mutationChance >= 1.0 || rng.nextDouble() < _mutationChance)
+                        child.mutate(_mutationChance, stagnationFactor());
                     offspringList.push_back(std::move(child));
                 } else {
                     offspringList.push_back(gl[p1].createOffspring());

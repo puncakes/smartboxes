@@ -535,6 +535,8 @@ void NEATGenome::mutate(double mutationChance) {
     mutate(mutationChance, 0.0);
 }
 
+// Applies exactly one mutation. Whether to mutate at all (the mutation chance)
+// is decided by the caller (GeneticAlgorithm); the argument is unused here.
 void NEATGenome::mutate(double /*mutationChance*/, double stagnationFactor) {
     // Bias structural mutation upward when the population is stagnating.
     double addNodeBias = 0.02 * stagnationFactor;

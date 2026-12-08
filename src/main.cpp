@@ -68,6 +68,9 @@ int main(int argc, char** argv) {
         else if (arg == "--screenshot-tooltip" && i + 1 < argc) screenshotTooltip = argv[++i];
         else if (arg == "--duration" && i + 1 < argc) headlessConfig.duration = std::max(0.5, std::stod(argv[++i]));
         else if (arg == "--population" && i + 1 < argc) headlessConfig.population = std::max(2, std::stoi(argv[++i]));
+        else if (arg == "--mutation" && i + 1 < argc) headlessConfig.neat.mutationChance = std::clamp(std::stod(argv[++i]), 0.0, 1.0);
+        else if (arg == "--crossover" && i + 1 < argc) headlessConfig.neat.percentBreeding = std::clamp(std::stod(argv[++i]), 0.0, 1.0);
+        else if (arg == "--parent-pool" && i + 1 < argc) headlessConfig.neat.breedingPoolPercentage = std::clamp(std::stod(argv[++i]), 0.01, 1.0);
         else if (arg == "--check-design" && i + 1 < argc) {
             // Print a design's network channels to stderr and its re-serialized JSON to stdout.
             RobotDesign d;
@@ -117,6 +120,9 @@ int main(int argc, char** argv) {
                       << "  --fitness FILE   Fitness config JSON for --headless (default: max height x10)\n"
                       << "  --duration S     Episode length in seconds (default 7)\n"
                       << "  --population N   Population size for --headless (default 150)\n"
+                      << "  --mutation P     NEAT: chance a crossover child is also mutated (default 1)\n"
+                      << "  --crossover P    NEAT: share of offspring made by crossover (default 0.7)\n"
+                      << "  --parent-pool P  NEAT: best share of each species used as parents (default 0.5)\n"
                       << "  --width N        Window width\n"
                       << "  --height N       Window height\n";
             return 0;

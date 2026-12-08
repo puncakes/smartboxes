@@ -60,6 +60,10 @@ for NEAT, or the saved weights as the mean for OpenAI-ES. The strategy switches 
 The network's input/output counts must match the design (`--design`); if they don't, it exits with an error.
 
 Other flags: `--fitness FILE`, `--duration S`, `--population N`, `--width N`, `--height N`, `--help`.
+NEAT breeding (also under *Train → NEAT Settings → Advanced breeding*, collapsed by default):
+`--mutation P` (chance a crossover child is also mutated, default 1), `--crossover P` (share of
+offspring made by crossover, the rest are mutated copies, default 0.7), `--parent-pool P` (best share
+of each species that may be a parent, default 0.5).
 
 ## Terrain and vision
 

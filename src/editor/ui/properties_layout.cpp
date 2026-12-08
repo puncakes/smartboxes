@@ -158,11 +158,15 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         bool isNEAT = !simParams || simParams->strategy == EvoStrategyType::NEAT;
         if (isNEAT) {
             if (section("neat", "NEAT Settings")) {
-                addField("simMutation", "Mutation:", curY, simParams?fmt(simParams->mutationChance,2):"0", -1, lm.wPct(12)); curY -= lm.gapL();
-                addField("simBreedPct", "Breed %:", curY, simParams?fmt(simParams->percentBreeding,2):"0", -1, lm.wPct(12)); curY -= lm.gapL();
-                addField("simBreedPool", "Pool %:", curY, simParams?fmt(simParams->breedingPoolPct,2):"0", -1, lm.wPct(12)); curY -= lm.gapL();
                 fullButton("elitismToggle", simParams&&simParams->elitism?"Elitism: On":"Elitism: Off");
                 note("k-means speciation");
+                // Breeding fine-tuning: collapsed until opened (the defaults work well).
+                if (section("neatAdvanced", "Advanced breeding", 3, 0)) {
+                    addField("simMutation", "Mutation:", curY, simParams?fmt(simParams->mutationChance,2):"1", -1, lm.wPct(12)); curY -= lm.gapL();
+                    addField("simBreedPct", "Crossover:", curY, simParams?fmt(simParams->percentBreeding,2):"0.7", -1, lm.wPct(12)); curY -= lm.gapL();
+                    addField("simBreedPool", "Parent pool:", curY, simParams?fmt(simParams->breedingPoolPct,2):"0.5", -1, lm.wPct(12)); curY -= lm.gapL();
+                    note("Fractions 0-1. Defaults: 1, 0.7, 0.5");
+                }
             }
         } else if (section("es", "OpenAI-ES Settings")) {
             addField("esLearningRate", "Learn Rate:", curY, simParams?fmt(simParams->esLearningRate,3):"0", -1, lm.wPct(12)); curY -= lm.gapL();

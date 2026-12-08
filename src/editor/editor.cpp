@@ -836,7 +836,7 @@ void Editor::applyEditForGlobal(const std::string& f, double d){
     }
     else if (f=="simMutation") _simParams.mutationChance = std::clamp(d, 0.0, 1.0);
     else if (f=="simBreedPct") _simParams.percentBreeding = std::clamp(d, 0.0, 1.0);
-    else if (f=="simBreedPool") _simParams.breedingPoolPct = std::clamp(d, 0.0, 1.0);
+    else if (f=="simBreedPool") _simParams.breedingPoolPct = std::clamp(d, 0.01, 1.0);
     else if (f=="simGenerations") _simParams.generations = std::clamp((int)d, 0, 1000);
     else if (f=="simMaxSpeed") _simParams.maxMotorSpeed = std::clamp(d, 0.0, 20.0);
     else if (f=="simMaxForce") _simParams.maxForce = std::clamp(d, 0.0, 200.0);

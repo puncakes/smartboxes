@@ -112,8 +112,8 @@ struct SimParams {
     double duration = 7.0;
     double timeStep = 1.0/60.0;
     double gravityY = -9.81;
-    double mutationChance = 0.15;
-    double percentBreeding = 0.3;
+    double mutationChance = 1.0;
+    double percentBreeding = 0.7;
     double breedingPoolPct = 0.5;
     bool elitism = true;
     int generations = 30;

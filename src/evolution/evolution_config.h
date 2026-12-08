@@ -46,9 +46,9 @@ struct EvolutionConfig {
 
     // NEAT-specific
     struct NeatParams {
-        double mutationChance = 0.15;
-        double percentBreeding = 0.3;
-        double breedingPoolPercentage = 0.5;
+        double mutationChance = 1.0;          // chance a crossover child is also mutated
+        double percentBreeding = 0.7;         // share of offspring made by crossover
+        double breedingPoolPercentage = 0.5;  // best share of each species eligible as parents
         bool elitism = true;
     } neat;
 

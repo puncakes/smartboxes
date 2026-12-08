@@ -11,9 +11,9 @@ namespace mech {
 
 struct GeneticAlgorithmParams {
     int populationSize = 150;
-    double mutationChance = 0.15;
-    double percentBreeding = 0.3;
-    double breedingPoolPercentage = 0.5;
+    double mutationChance = 1.0;          // chance a crossover child is also mutated
+    double percentBreeding = 0.7;         // share of offspring made by crossover (rest: mutated copies)
+    double breedingPoolPercentage = 0.5;  // best share of each species that may become a parent
     bool elitism = true;
 };
 
@@ -45,9 +45,9 @@ public:
 
 private:
     int _populationSize = 20;
-    double _mutationChance = 0.05;
-    double _percentToMate = 0.2;
-    double _matingPopulationPercent = 0.4;
+    double _mutationChance = 1.0;
+    double _percentToMate = 0.7;
+    double _matingPopulationPercent = 0.5;
     bool _elitism = false;
 
     // Canonical genome store: each Specie owns its genomes (topology, weights,
@@ -65,8 +65,8 @@ private:
 
     // helpers
     double eaElitismProportion() const { return 0.1; }
-    double eaOffspringAsexualProportion() const { return 0.3; }
-    double eaSelectionProportion() const { return 0.5; }
+    double eaOffspringAsexualProportion() const { return std::clamp(1.0 - _percentToMate, 0.0, 1.0); }
+    double eaSelectionProportion() const { return std::clamp(_matingPopulationPercent, 0.01, 1.0); }
 
     std::vector<SpecieStats> calcSpecieStats(int& offspringCount);
     std::vector<NEATGenome> createOffspring(const std::vector<SpecieStats>& stats, int offspringCount);
