@@ -83,7 +83,7 @@ RenderPanelLayout RenderPanelLayout::build(const LayoutMetrics& lm, const Render
         {
             double ry = next(step);
             add(Widget{K::Label, "deadHint", UIRect{x0, ry, fullW, rowH},
-                       s.fallenIsDead ? "Dead = fallen below fall height" : "Dead = fell, scoring stopped (Stop on fall)"});
+                       s.fallenIsDead ? "Dead = fallen below fall height" : "Dead = scoring stopped (fall + Stop on fall, or idle)"});
         }
         cycle("deadMode", "Dead robots", RenderSettings::deadModeName(s.deadMode));
         if (s.deadMode == RenderSettings::DeadMode::Fade)

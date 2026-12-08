@@ -115,6 +115,10 @@ Robots can train on more than flat ground. The default is the legacy flat 40 m g
   Bonus*, *Stuck* (time without progress), *Chest Contact*. Use the *Terrain* preset or
   `fitness_terrain_walk.json`. With *Stop scoring on fall*, a generation ends early once every robot
   has fallen (scores are unaffected).
+- **Idle Death** (Survival term): a robot whose chest stays within *min move* metres of one spot
+  for *window* seconds dies — its score freezes and it is drawn as dead, whatever *Stop scoring on
+  fall* says. The term is 1 once dead (use a negative weight, or 0 to only cull idle robots); a
+  generation ends early once every robot is dead. Robots past the finish line are exempt.
 - **Robot options**: per-joint angle limits (*Limits* in joint properties) and design-level
   *Self-collision* (a robot's own parts collide; hinged pairs excepted).
 - `--screenshot FILE [--screenshot-frames N] [--screenshot-run]` renders the editor and saves a PNG

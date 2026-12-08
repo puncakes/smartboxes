@@ -18,6 +18,7 @@ enum class FitnessTermType {
     AngularJitter, VerticalBounce, FootContact, JointsBroken, GripTime,
     // Terrain
     CourseProgress, FinishBonus, Stuck, ChestContact,
+    Idle,
 };
 
 struct FitnessTermInfo {
@@ -31,6 +32,9 @@ struct FitnessTermInfo {
     const char* paramLabel;
     double defaultWeight;
     double defaultParam;
+    const char* param2Label = nullptr;  // non-null: the term has a second param
+    double defaultParam2 = 0.0;
+    bool hasParam2() const { return param2Label != nullptr; }
 };
 
 const std::vector<FitnessTermInfo>& fitnessTermCatalog();
@@ -42,6 +46,7 @@ struct FitnessTerm {
     bool enabled = true;
     double weight = 1.0;
     double param = 0.0;
+    double param2 = 0.0;   // only used by terms whose info has hasParam2()
 };
 
 // One physics-step observation of a robot, built by Robot::updateScore.
@@ -91,6 +96,12 @@ struct FitnessStats {
     double energyUsed = 0.0;
     int jointsBroken = 0;
     int gripSteps = 0;
+
+    // Idle death: chest stayed within a radius of idleAnchor for the window.
+    bool idleDead = false;
+    double idleTime = 0.0;          // when it died
+    Vec2 idleAnchor;
+    double idleAnchorTime = 0.0;
 };
 
 struct FitnessConfig {
@@ -112,6 +123,9 @@ struct FitnessConfig {
     double fallHeight() const;   // from first FallPenalty/SurvivalTime param, else 0.3
     double targetSpeed() const;  // from first TargetSpeed param, else 1.0
     double stuckWindow() const;  // from first Stuck param, else 1.0 s
+    const FitnessTerm* idleTerm() const;  // first enabled Idle term, or null
+    // Dead = score frozen: fell with stop-on-fall on, or idle death.
+    bool isDead(const FitnessStats& s) const { return (stopScoringOnFall && s.fallen) || s.idleDead; }
 
     std::string toJson() const;
     bool fromJson(const std::string& json);

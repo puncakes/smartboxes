@@ -28,11 +28,16 @@ public:
 
 private:
     enum class Hit {
-        None, Toggle, Weight, Param, Remove, CatalogItem, StopOnFall, Preset,
+        None, Toggle, Weight, Param, Param2, Remove, CatalogItem, StopOnFall, Preset,
         Save, Load, Reset, Close, Panel
     };
+    // Editable value fields of a term row.
+    enum Field { FieldWeight = 0, FieldParam = 1, FieldParam2 = 2 };
     struct Widget { Hit hit; int index; UIRect rect; };
-    struct TermRow { int termIndex; UIRect row, toggle, weight, param, remove; bool hasParam; };
+    struct TermRow {
+        int termIndex; UIRect row, toggle, weight, param, param2, remove; bool hasParam, hasParam2;
+        const UIRect& field(int f) const { return f == FieldParam ? param : f == FieldParam2 ? param2 : weight; }
+    };
     struct CatalogRow { int catalogIndex; bool isHeader; std::string label; UIRect rect; };
     struct Geometry {
         UIRect dialog, termList, catalog;
@@ -46,7 +51,7 @@ private:
     Geometry build(const LayoutMetrics& lm, const FitnessConfig& cfg) const;
     Hit hitTest(const Geometry& g, double mx, double uiY, int& index) const;
 
-    void beginEdit(int row, bool isParam, const FitnessConfig& cfg, bool selectAll);
+    void beginEdit(int row, int field, const FitnessConfig& cfg, bool selectAll);
     void commitEdit(FitnessConfig& cfg);
     void cancelEdit() { _editRow = -1; _edit.end(); }
     ui::TooltipTimer _tip;
@@ -56,7 +61,7 @@ private:
     int _termScroll = 0;
     int _catalogScroll = 0;
     int _editRow = -1;
-    bool _editIsParam = false;
+    int _editField = FieldWeight;
     TextEdit _edit;
     mutable int _visibleTermRows = 1;   // from last build, for Tab scrolling
 };

@@ -177,7 +177,7 @@ const char* renderWidgetHelp(const std::string& id) {
     if (id.rfind("vis:", 0) == 0) return "Show or hide this layer.";
     static const std::unordered_map<std::string, const char*> kHelp = {
         {"popMode", "Which robots to draw while training: all of them, only the current leader, or the best N."},
-        {"deadMode", "How to draw robots whose score has stopped updating (fallen with 'Stop scoring after fall'): show, fade or hide them."},
+        {"deadMode", "How to draw robots whose score has stopped updating (fallen with 'Stop scoring after fall', or killed by the Idle Death fitness term): show, fade or hide them."},
         {"deadTint", "Tint dead robots grey-red so they stand out."},
         {"deadDetails", "Don't draw joints, thrusters, sensors and overlays of dead robots."},
         {"fallenDead", "Also treat robots that have fallen as dead for drawing, even when scoring continues."},

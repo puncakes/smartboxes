@@ -147,7 +147,7 @@ double SimulationRunner::evaluateOn(PhysicsWorld& world, const INetwork& net, co
     for (int i = 0; i < steps; ++i) {
         r.applyOutputs(r.network().compute(r.getInputs()));
         r.updateScore(_config.fitness, &terrain);
-        if (_config.fitness.stopScoringOnFall && r.scoringStopped()) break;
+        if (r.scoringStopped()) break;
         world.step();
     }
     r.finalizeScore(_config.fitness, _config.duration);
@@ -421,10 +421,10 @@ void SimulationRunner::runGenerations(int count) {
     }
 }
 
-// With stop-on-fall every fallen robot is frozen; once all are, the rest of
-// the episode cannot change any score (finalizeScore pads the remainder).
+// Dead robots (fallen with stop-on-fall, or idle death) are frozen; once all
+// are, the rest of the episode cannot change any score (finalizeScore pads the remainder).
 bool SimulationRunner::allScoringStopped() const {
-    if (!_config.fitness.stopScoringOnFall || _population.empty()) return false;
+    if (_population.empty()) return false;
     for (const auto& r : _population) if (!r.scoringStopped()) return false;
     return true;
 }

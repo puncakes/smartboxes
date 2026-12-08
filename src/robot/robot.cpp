@@ -656,7 +656,7 @@ void Robot::updateScore(const FitnessConfig& cfg, const TerrainDesign* terrain) 
     cfg.accumulate(_stats, in);
     setFitness(cfg.evaluate(_stats));
     _fallen = _stats.fallen;
-    _scoringStopped = cfg.stopScoringOnFall && _stats.fallen;
+    _scoringStopped = cfg.isDead(_stats);
 }
 
 void Robot::finalizeScore(const FitnessConfig& cfg, double duration) {

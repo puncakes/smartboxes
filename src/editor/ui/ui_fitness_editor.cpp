@@ -79,8 +79,17 @@ FitnessEditor::Geometry FitnessEditor::build(const LayoutMetrics& lm, const Fitn
         double x = g.termList.x + g.termList.w - lm.wPct(4) - removeW;
         tr.remove = UIRect{x, cy, removeW, fieldH};
         x -= lm.wPct(6) + paramW;
-        tr.hasParam = fitnessTermInfo(cfg.terms[i].type).hasParam;
+        const FitnessTermInfo& info = fitnessTermInfo(cfg.terms[i].type);
+        tr.hasParam = info.hasParam;
+        tr.hasParam2 = info.hasParam && info.hasParam2();
         tr.param = UIRect{x, cy, paramW, fieldH};
+        tr.param2 = UIRect{};
+        if (tr.hasParam2) { // split the param column in two
+            double gap = lm.wPct(3);
+            double half = (paramW - gap) * 0.5;
+            tr.param = UIRect{x, cy, half, fieldH};
+            tr.param2 = UIRect{x + half + gap, cy, half, fieldH};
+        }
         x -= lm.wPct(6) + weightW;
         tr.weight = UIRect{x, cy, weightW, fieldH};
         g.termRows.push_back(tr);
@@ -135,6 +144,7 @@ FitnessEditor::Hit FitnessEditor::hitTest(const Geometry& g, double mx, double u
         if (tr.toggle.contains(mx, uiY)) return Hit::Toggle;
         if (tr.weight.contains(mx, uiY)) return Hit::Weight;
         if (tr.hasParam && tr.param.contains(mx, uiY)) return Hit::Param;
+        if (tr.hasParam2 && tr.param2.contains(mx, uiY)) return Hit::Param2;
         if (tr.remove.contains(mx, uiY)) return Hit::Remove;
     }
     for (auto& cr : g.catalogRows) {
@@ -220,12 +230,15 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
         drawText(r, nameX, tr.row.y + (tr.row.h - 7 * lm.fontSmall()) * 0.5, lm.fontSmall(),
                  fitText(info.name, lm.fontSmall(), nameMaxW), c, c, c + 0.03, 1);
 
-        bool editW = (_editRow == tr.termIndex && !_editIsParam);
-        ui::drawTextField(r, tr.weight, fmt(t.weight), editW ? &_edit : nullptr, lm.winH, lm.uiScale);
+        auto editing = [&](int f) { return _editRow == tr.termIndex && _editField == f; };
+        ui::drawTextField(r, tr.weight, fmt(t.weight), editing(FieldWeight) ? &_edit : nullptr, lm.winH, lm.uiScale);
         if (tr.hasParam) {
-            bool editP = (_editRow == tr.termIndex && _editIsParam);
-            ui::drawTextField(r, tr.param, fmt(t.param), editP ? &_edit : nullptr, lm.winH, lm.uiScale);
+            ui::drawTextField(r, tr.param, fmt(t.param), editing(FieldParam) ? &_edit : nullptr, lm.winH, lm.uiScale);
             if (tr.param.contains(mx, uiY)) hint = std::string("Param: ") + info.paramLabel;
+        }
+        if (tr.hasParam2) {
+            ui::drawTextField(r, tr.param2, fmt(t.param2), editing(FieldParam2) ? &_edit : nullptr, lm.winH, lm.uiScale);
+            if (tr.param2.contains(mx, uiY)) hint = std::string("Param 2: ") + info.param2Label;
         }
         ui::drawButton(r, tr.remove, "x", false, lm.uiScale, lm.winH);
     }
@@ -318,36 +331,42 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
 // ---------------------------------------------------------------------------
 // Editing
 // ---------------------------------------------------------------------------
-void FitnessEditor::beginEdit(int row, bool isParam, const FitnessConfig& cfg, bool selectAll) {
+static double& termField(FitnessTerm& t, int field) {
+    return field == 1 ? t.param : field == 2 ? t.param2 : t.weight;
+}
+
+void FitnessEditor::beginEdit(int row, int field, const FitnessConfig& cfg, bool selectAll) {
     if (row < 0 || row >= (int)cfg.terms.size()) return;
     _editRow = row;
-    _editIsParam = isParam;
-    _edit.begin(fmt(isParam ? cfg.terms[row].param : cfg.terms[row].weight), TextFilter::Numeric, selectAll);
+    _editField = field;
+    FitnessTerm t = cfg.terms[row];
+    _edit.begin(fmt(termField(t, field)), TextFilter::Numeric, selectAll);
 }
 
 void FitnessEditor::commitEdit(FitnessConfig& cfg) {
     double v;
-    if (_editRow >= 0 && _editRow < (int)cfg.terms.size() && evalNumber(_edit.text, v)) {
-        if (_editIsParam) cfg.terms[_editRow].param = v;
-        else cfg.terms[_editRow].weight = v;
-    } // invalid input: keep old value
+    if (_editRow >= 0 && _editRow < (int)cfg.terms.size() && evalNumber(_edit.text, v))
+        termField(cfg.terms[_editRow], _editField) = v;
+    // invalid input: keep old value
     cancelEdit();
 }
 
-// Tab order: weight -> param (if the term has one) -> next row's weight.
+// Tab order: weight -> param -> param 2 (where the term has them) -> next row's weight.
 void FitnessEditor::tabEdit(FitnessConfig& cfg, int dir) {
     int row = _editRow;
-    bool isParam = _editIsParam;
+    int field = _editField;
     commitEdit(cfg);
-    std::vector<std::pair<int, bool>> order;
+    std::vector<std::pair<int, int>> order;
     for (int i = 0; i < (int)cfg.terms.size(); ++i) {
-        order.push_back({i, false});
-        if (fitnessTermInfo(cfg.terms[i].type).hasParam) order.push_back({i, true});
+        const FitnessTermInfo& info = fitnessTermInfo(cfg.terms[i].type);
+        order.push_back({i, FieldWeight});
+        if (info.hasParam) order.push_back({i, FieldParam});
+        if (info.hasParam && info.hasParam2()) order.push_back({i, FieldParam2});
     }
     if (order.empty()) return;
     int n = (int)order.size(), idx = 0;
     for (int i = 0; i < n; ++i)
-        if (order[i].first == row && order[i].second == isParam) { idx = i; break; }
+        if (order[i].first == row && order[i].second == field) { idx = i; break; }
     auto next = order[((idx + dir) % n + n) % n];
     if (next.first < _termScroll) _termScroll = next.first;
     else if (next.first >= _termScroll + _visibleTermRows) _termScroll = next.first - _visibleTermRows + 1;
@@ -365,24 +384,26 @@ bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, in
     int idx = -1;
     Hit hit = hitTest(g, mx, uiY, idx);
 
-    bool clickedActiveField = isEditing() && idx == _editRow &&
-        ((hit == Hit::Weight && !_editIsParam) || (hit == Hit::Param && _editIsParam));
+    const int hitField = hit == Hit::Weight ? FieldWeight : hit == Hit::Param ? FieldParam
+                       : hit == Hit::Param2 ? FieldParam2 : -1;
+    bool clickedActiveField = isEditing() && idx == _editRow && hitField == _editField;
     if (clickedActiveField) {
         for (auto& tr : g.termRows) if (tr.termIndex == idx)
-            _edit.mouseDown(_editIsParam ? tr.param : tr.weight, mx, lm.fontSmall(), (mods & GLFW_MOD_SHIFT) != 0);
+            _edit.mouseDown(tr.field(_editField), mx, lm.fontSmall(), (mods & GLFW_MOD_SHIFT) != 0);
         return true;
     }
     if (isEditing()) commitEdit(cfg);
 
-    auto startEdit = [&](bool isParam) {
-        beginEdit(idx, isParam, cfg, false);
+    auto startEdit = [&](int field) {
+        beginEdit(idx, field, cfg, false);
         for (auto& tr : g.termRows) if (tr.termIndex == idx)
-            _edit.mouseDown(isParam ? tr.param : tr.weight, mx, lm.fontSmall(), false);
+            _edit.mouseDown(tr.field(field), mx, lm.fontSmall(), false);
     };
     switch (hit) {
         case Hit::Toggle: cfg.terms[idx].enabled = !cfg.terms[idx].enabled; break;
-        case Hit::Weight: startEdit(false); break;
-        case Hit::Param:  startEdit(true); break;
+        case Hit::Weight: startEdit(FieldWeight); break;
+        case Hit::Param:  startEdit(FieldParam); break;
+        case Hit::Param2: startEdit(FieldParam2); break;
         case Hit::Remove: cfg.terms.erase(cfg.terms.begin() + idx); break;
         case Hit::CatalogItem: {
             auto type = fitnessTermCatalog()[idx].type;

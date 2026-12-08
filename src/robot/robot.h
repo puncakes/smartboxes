@@ -51,7 +51,7 @@ public:
     void setFitness(double f) { if (_network) _network->setFitness(f); }
     // Chest dropped below the fitness fall height at some point this episode.
     bool fallen() const { return _fallen; }
-    // Fallen with "stop scoring on fall" on: fitness is frozen ("dead").
+    // Fitness is frozen ("dead"): fallen with "stop scoring on fall" on, or idle death.
     bool scoringStopped() const { return _scoringStopped; }
 
     INetwork& network() { return *_network; }

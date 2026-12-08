@@ -52,6 +52,10 @@ const std::vector<FitnessTermInfo>& fitnessTermCatalog() {
          "Fraction of time spent in windows (param seconds) gaining < 0.1 m. Use a negative weight.", "Terrain", true, "window (s)", -2.0, 1.0},
         {FitnessTermType::ChestContact,       "chest_contact",        "Chest Contact",     "[0,1]",
          "Fraction of steps the chest (part 0) touches the terrain. Use a negative weight.", "Terrain", false, "", -2.0, 0.0},
+        {FitnessTermType::Idle,               "idle_death",           "Idle Death",        "0/1",
+         "Robot dies (score freezes) once its chest stays within param m of one spot for param 2 seconds. "
+         "1 once dead; use a negative weight, or 0 to just stop idle robots.", "Survival", true, "min move (m)", -2.0, 0.05,
+         "window (s)", 2.0},
     };
     return cat;
 }
@@ -68,7 +72,12 @@ const FitnessTermInfo* fitnessTermInfoById(const std::string& id) {
 
 FitnessTerm FitnessConfig::makeTerm(FitnessTermType t) {
     auto& info = fitnessTermInfo(t);
-    return FitnessTerm{t, true, info.defaultWeight, info.defaultParam};
+    return FitnessTerm{t, true, info.defaultWeight, info.defaultParam, info.defaultParam2};
+}
+
+const FitnessTerm* FitnessConfig::idleTerm() const {
+    for (auto& t : terms) if (t.enabled && t.type == FitnessTermType::Idle) return &t;
+    return nullptr;
 }
 
 double FitnessConfig::fallHeight() const {
@@ -99,6 +108,8 @@ void FitnessConfig::accumulate(FitnessStats& s, const FitnessSample& in) const {
         s.finishX = in.finishX;
         s.windowStartTime = 0.0;
         s.windowStartMaxX = in.chestPos.x;
+        s.idleAnchor = in.chestPos;
+        s.idleAnchorTime = 0.0;
     }
     s.time += in.dt;
     s.steps++;
@@ -112,8 +123,25 @@ void FitnessConfig::accumulate(FitnessStats& s, const FitnessSample& in) const {
         s.fallTime = s.time;
     }
 
+    // Idle death: the chest has to leave a circle of radius `param` around the
+    // anchor within `param2` seconds, otherwise the robot dies.
+    if (!s.idleDead && !(stopScoringOnFall && s.fallen)) {
+        if (const FitnessTerm* idle = idleTerm()) {
+            const double radius = std::max(0.0, idle->param);
+            const double window = std::max(0.1, idle->param2);
+            const Vec2 d = in.chestPos - s.idleAnchor;
+            if (d.x * d.x + d.y * d.y > radius * radius) {
+                s.idleAnchor = in.chestPos;
+                s.idleAnchorTime = s.time;
+            } else if (s.time - s.idleAnchorTime >= window && !s.reachedFinish) {
+                s.idleDead = true;
+                s.idleTime = s.time;
+            }
+        }
+    }
+
     const double target = targetSpeed();
-    if (stopScoringOnFall && s.fallen) {
+    if (isDead(s)) {
         // Frozen: no further rewards/penalties, but count as standing still for speed tracking.
         s.sumSpeedErr += std::fabs(target);
         return;
@@ -159,7 +187,12 @@ double FitnessConfig::termValue(const FitnessTerm& t, const FitnessStats& s) {
         case FitnessTermType::MaxHeight:          return s.maxY;
         case FitnessTermType::AvgHeight:          return s.sumY / n;
         case FitnessTermType::Upright:            return s.sumUpright / n;
-        case FitnessTermType::SurvivalTime:       return (s.fallen ? s.fallTime : s.time) / time;
+        case FitnessTermType::SurvivalTime: {
+            double alive = s.fallen ? s.fallTime : s.time;
+            if (s.idleDead) alive = std::min(alive, s.idleTime);
+            return alive / time;
+        }
+        case FitnessTermType::Idle:               return s.idleDead ? 1.0 : 0.0;
         case FitnessTermType::FallPenalty:        return s.fallen ? 1.0 : 0.0;
         case FitnessTermType::JointEffort:        return s.sumJointEffort / n;
         case FitnessTermType::ThrusterUsage:      return s.sumThrust / n;
@@ -174,9 +207,10 @@ double FitnessConfig::termValue(const FitnessTerm& t, const FitnessStats& s) {
         case FitnessTermType::FinishBonus:
             return s.reachedFinish ? 1.0 + std::max(0.0, s.time - s.finishTime) / time : 0.0;
         case FitnessTermType::Stuck: {
-            // Count a fallen robot's frozen remainder as stuck too.
+            // Count a fallen or idle-dead robot's frozen remainder as stuck too.
             double stuck = s.stuckTime;
             if (s.fallen) stuck = std::max(stuck, s.time - s.fallTime);
+            if (s.idleDead) stuck = std::max(stuck, s.time - s.idleTime);
             return std::clamp(stuck / time, 0.0, 1.0);
         }
         case FitnessTermType::ChestContact:       return s.chestContactSteps / n;
@@ -238,7 +272,9 @@ std::string FitnessConfig::toJson() const {
     for (size_t i = 0; i < terms.size(); ++i) {
         auto& t = terms[i];
         o << "    {\"type\":\"" << fitnessTermInfo(t.type).id << "\", \"enabled\":" << (t.enabled ? 1 : 0)
-          << ", \"weight\":" << t.weight << ", \"param\":" << t.param << "}";
+          << ", \"weight\":" << t.weight << ", \"param\":" << t.param;
+        if (fitnessTermInfo(t.type).hasParam2()) o << ", \"param2\":" << t.param2;
+        o << "}";
         if (i + 1 < terms.size()) o << ",";
         o << "\n";
     }
@@ -260,6 +296,7 @@ bool FitnessConfig::fromJson(const std::string& text) {
         t.enabled = json::toInt(json::extractValue(obj, "enabled"), 1) != 0;
         t.weight = json::toDouble(json::extractValue(obj, "weight"), info->defaultWeight);
         t.param = json::toDouble(json::extractValue(obj, "param"), info->defaultParam);
+        t.param2 = json::toDouble(json::extractValue(obj, "param2"), info->defaultParam2);
         out.terms.push_back(t);
     });
     if (!ok) return false;
