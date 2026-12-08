@@ -1,3 +1,4 @@
+#include <map>
 #include "editor/ui/ui_widgets.h"
 #include "editor/ui_text.h"
 #include <GLFW/glfw3.h>
@@ -103,17 +104,22 @@ void drawLabel(Renderer& renderer, double x, double y, double scale,
 }
 
 namespace {
-bool g_wantIBeam = false;
-GLFWcursor* g_ibeam = nullptr;
+int g_want = 0;                          // GLFW standard cursor shape, 0 = arrow
+std::map<int, GLFWcursor*> g_cursors;    // created lazily, kept for the app lifetime
 GLFWcursor* g_current = nullptr;
 } // namespace
 
-void beginFrameCursor() { g_wantIBeam = false; }
+void beginFrameCursor() { g_want = 0; }
+void requestCursor(int shape) { g_want = shape; }
 
 void endFrameCursor(GLFWwindow* window) {
     if (!window) return;
-    if (g_wantIBeam && !g_ibeam) g_ibeam = glfwCreateStandardCursor(GLFW_IBEAM_CURSOR);
-    GLFWcursor* want = g_wantIBeam ? g_ibeam : nullptr;
+    GLFWcursor* want = nullptr;
+    if (g_want) {
+        auto it = g_cursors.find(g_want);
+        if (it == g_cursors.end()) it = g_cursors.emplace(g_want, glfwCreateStandardCursor(g_want)).first;
+        want = it->second;   // may be null if the platform lacks the shape -> arrow
+    }
     if (want != g_current) { glfwSetCursor(window, want); g_current = want; }
 }
 
@@ -125,7 +131,7 @@ bool drawTextField(Renderer& renderer, const UIRect& r,
     double uiY = winH - my;
     bool hover = pointInRect(mx, uiY, r);
     bool isActive = edit && edit->active;
-    if (hover || (isActive && edit->dragging)) g_wantIBeam = true;
+    if (hover || (isActive && edit->dragging)) g_want = GLFW_IBEAM_CURSOR;
 
     double bgR=Theme::FieldBgR,bgG=Theme::FieldBgG,bgB=Theme::FieldBgB;
     double borderR=Theme::FieldBorderR,borderG=Theme::FieldBorderG,borderB=Theme::FieldBorderB;

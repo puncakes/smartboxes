@@ -20,7 +20,7 @@ cmake -S . -B build && cmake --build build -j
 - `src/physics.*` is a thin **Box2D 3.x wrapper** (also static terrain chains, ray casts, ground-contact counting).
 - **New .cpp files must be added to `SOURCES` in `CMakeLists.txt`** (no globbing).
 - No test suite; verify by building and running (headless mode is the quickest smoke test).
-  Visual check without interacting: `./build/neuralmech --design X --terrain-gen stairs --screenshot out.png [--screenshot-run --screenshot-frames 300]`.
+  Visual check without interacting: `./build/neuralmech --design X --terrain-gen stairs --screenshot out.png [--screenshot-run --screenshot-frames 300]`; `--screenshot-select ID[:HANDLE:DX:DY]` pre-selects a part (and simulates dragging a resize/rotate handle; ids in `editor_handles.cpp`); `tID[:DX:DY]` does the same for a thruster's rotate handle.
 
 ## Layout (`src/`)
 | Path | Purpose |

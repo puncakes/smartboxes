@@ -1,3 +1,4 @@
+#include <fstream>
 #include "simulation.h"
 #include "editor/editor.h"
 #include "util/thread_pool.h"
@@ -9,6 +10,9 @@
 
 using namespace mech;
 
+// Design the editor opens when no --design is given (if the file exists).
+static const char* kDefaultEditorDesign = "example_robot.json";
+
 int main(int argc, char** argv) {
     bool headless = false;
     int generations = 100, width = 1000, height = 700;
@@ -17,6 +21,7 @@ int main(int argc, char** argv) {
     std::string terrainPath, terrainGenSpec, fitnessPath, saveTerrainPath, screenshotPath;
     int screenshotFrames = 60;
     bool screenshotRun = false;
+    std::string screenshotSelect;
     bool terrainRandom = false;
     bool editTerrain = false;
     std::string curriculumSpec;
@@ -58,6 +63,7 @@ int main(int argc, char** argv) {
         else if (arg == "--screenshot" && i + 1 < argc) screenshotPath = argv[++i];
         else if (arg == "--screenshot-frames" && i + 1 < argc) screenshotFrames = std::max(1, std::stoi(argv[++i]));
         else if (arg == "--screenshot-run") screenshotRun = true;
+        else if (arg == "--screenshot-select" && i + 1 < argc) screenshotSelect = argv[++i];
         else if (arg == "--duration" && i + 1 < argc) headlessConfig.duration = std::max(0.5, std::stod(argv[++i]));
         else if (arg == "--population" && i + 1 < argc) headlessConfig.population = std::max(2, std::stoi(argv[++i]));
         else if (arg == "--help" || arg == "-h") {
@@ -87,6 +93,7 @@ int main(int argc, char** argv) {
                       << "  --screenshot F   Editor: save a PNG of the window after N frames, then quit\n"
                       << "  --screenshot-frames N  Frames before the screenshot (default 60)\n"
                       << "  --screenshot-run Start a run before taking the screenshot\n"
+                      << "  --screenshot-select ID[:H:DX:DY]  Select part ID (and drag handle H by DX,DY); tID[:DX:DY] = thruster\n"
                       << "  --fitness FILE   Fitness config JSON for --headless (default: max height x10)\n"
                       << "  --duration S     Episode length in seconds (default 7)\n"
                       << "  --population N   Population size for --headless (default 150)\n"
@@ -219,13 +226,29 @@ int main(int argc, char** argv) {
     }
     editor.setTerrain(terrain);
     if (!designPath.empty()) editor.loadDesign(designPath);
+    else {
+        // Same search as RobotDesign::loadFromFile (cwd, then parents, e.g. when run from build/).
+        // Opened untitled so saving asks for a name instead of overwriting the example.
+        // Missing file: keep the built-in default robot quietly.
+        const std::string name = kDefaultEditorDesign;
+        for (const std::string& p : {name, "../" + name, "../../" + name, "../../../" + name})
+            if (std::ifstream(p).good()) { editor.loadDesign(p, /*untitled=*/true); break; }
+    }
     if (editTerrain) editor.toggleTerrainEdit();
     if (!screenshotPath.empty()) editor.setScreenshot(screenshotPath, screenshotFrames, screenshotRun);
+    if (!screenshotSelect.empty()) {
+        int id = -1, h = -1; double dx = 0, dy = 0;
+        if (screenshotSelect[0] == 't') {   // thruster: tID[:DX:DY] drags its rotate handle
+            const int n = std::sscanf(screenshotSelect.c_str() + 1, "%d:%lf:%lf", &id, &dx, &dy);
+            if (n >= 1) editor.debugSelectThruster(id, n >= 3, Vec2(dx, dy));
+        } else if (std::sscanf(screenshotSelect.c_str(), "%d:%d:%lf:%lf", &id, &h, &dx, &dy) >= 1)
+            editor.debugSelectPart(id, h, Vec2(dx, dy));
+    }
     std::cout << "=== Robot Editor Mode ===\n"
               << "Design your robot with mouse clicks/drags.\n"
               << "Top menu / toolbar for adding parts.\n"
               << "Right panel is the hierarchical properties menu for the selected part.\n"
-              << "File menu Save/Load (Ctrl+S / Ctrl+O) stores JSON to robot.json\n"
+              << "File menu Save/Load (Ctrl+S / Ctrl+O) saves/loads robot design JSON\n"
               << "Press SPACE or Run to simulate the edited robot with physics.\n";
     editor.run();
     editor.shutdown();

@@ -341,6 +341,7 @@ void UIManager::render(){
     if (!_renderer || !_editor) return;
     LayoutMetrics lm = layout();
     ui::beginFrameCursor();
+    if (_editor->canvasCursor()) ui::requestCursor(_editor->canvasCursor());
 
     // Background for top areas already drawn by caller? UIManager draws all UI backgrounds
     drawUIRect(*_renderer, 0, lm.winH - lm.topBarH(), lm.winW, lm.topBarH(), 0.13,0.14,0.18,1.0);

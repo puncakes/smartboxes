@@ -16,12 +16,6 @@
 namespace mech {
 
 namespace {
-inline void refreshJointLocals(DesignJoint& j, const DesignPart* a, const DesignPart* b) {
-    if (!a || !b) return;
-    j.localAnchorA = toLocalSpace(j.anchor - a->pos, a->angle);
-    j.localAnchorB = toLocalSpace(j.anchor - b->pos, b->angle);
-    j.hasLocalAnchors = true;
-}
 const char* kRenderSettingsFile = "render_settings.json";
 }
 
@@ -241,6 +235,7 @@ void Editor::handleMarqueeEnd(){ setSelectionFromMarquee(_selectStartScreen, _se
 
 void Editor::newDesign(){
     _design.buildDefault(); select(SelType::None,-1);
+    _uiManager.setDesignUntitled();
     _simParams.gravityY = _design.gravity.y;
     resetHistory();
 }
@@ -255,10 +250,11 @@ void Editor::saveDesign(const std::string& filename){
         std::cerr<<"Failed to save "<<filename<<"\n";
     }
 }
-void Editor::loadDesign(const std::string& filename){
+void Editor::loadDesign(const std::string& filename, bool untitled){
     if (_design.loadFromFile(filename)){
-        std::cout<<"Loaded design from "<<filename<<"\n";
-        _uiManager.setDesignFilename(filename);
+        std::cout<<"Loaded design from "<<filename<<(untitled ? " (untitled)" : "")<<"\n";
+        if (untitled) _uiManager.setDesignUntitled();
+        else _uiManager.setDesignFilename(filename);
         select(SelType::None,-1);
         _simParams.gravityY = _design.gravity.y;
         resetHistory();
@@ -266,7 +262,10 @@ void Editor::loadDesign(const std::string& filename){
         std::cerr<<"Failed to load "<<filename<<"\n";
     }
 }
-void Editor::saveDesignToCurrentFile(){ saveDesign(getFilename()); }
+void Editor::saveDesignToCurrentFile(){
+    if (getFilename().empty()) showSaveDialog();   // untitled: Save As
+    else saveDesign(getFilename());
+}
 void Editor::quit(){ glfwSetWindowShouldClose(_renderer.window(), GLFW_TRUE); }
 
 // ---------------------------------------------------------------------------
@@ -296,19 +295,19 @@ void Editor::requestNew(){
     refreshDirty();
     if (!_dirty) { newDesign(); return; }
     _pending = PendingAction::New;
-    _uiManager.showUnsavedPrompt("Save changes to " + getFilename() + " before starting a new design?");
+    _uiManager.showUnsavedPrompt("Save changes to " + displayFilename() + " before starting a new design?");
 }
 void Editor::requestLoad(){
     refreshDirty();
     if (!_dirty) { showLoadDialog(); return; }
     _pending = PendingAction::Load;
-    _uiManager.showUnsavedPrompt("Save changes to " + getFilename() + " before loading another design?");
+    _uiManager.showUnsavedPrompt("Save changes to " + displayFilename() + " before loading another design?");
 }
 void Editor::requestQuit(){
     refreshDirty();
     if (!_dirty) { quit(); return; }
     _pending = PendingAction::Quit;
-    _uiManager.showUnsavedPrompt("Save changes to " + getFilename() + " before quitting?");
+    _uiManager.showUnsavedPrompt("Save changes to " + displayFilename() + " before quitting?");
 }
 void Editor::resolveUnsavedPrompt(ConfirmDialog::Choice choice){
     switch (choice){
@@ -579,6 +578,7 @@ void Editor::drawTerrainEditOverlay(){
 void Editor::showSaveDialog(){ _uiManager.showSaveDialog(); }
 void Editor::showLoadDialog(){ _uiManager.showLoadDialog(); }
 std::string Editor::getFilename() const { return _uiManager.getFilename(); }
+std::string Editor::displayFilename() const { auto f = getFilename(); return f.empty() ? "untitled" : f; }
 
 void Editor::showFitnessEditor(){ _uiManager.showFitnessEditor(); }
 void Editor::showFitnessSaveDialog(){ _uiManager.showFitnessSaveDialog(); }
@@ -835,7 +835,7 @@ void Editor::applyEditForGlobal(const std::string& f, double d){
         if (!_terrain.generator.enabled) return;
         GeneratorParams gp = _terrain.generator;
         if (f=="terrainSeed") gp.seed = (uint64_t)std::max(0.0, std::round(d));
-        else if (f=="terrainDifficulty") gp.difficulty = std::clamp(d, 0.0, 1.0);
+        else if (f=="terrainDifficulty") gp.difficulty = std::max(0.0, d);
         else gp.length = std::clamp(d, 2.0, 500.0);
         _terrain = generateTerrain(gp);
         terrainChanged();
@@ -915,7 +915,16 @@ void Editor::onMouseButton(int button, int action, int mods){
         if (isPress){
             _leftDown = true;
             _draggingPart = false;
+            _dragMode = DragMode::None;
             if (_simRunner.isRunning()) return;
+
+            // The current selection gets first claim on the click: its resize/rotate
+            // handles, then the item itself (so overlapping parts can't steal it).
+            if (_tool==Tool::Select && !(mods & (GLFW_MOD_SHIFT|GLFW_MOD_CONTROL)) && _selType!=SelType::MultiPart) {
+                int h = pickHandle(worldPos);
+                if (h >= 0) { beginHandleDrag(h, worldPos); return; }
+                if (hitSelected(worldPos)) { beginMoveDrag(worldPos); return; }
+            }
 
             // If we have a multi-selection and click on a selected part, prepare to drag all
             // without changing selection yet. Collapse / toggle is deferred to mouse-up if not dragged.
@@ -945,6 +954,7 @@ void Editor::onMouseButton(int button, int action, int mods){
                     if (mods & GLFW_MOD_SHIFT) _pendingCtrl = true;
                     _hasDraggedMulti = false;
                     _draggingPart = true;
+                    _dragMode = DragMode::Move;
                     _dragStartWorld = worldPos;
                     _dragStartMultiPos.clear();
                     _dragStartJointAnchors.clear();
@@ -969,88 +979,7 @@ void Editor::onMouseButton(int button, int action, int mods){
                 _selectStartScreen = Vec2(mx, my);
                 _selectEndScreen = Vec2(mx, my);
             }
-            if (_selType==SelType::Part && _tool==Tool::Select){
-                auto* p=_design.findPart(_selId);
-                if (p && p->contains(worldPos)) {
-                    _draggingPart = true;
-                    _dragStartWorld = worldPos;
-                    _dragStartPartPos = p->pos;
-                }
-            } else if (_selType==SelType::MultiPart && _tool==Tool::Select){
-                bool onSelected = false;
-                for (int pid : _multiSelectedIds){
-                    auto* pp=_design.findPart(pid);
-                    if (pp && pp->contains(worldPos)) { onSelected = true; break; }
-                }
-                if (onSelected) {
-                    _draggingPart = true;
-                    _dragStartWorld = worldPos;
-                    _dragStartMultiPos.clear();
-                    _dragStartJointAnchors.clear();
-                    for (int pid : _multiSelectedIds){
-                        auto* pp=_design.findPart(pid);
-                        if (pp) _dragStartMultiPos[pid] = pp->pos;
-                    }
-                    for (auto& j : _design.joints){
-                        if (isPartMultiSelected(j.bodyA) || isPartMultiSelected(j.bodyB)){
-                            _dragStartJointAnchors[j.id] = j.anchor;
-                        }
-                    }
-                }
-            } else if (_selType==SelType::Joint) {
-                auto* j=_design.findJoint(_selId);
-                if (j){
-                    double dx=j->anchor.x - worldPos.x, dy=j->anchor.y - worldPos.y;
-                    if (std::sqrt(dx*dx+dy*dy)<0.35){
-                        _draggingPart = true;
-                        _dragStartWorld = worldPos;
-                        _dragStartPartPos = j->anchor;
-                    }
-                }
-            } else if (_selType==SelType::Thruster){
-                auto* t=_design.findThruster(_selId);
-                if (t){
-                    auto* part=_design.findPart(t->body);
-                    if (part){
-                        double c=std::cos(part->angle), s=std::sin(part->angle);
-                        Vec2 wOff(t->localOffset.x*c - t->localOffset.y*s, t->localOffset.x*s + t->localOffset.y*c);
-                        Vec2 wPos = part->pos + wOff;
-                        double dx=wPos.x-worldPos.x, dy=wPos.y-worldPos.y;
-                        if (std::sqrt(dx*dx+dy*dy)<0.35){
-                            _draggingPart=true;
-                            _dragStartWorld=worldPos;
-                            _dragStartPartPos=wPos;
-                        }
-                    }
-                }
-            } else if (_selType==SelType::RaySensor){
-                auto* s=_design.findRaySensor(_selId);
-                auto* part = s ? _design.findPart(s->body) : nullptr;
-                if (s && part){
-                    Vec2 wPos = part->pos + s->localOffset.rotated(part->angle);
-                    if ((wPos - worldPos).length() < 0.35){
-                        _draggingPart=true;
-                        _dragStartWorld=worldPos;
-                        _dragStartPartPos=wPos;
-                    }
-                }
-            } else if (_selType==SelType::Sensor){
-                auto* s=_design.findSensor(_selId);
-                if (s){
-                    auto* part=_design.findPart(s->body);
-                    if (part){
-                        double c=std::cos(part->angle), s2=std::sin(part->angle);
-                        Vec2 wOff(s->localOffset.x*c - s->localOffset.y*s2, s->localOffset.x*s2 + s->localOffset.y*c);
-                        Vec2 wPos = part->pos + wOff;
-                        double dx=wPos.x-worldPos.x, dy=wPos.y-worldPos.y;
-                        if (std::sqrt(dx*dx+dy*dy)<0.35 + s->radius){
-                            _draggingPart=true;
-                            _dragStartWorld=worldPos;
-                            _dragStartPartPos=wPos;
-                        }
-                    }
-                }
-            }
+            if (_tool==Tool::Select && hitSelected(worldPos)) beginMoveDrag(worldPos);
         } else {
             // Mouse up - handle pending multi-click collapse/toggle before other logic
             if (_pendingMultiClickId != -1) {
@@ -1069,7 +998,7 @@ void Editor::onMouseButton(int button, int action, int mods){
                 _hasDraggedMulti = false;
                 // End drag state
                 if (_dragSelecting) { handleMarqueeEnd(); _dragSelecting = false; }
-                _leftDown=false; _draggingPart=false;
+                _leftDown=false; _draggingPart=false; _dragMode=DragMode::None;
                 if (!wasDrag) {
                     if (pendingCtrl) {
                         auto it = std::find(_multiSelectedIds.begin(), _multiSelectedIds.end(), pendingId);
@@ -1088,7 +1017,7 @@ void Editor::onMouseButton(int button, int action, int mods){
                 return;
             }
             if (_dragSelecting) { handleMarqueeEnd(); _dragSelecting = false; }
-            _leftDown=false; _draggingPart=false;
+            _leftDown=false; _draggingPart=false; _dragMode=DragMode::None;
         }
     } else if (button==GLFW_MOUSE_BUTTON_RIGHT){
         if (isPress){ _rightDown=true; _panStartScreen = Vec2(mx, my); _panStartCamX=_camX; _panStartCamY=_camY; }
@@ -1223,7 +1152,11 @@ void Editor::onCursorPos(double x,double y){
             double dy = worldPos.y - _dragStartWorld.y;
             if (std::sqrt(dx*dx+dy*dy) > 0.02) _hasDraggedMulti = true;
         }
-        updateDrag(worldPos);
+        if (_dragMode==DragMode::Resize || _dragMode==DragMode::Rotate) {
+            GLFWwindow* win = _renderer.window();
+            bool shift = glfwGetKey(win, GLFW_KEY_LEFT_SHIFT)==GLFW_PRESS || glfwGetKey(win, GLFW_KEY_RIGHT_SHIFT)==GLFW_PRESS;
+            updateHandleDrag(worldPos, shift);
+        } else updateDrag(worldPos);
     }
 }
 
@@ -1376,6 +1309,7 @@ void Editor::render(){
     double bottom = _camY - _camHalfH;
     double top = _camY + _camHalfH;
 
+    updateHover();
     _renderer.beginFrameWithCamera(left,right,bottom,top);
     _renderer.pushSubViewport((int)canvasX,(int)canvasY,(int)canvasW,(int)canvasH, left,right,bottom,top);
     renderWorld();
@@ -1383,7 +1317,9 @@ void Editor::render(){
     renderPreview();
     _renderer.pushUI();
     renderPreviewChrome();
+    _uiHoverType = SelType::None; _uiHoverId = -1;   // the properties panel re-reports it below
     _uiManager.render();
+    drawDragLabel();
     _renderer.popUI();
     if (_shotCapture){
         saveScreenshot(_shotPath);
@@ -1719,17 +1655,8 @@ void Editor::renderWorld(){
             bool sel = _selType==SelType::RaySensor && _selId==rs.id;
             drawRaySensorGizmo(rs, sel, sel ? 1.0 : rayA);
         }
-        if (_selType==SelType::Part){
-            auto* p=_design.findPart(_selId);
-            if (p){
-                if (p->shape==DesignPart::Box){
-                    double hw=p->width*0.5, hh=p->height*0.5; double c=std::cos(p->angle), s=std::sin(p->angle);
-                    Vec2 corners[4] = { Vec2(-hw,-hh), Vec2(hw,-hh), Vec2(hw,hh), Vec2(-hw,hh) };
-                    Vec2 worldCorners[4]; for (int i=0;i<4;++i) worldCorners[i]= Vec2(p->pos.x + corners[i].x*c - corners[i].y*s, p->pos.y + corners[i].x*s + corners[i].y*c);
-                    for (int i=0;i<4;++i){ _renderer.drawLine(worldCorners[i], worldCorners[(i+1)%4], 1,0.95,0.3,1,2); _renderer.drawCircle(worldCorners[i], 0.06, 1,1,0.5,1); }
-                } else _renderer.drawCircle(p->pos, p->radius+0.04, 1,0.95,0.3,0.6);
-            }
-        }
+        drawHoverHighlight();
+        drawPartHandles();
         if (_dragSelecting) {
             Vec2 w1 = screenToWorld(_selectStartScreen.x, _selectStartScreen.y);
             Vec2 w2 = screenToWorld(_selectEndScreen.x, _selectEndScreen.y);

@@ -111,7 +111,7 @@ Robots can train on more than flat ground. The default is the legacy flat 40 m g
 A visual editor to design custom robot morphologies and test them with physics:
 
 ```bash
-./neuralmech --editor        # launch editor directly
+./neuralmech --editor        # launch editor directly (opens example_robot.json as untitled if present, so saving asks for a name; --design X opens a file for editing)
 ./neuralmech                 # then press E in real-time mode to switch to editor
 ```
 
@@ -141,6 +141,10 @@ Workflow: design → Save → Run to test → tweak properties → re-Run.
 
 - **Left click**: select (Select tool) or place (Add tools); **Shift+click**: toggle in multi-select; **drag empty**: marquee select multiple; **Ctrl+A**: select all
 - **Drag selected part(s)/anchor/thruster**: move (multi-selected parts move together, preserving joint offsets)
+- **Hover**: the part or attachment a click would pick is outlined in cyan; hovering a row in the Robot tab's lists highlights it in the canvas (and vice versa)
+- **Selection wins**: a click on the selected item (or its handles) always acts on it, even where another part overlaps or a joint sits inside a part
+- **Resize / rotate handles** (single selected part): drag a corner or edge square to resize (the opposite side stays put; attached joints, thrusters and sensors scale along), the round handle above the part to rotate. **Shift** while dragging: rotate snaps to 15°, resize is symmetric about the centre (corners keep aspect). The size/angle readout follows the cursor
+- **Thruster rotate handle**: a selected thruster shows a round handle past its arrow tip; drag it to aim the thrust (**Shift** snaps to 15° relative to the host part)
 - **Right-drag**: pan camera; **Scroll**: zoom; **H** or *View → Home*: reset view
 - **Delete / Backspace**: delete selected (or all multi-selected)
 - **Ctrl+S / Ctrl+O**: Save / Load dialogs

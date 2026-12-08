@@ -27,7 +27,7 @@ struct GeneratorParams {
     TerrainGenType type = TerrainGenType::Hills;
     uint64_t seed = 1;
     double length = 40.0;      // m of features after the start pad
-    double difficulty = 0.3;   // [0,1]
+    double difficulty = 0.3;   // >= 0, unbounded (1 = former max)
 };
 
 // Ground polyline, left to right; solid below the line.

@@ -65,7 +65,7 @@ void featureHills(Builder& b, double len, double d, Rng& r) {
     const double amp = 0.05 + 0.55 * d;
     struct Wave { double k, phase, a; } waves[3];
     for (auto& w : waves) {
-        const double wavelength = r.nextDouble(2.5, 8.0) * (1.2 - 0.5 * d);
+        const double wavelength = r.nextDouble(2.5, 8.0) * std::max(0.3, 1.2 - 0.5 * d);
         w.k = 2.0 * M_PI / wavelength;
         w.phase = r.nextDouble(0.0, 2.0 * M_PI);
         w.a = r.nextDouble(0.3, 1.0);
@@ -94,7 +94,7 @@ void featureStairs(Builder& b, double len, double d, Rng& r) {
     while (b.last.x < end - 0.3) {
         const int steps = r.nextInt(3, 7);
         for (int i = 0; i < steps && b.last.x < end - 0.3; ++i) {
-            const double run = r.nextDouble(0.5, 1.0) * (1.1 - 0.4 * d);
+            const double run = r.nextDouble(0.5, 1.0) * std::max(0.4, 1.1 - 0.4 * d);
             const double hRise = rise * r.nextDouble(0.7, 1.0) * dir;
             b.lineTo(Vec2(b.last.x, b.last.y + hRise));             // riser
             b.lineTo(Vec2(std::min(end, b.last.x + run), b.last.y)); // tread
@@ -107,7 +107,7 @@ void featureStairs(Builder& b, double len, double d, Rng& r) {
 void featureGaps(Builder& b, double len, double d, Rng& r) {
     const double end = b.last.x + len;
     while (b.last.x < end - 1.0) {
-        featureFlat(b, std::min(end - b.last.x, r.nextDouble(1.5, 4.0) * (1.2 - 0.5 * d)));
+        featureFlat(b, std::min(end - b.last.x, r.nextDouble(1.5, 4.0) * std::max(0.3, 1.2 - 0.5 * d)));
         if (b.last.x >= end - 1.0) break;
         b.gap(0.1 + 0.6 * d * r.nextDouble(0.6, 1.0));
     }
@@ -122,16 +122,16 @@ void featureRubble(Builder& b, double len, double d, Rng& r) {
         TerrainObstacle o;
         o.w = r.nextDouble(0.05, 0.12 + 0.35 * d);
         o.h = r.nextDouble(0.03, 0.05 + 0.2 * d);
-        o.angle = r.nextDouble(-0.3, 0.3) * d;
+        o.angle = r.nextDouble(-0.3, 0.3) * std::min(d, 2.0);
         o.pos = Vec2(x, y + o.h * 0.5 - 0.01);
         o.friction = 0.8;
         b.t.obstacles.push_back(o);
-        x += r.nextDouble(0.4, 2.0) * (1.3 - 0.6 * d);
+        x += r.nextDouble(0.4, 2.0) * std::max(0.4, 1.3 - 0.6 * d);
     }
 }
 
 void featureSlope(Builder& b, double len, double d, Rng& r) {
-    const double maxAngle = (5.0 + 20.0 * d) * M_PI / 180.0;
+    const double maxAngle = std::min(5.0 + 20.0 * d, 75.0) * M_PI / 180.0; // >90deg would fold back
     const double end = b.last.x + len;
     int dir = 1;
     while (b.last.x < end - 0.5) {
@@ -169,7 +169,7 @@ TerrainDesign generateTerrain(const GeneratorParams& params) {
     TerrainDesign t;
     t.generator = params;
     t.generator.enabled = true;
-    t.generator.difficulty = std::clamp(params.difficulty, 0.0, 1.0);
+    t.generator.difficulty = std::max(0.0, params.difficulty); // unbounded; 1 = old max
     t.generator.length = std::max(2.0, params.length);
     t.name = std::string(terrainGenTypeName(params.type)) + " #" + std::to_string(params.seed);
     t.surfaces.clear();
@@ -220,7 +220,7 @@ bool parseGeneratorSpec(const std::string& spec, GeneratorParams& out, std::stri
         }
         if (end == v.c_str()) { setErr(err, "bad number for " + k + ": '" + v + "'"); return false; }
         if (k == "seed") p.seed = (uint64_t)std::max(0.0, num);
-        else if (k == "difficulty" || k == "d") p.difficulty = std::clamp(num, 0.0, 1.0);
+        else if (k == "difficulty" || k == "d") p.difficulty = std::max(0.0, num);
         else if (k == "length" || k == "len") p.length = std::max(2.0, num);
         else { setErr(err, "unknown key '" + k + "'"); return false; }
     }

@@ -58,7 +58,7 @@ fs::path normalized(const fs::path& p) {
 } // namespace
 
 FileDialog::FileDialog() {
-    state(FileDialogPurpose::Design).lastPath = "robot.json";
+    state(FileDialogPurpose::Design).lastPath = "";   // untitled until saved/loaded
     state(FileDialogPurpose::Design).filename = "robot.json";
     state(FileDialogPurpose::Fitness).lastPath = "fitness.json";
     state(FileDialogPurpose::Fitness).filename = "fitness.json";

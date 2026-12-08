@@ -269,7 +269,7 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
         addField("gravityY", "Gravity Y:", curY, design?fmt(design->gravity.y,2):"0", -1, lm.wPct(10));
         curY -= lm.gapL();
         fullButton("selfCollisionToggle", design && design->selfCollision ? "Self-collision: On" : "Self-collision: Off");
-        out.statics.push_back(StaticText{"File: " + editor.getFilename() + (editor.isDirty() ? " *" : ""), out.px+lm.wPct(10), curY, lm.fontSmall(), 0.6,0.62,0.68});
+        out.statics.push_back(StaticText{"File: " + editor.displayFilename() + (editor.isDirty() ? " *" : ""), out.px+lm.wPct(10), curY, lm.fontSmall(), 0.6,0.62,0.68});
         curY -= lm.gapL();
         if (design) {
             const double rowW = lm.rightPanelW()-lm.wPct(20);

@@ -70,7 +70,10 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
     }
     for (auto& r : lyt.rows) {
         const bool sel = editor.getSelType()==r.type && editor.getSelId()==r.id;
-        const bool hov = r.rect.contains(mx, uiY) || sel;
+        const bool under = r.rect.contains(mx, uiY);
+        if (under) editor.setUiHover(r.type, r.id);   // highlights the item in the canvas
+        const bool canvasHov = editor.canvasHoverType()==r.type && editor.canvasHoverId()==r.id;
+        const bool hov = under || sel || canvasHov;
         if (hov) drawUIRect(renderer, r.rect.x, r.rect.y, r.rect.w, r.rect.h, sel?0.28:0.20, sel?0.35:0.21, sel?0.45:0.28,1);
         double ir, ig, ib; rowIcon(editor, r.type, r.id, ir, ig, ib);
         drawUIRect(renderer, r.rect.x+layout.wPct(2), r.rect.y+layout.hPct(3), layout.wPct(8), layout.hPct(8), ir, ig, ib, 1);

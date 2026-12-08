@@ -84,6 +84,14 @@ struct DesignRaySensor {
     }
 };
 
+// Recompute a joint's per-body local anchors from its world anchor.
+inline void refreshJointLocals(DesignJoint& j, const DesignPart* a, const DesignPart* b) {
+    if (!a || !b) return;
+    j.localAnchorA = toLocalSpace(j.anchor - a->pos, a->angle);
+    j.localAnchorB = toLocalSpace(j.anchor - b->pos, b->angle);
+    j.hasLocalAnchors = true;
+}
+
 class RobotDesign {
 public:
     std::vector<DesignPart> parts;

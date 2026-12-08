@@ -33,6 +33,7 @@ set(SOURCES
   src/editor/robot_design.cpp
   src/editor/ui_text.cpp
   src/editor/editor.cpp
+  src/editor/editor_handles.cpp
   src/editor/design_history.cpp
   src/editor/ui/ui_widgets.cpp
   src/editor/ui/text_edit.cpp

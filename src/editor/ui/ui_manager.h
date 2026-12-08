@@ -66,6 +66,8 @@ public:
     void showTerrainTab() { applyEditBuffer(); _rightTab = RightTab::Terrain; }
     void showRobotTabIfTerrain() { if (_rightTab == RightTab::Terrain) { applyEditBuffer(); _rightTab = RightTab::Robot; } }
     void setDesignFilename(const std::string& path) { _fileDialog.setLastPath(FileDialogPurpose::Design, path); }
+    // Design has no file yet: File > Save opens the Save As dialog instead of overwriting.
+    void setDesignUntitled() { _fileDialog.setLastPath(FileDialogPurpose::Design, ""); }
 
     // Menu
     OpenMenu getOpenMenu() const { return _openMenu; }

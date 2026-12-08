@@ -17,8 +17,10 @@
     {"id":4, "bodyA":3, "bodyB":1, "ax":-0.26102, "ay":0.784621, "laAx":0.00451195, "laAy":0.293333, "laBx":-0.000587575, "laBy":-0.239586, "hasLocal":1, "maxForce":60, "maxSpeed":8, "enabled":1}
   ],
   "thrusters": [
+    {"id":2, "body":0, "offX":-0.0239402, "offY":-0.174855, "dirX":0.00252905, "dirY":-0.999997, "maxForce":15}
   ],
   "sensors": [
-    {"type":"ray", "id":0, "body":0, "offX":-0.0046274, "offY":-0.0467703, "angle":-0.5, "fov":1, "count":10, "range":3, "world":1}
+    {"type":"ray", "id":0, "body":0, "offX":-0.0046274, "offY":-0.0467703, "angle":-0.5, "fov":1, "count":10, "range":6, "world":1},
+    {"type":"ray", "id":1, "body":0, "offX":-0.00382305, "offY":0.0131811, "angle":3.66519, "fov":1, "count":10, "range":6, "world":1}
   ]
 }

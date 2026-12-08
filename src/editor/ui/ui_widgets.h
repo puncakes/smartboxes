@@ -52,6 +52,8 @@ bool drawTextField(Renderer& renderer, const UIRect& r,
 // Per-frame mouse cursor: drawTextField requests an I-beam while hovered;
 // endFrameCursor applies it (or the default arrow) once per frame.
 void beginFrameCursor();
+// Request a GLFW standard cursor shape (e.g. GLFW_HAND_CURSOR) for this frame.
+void requestCursor(int shape);
 void endFrameCursor(GLFWwindow* window);
 
 // Shorten text with a trailing "..." (fitText) or leading "..." (fitTextLeft,

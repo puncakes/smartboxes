@@ -66,7 +66,7 @@ void Toolbar::render(Renderer& renderer, const LayoutMetrics& layout, Tool curre
     if (lyt.hasReset) xEnd = lyt.resetRect.x + lyt.resetRect.w + layout.wPct(10);
     std::string hint;
     if (isSimRunning) hint="Simulation running... Press SPACE to stop";
-    else if (currentTool==Tool::Select) hint="Select: click part/joint/thruster | drag to move";
+    else if (currentTool==Tool::Select) hint="Select: click to pick | drag to move | handles resize/rotate (Shift: snap)";
     else if (currentTool==Tool::AddBox) hint="Add Box: click canvas to place";
     else if (currentTool==Tool::AddCircle) hint="Add Circle: click canvas to place";
     else if (currentTool==Tool::AddJoint) hint= jointFirstBody==-1 ? "Add Joint: click first body" : "Add Joint: click second body";

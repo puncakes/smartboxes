@@ -31,6 +31,18 @@ public:
     // Debug: after `frames` frames (optionally starting a run first), save the
     // framebuffer to `path` as PNG and quit.
     void setScreenshot(const std::string& path, int frames, bool autoRun) { _shotPath = path; _shotFrames = frames; _shotAutoRun = autoRun; }
+
+    // Hover: the properties panel reports the list row under the mouse each frame;
+    // the canvas reports what a click would act on. Either highlights in both places.
+    void setUiHover(SelType t, int id) { _uiHoverType = t; _uiHoverId = id; }
+    SelType canvasHoverType() const { return _hoverType; }
+    int canvasHoverId() const { return _hoverId; }
+    // GLFW standard cursor shape wanted over the canvas (0 = default arrow).
+    int canvasCursor() const { return _canvasCursor; }
+    // Debug (--screenshot-select): select a part and, if handle >= 0, simulate
+    // dragging that handle by `delta` (world units) so the indicators show.
+    void debugSelectPart(int partId, int handle, Vec2 delta);
+    void debugSelectThruster(int thrusterId, bool drag, Vec2 delta);  // --screenshot-select tID[:DX:DY]
     // Flat = the legacy flat ground; other types enable the generator.
     void setTerrainType(TerrainGenType type);
     void newTerrainSeed();
@@ -62,7 +74,9 @@ public:
     void deleteSelected();
     void newDesign();
     void saveDesign(const std::string& filename);
-    void loadDesign(const std::string& filename);
+    // untitled: load the contents but keep no file name, so saving asks where to
+    // save (used for the startup example so it isn't overwritten).
+    void loadDesign(const std::string& filename, bool untitled = false);
     void saveDesignToCurrentFile(); // last file saved/loaded via a dialog
     void quit();                    // close immediately (no unsaved check)
 
@@ -142,7 +156,8 @@ public:
     std::string getEditFieldName() const;
     TextEdit* fieldEdit();
     int getEditPartId() const;
-    std::string getFilename() const;
+    std::string getFilename() const;          // "" while untitled
+    std::string displayFilename() const;      // file name, or "untitled"
     UIManager& uiManager() { return _uiManager; }
 
     friend class UIManager;
@@ -216,6 +231,38 @@ private:
     bool _rightDown = false;
     double _panStartCamX=0, _panStartCamY=0;
     Vec2 _panStartScreen;
+
+    // Hover + part handles (editor_handles.cpp)
+    SelType _hoverType = SelType::None;  int _hoverId = -1;    // canvas
+    SelType _uiHoverType = SelType::None; int _uiHoverId = -1; // properties row
+    int _canvasCursor = 0;
+    enum class DragMode { None, Move, Resize, Rotate };
+    DragMode _dragMode = DragMode::None;
+    enum class HandleKind { Corner, Edge, Radius, Rotate };
+    struct PartHandle { int id; HandleKind kind; Vec2 sign; Vec2 world; }; // id stable per handle; sign: local axis signs (-1/0/1)
+    int _hoverHandle = -1;
+    int _dragHandle = -1;
+    DesignPart _dragStartPart;
+    double _dragStartMouseAngle = 0.0;
+    std::unordered_map<int, Vec2> _dragStartThrusterOff, _dragStartSensorOff, _dragStartRayOff;
+    // Selected thruster's rotate handle (handle id kThrusterRotateHandle).
+    static constexpr int kThrusterRotateHandle = 10;
+    Vec2 _dragStartThrusterDir;
+    bool thrusterRotateHandle(Vec2& base, Vec2& tip, Vec2& handle) const; // world positions
+    void drawThrusterHandle();
+    double worldPerPixel() const;
+    std::vector<PartHandle> partHandles(const DesignPart& p) const;
+    int pickHandle(Vec2 worldPos) const;            // handle id on the selected part, or -1
+    static const PartHandle* findHandle(const std::vector<PartHandle>& hs, int id);
+    bool hitSelected(Vec2 worldPos) const;          // click lands on the current selection
+    bool pickAny(Vec2 worldPos, SelType& t, int& id) const; // same order as handleCanvasClick
+    void beginMoveDrag(Vec2 worldPos);
+    void beginHandleDrag(int handle, Vec2 worldPos);
+    void updateHandleDrag(Vec2 worldPos, bool shift);
+    void updateHover();
+    void drawHoverHighlight();
+    void drawPartHandles();
+    void drawDragLabel();                           // UI pass
 
     // Window size
     int _winW=1000, _winH=700;
