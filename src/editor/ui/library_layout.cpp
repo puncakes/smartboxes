@@ -89,7 +89,8 @@ LibraryLayout::Layout LibraryLayout::build(const LayoutMetrics& lm,
     out.maxScroll = std::max(0.0, out.totalH - out.visibleH + lm.gapS());
     out.scroll = std::clamp(scrollOffset, 0.0, out.maxScroll);
 
-    double curY = out.contentTopY - out.scroll;
+    // UI y grows upward: scrolling down moves the content up.
+    double curY = out.contentTopY + out.scroll;
     std::string qLower = lower(searchQuery);
     bool isSearching = !searchQuery.empty();
 
@@ -106,8 +107,11 @@ LibraryLayout::Layout LibraryLayout::build(const LayoutMetrics& lm,
         CategoryLayout cl;
         cl.name = cat.name;
         cl.collapsed = collapsed;
-        cl.headerRect = UIRect{out.panelX+lm.wPct(6), curY - lm.gapXS(), out.panelW - lm.wPct(12), lm.headerH()};
-        cl.headerVisible = (cl.headerRect.y + cl.headerRect.h >= out.contentBottomY && cl.headerRect.y <= out.contentTopY);
+        // Rects hang down from curY (their top edge is at curY).
+        cl.headerRect = UIRect{out.panelX+lm.wPct(6), curY - lm.headerH(), out.panelW - lm.wPct(12), lm.headerH()};
+        // Only fully visible headers/rows are drawn and clickable, so nothing
+        // overlaps the search field or the status bar while scrolling.
+        cl.headerVisible = (cl.headerRect.y >= out.contentBottomY && cl.headerRect.y + cl.headerRect.h <= out.contentTopY);
         cl.items = visibleItems;
 
         curY -= lm.headerH() + lm.gapXS();
@@ -118,8 +122,8 @@ LibraryLayout::Layout LibraryLayout::build(const LayoutMetrics& lm,
             continue;
         }
         for (size_t i=0;i<visibleItems.size();++i) {
-            UIRect row{out.panelX+lm.wPct(8), curY - lm.gapXS(), out.panelW - lm.wPct(16), lm.itemH()};
-            bool rowVisible = (row.y + row.h >= out.contentBottomY && row.y <= out.contentTopY);
+            UIRect row{out.panelX+lm.wPct(8), curY - lm.itemH(), out.panelW - lm.wPct(16), lm.itemH()};
+            bool rowVisible = (row.y >= out.contentBottomY && row.y + row.h <= out.contentTopY);
             cl.rowRects.push_back(row);
             cl.rowVisible.push_back(rowVisible);
             curY -= lm.itemH() + lm.gapS();
