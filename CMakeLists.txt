@@ -1,4 +1,18 @@
 cmake_minimum_required(VERSION 3.16)
+
+# Windows: dependencies (glfw3, box2d — see vcpkg.json) come from vcpkg in manifest mode.
+# Uses $VCPKG_ROOT unless a toolchain file was passed explicitly (e.g. by CMakePresets.json).
+if(CMAKE_HOST_WIN32 AND NOT CMAKE_TOOLCHAIN_FILE AND DEFINED ENV{VCPKG_ROOT})
+  file(TO_CMAKE_PATH "$ENV{VCPKG_ROOT}" _vcpkg_root)
+  set(CMAKE_TOOLCHAIN_FILE "${_vcpkg_root}/scripts/buildsystems/vcpkg.cmake" CACHE FILEPATH "vcpkg toolchain")
+endif()
+# vcpkg defaults to MSVC triplets; use the static MinGW one when building with GCC/MinGW.
+if(CMAKE_HOST_WIN32 AND CMAKE_TOOLCHAIN_FILE MATCHES "vcpkg\\.cmake$" AND NOT DEFINED VCPKG_TARGET_TRIPLET)
+  if(CMAKE_GENERATOR MATCHES "MinGW|MSYS" OR CMAKE_CXX_COMPILER MATCHES "g\\+\\+" OR "$ENV{CXX}" MATCHES "g\\+\\+")
+    set(VCPKG_TARGET_TRIPLET "x64-mingw-static" CACHE STRING "vcpkg target triplet")
+    set(VCPKG_HOST_TRIPLET "x64-mingw-static" CACHE STRING "vcpkg host triplet")
+  endif()
+endif()
 project(NeuralMechCPP LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -64,6 +78,11 @@ add_executable(neuralmech ${SOURCES})
 
 target_include_directories(neuralmech PRIVATE src)
 target_link_libraries(neuralmech PRIVATE Threads::Threads)
+
+if(WIN32)
+  # M_PI etc. are not defined by <cmath> on Windows without this (MSVC, and MinGW in strict C++17 mode).
+  target_compile_definitions(neuralmech PRIVATE _USE_MATH_DEFINES NOMINMAX)
+endif()
 
 if(APPLE)
   target_link_libraries(neuralmech PRIVATE glfw box2d::box2d)

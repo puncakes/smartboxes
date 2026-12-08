@@ -34,6 +34,21 @@ cmake ..
 make -j
 ```
 
+### Windows (vcpkg)
+
+Dependencies come from [vcpkg](https://github.com/microsoft/vcpkg) in manifest mode (`vcpkg.json`);
+CMake installs them automatically on configure. Set `VCPKG_ROOT` to your vcpkg checkout, then:
+
+```bash
+cmake --preset windows-debug          # or windows-release (MinGW + Ninja, static x64-mingw-static triplet)
+cmake --build --preset windows-debug
+build/windows-debug/neuralmech.exe
+```
+
+Without presets, `cmake -S . -B build` also picks up vcpkg from `VCPKG_ROOT` on Windows (MinGW builds
+get the `x64-mingw-static` triplet, MSVC builds vcpkg's default). CLion: enable the `windows-debug` /
+`windows-release` presets under Settings → Build → CMake.
+
 ## Run
 
 ### Real-time (visual, interactive)

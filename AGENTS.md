@@ -17,6 +17,9 @@ cmake -S . -B build && cmake --build build -j
 ./build/neuralmech --headless --generations 100 --save-network n.json   # then --load-network n.json to continue
 ```
 - Dependencies: **GLFW**, **Box2D** (`find_package(box2d CONFIG)`), system OpenGL. Nothing else — keep it that way.
+- Windows: deps via vcpkg manifest (`vcpkg.json`, baseline in `vcpkg-configuration.json`), `VCPKG_ROOT` must be set;
+  `cmake --preset windows-debug && cmake --build --preset windows-debug` (MinGW + Ninja, `x64-mingw-static`).
+  Keep code portable: no POSIX-only calls (e.g. `localtime_r`) without a `_WIN32` branch.
 - `src/physics.*` is a thin **Box2D 3.x wrapper** (also static terrain chains, ray casts, ground-contact counting).
 - **New .cpp files must be added to `SOURCES` in `CMakeLists.txt`** (no globbing).
 - No test suite; verify by building and running (headless mode is the quickest smoke test).
