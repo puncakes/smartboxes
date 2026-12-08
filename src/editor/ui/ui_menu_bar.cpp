@@ -1,90 +1,206 @@
 #include "editor/ui/ui_menu_bar.h"
 #include "editor/ui/ui_widgets.h"
 #include "editor/ui/ui_text.h"
+#include "editor/editor.h"
 #include "render/renderer.h"
-#include "editor/editor.h" // for dispatch actions
 #include <GLFW/glfw3.h>
 
 namespace mech {
 
-UIRect MenuBar::fileRect(const LayoutMetrics& l) const { return _menu.tabRect(l, OpenMenu::File); }
-UIRect MenuBar::editRect(const LayoutMetrics& l) const { return _menu.tabRect(l, OpenMenu::Edit); }
-UIRect MenuBar::simRect(const LayoutMetrics& l) const { return _menu.tabRect(l, OpenMenu::Simulate); }
-UIRect MenuBar::viewRect(const LayoutMetrics& l) const { return _menu.tabRect(l, OpenMenu::View); }
-UIRect MenuBar::dropdownRect(OpenMenu menu, const LayoutMetrics& l, int nItems) const { return _menu.dropdownRect(menu, l, nItems); }
-std::vector<std::string> MenuBar::itemsForMenu(OpenMenu menu, bool simRunning) const { return _menu.itemsForMenu(menu, simRunning); }
-void MenuBar::dispatch(Editor& editor, OpenMenu menu, int idx) { _menu.dispatch(editor, menu, idx); }
+namespace {
+struct MenuDef { OpenMenu id; const char* label; double widthPct; }; // width: wPct(widthPct)
+const MenuDef kMenus[] = {
+    {OpenMenu::File,     "File",     38},
+    {OpenMenu::Edit,     "Edit",     38},
+    {OpenMenu::Simulate, "Simulate", 62},
+    {OpenMenu::View,     "View",     38},
+    {OpenMenu::Terrain,  "Terrain",  52},
+};
 
-// Framework-only render: pulls all geometry from EditorMenu
-void MenuBar::render(Renderer& renderer, const LayoutMetrics& layout, OpenMenu openMenu) {
-    auto bar = _menu.buildBar(layout);
-    for (auto& tab : bar.tabs) {
+double dropdownWidth(const LayoutMetrics& lm) { return lm.wPct(160); }
+double rowHeight(const LayoutMetrics& lm) { return lm.hPct(19); }
+double separatorHeight(const LayoutMetrics& lm) { return lm.hPct(8); }
+double barTextY(const LayoutMetrics& lm) { return lm.winH - lm.topBarH() + (lm.topBarH() - 7*lm.fontSmall())*0.5; }
+} // namespace
+
+// ---------------------------------------------------------------------------
+// Menu contents
+// ---------------------------------------------------------------------------
+
+std::vector<MenuBar::Item> MenuBar::items(OpenMenu menu, bool simRunning) {
+    const Item sep{"", nullptr};
+    switch (menu) {
+    case OpenMenu::File: return {
+        {"New",        [](Editor& e){ e.requestNew(); }},
+        {"Save As...", [](Editor& e){ e.showSaveDialog(); }},
+        {"Save",       [](Editor& e){ e.saveDesignToCurrentFile(); }},
+        {"Load...",    [](Editor& e){ e.requestLoad(); }},
+        sep,
+        {"Quit",       [](Editor& e){ e.requestQuit(); }},
+    };
+    case OpenMenu::Edit: return {
+        {"Undo [Ctrl+Z]",       [](Editor& e){ e.undo(); }},
+        {"Redo [Ctrl+Y]",       [](Editor& e){ e.redo(); }},
+        sep,
+        {"Copy [Ctrl+C]",       [](Editor& e){ e.copySelection(); }},
+        {"Paste [Ctrl+V]",      [](Editor& e){ e.pasteClipboard(false); }},
+        {"Duplicate [Ctrl+D]",  [](Editor& e){ e.duplicateSelection(); }},
+        {"Select All [Ctrl+A]", [](Editor& e){ e.selectAll(); }},
+        sep,
+        {"Delete [Del]",        [](Editor& e){ e.deleteSelected(); }},
+    };
+    case OpenMenu::Simulate: return {
+        {simRunning ? "Stop [Space]" : "Run [Space]", [](Editor& e){ e.toggleSimulation(); }},
+        {"Reset [R]",            [](Editor& e){ e.resetSimulation(); }},
+        {"Gravity Earth",        [](Editor& e){ e.setGravity(Vec2(0,-9.81)); }},
+        {"Gravity Low",          [](Editor& e){ e.setGravity(Vec2(0,-3.0)); }},
+        {"Fitness Function...",  [](Editor& e){ e.showFitnessEditor(); }},
+        sep,
+        {"Save Best Network...", [](Editor& e){ e.showNetworkSaveDialog(); }},
+        {"Load Network...",      [](Editor& e){ e.showNetworkLoadDialog(); }},
+        {"Watch Loaded Network", [](Editor& e){ e.watchNetwork(); }},
+        {"Clear Loaded Network", [](Editor& e){ e.clearNetwork(); }},
+    };
+    case OpenMenu::Terrain: {
+        std::vector<Item> out;
+        const char* kTypeLabels[kTerrainGenTypeCount] = {"Flat","Hills","Stairs","Gaps","Rubble","Slope","Mixed"};
+        for (int i = 0; i < kTerrainGenTypeCount; ++i)
+            out.push_back({kTypeLabels[i], [i](Editor& e){ e.setTerrainType((TerrainGenType)i); }});
+        out.insert(out.end(), {
+            sep,
+            {"New Seed",          [](Editor& e){ e.newTerrainSeed(); }},
+            {"Harder (+0.1)",     [](Editor& e){ e.adjustTerrainDifficulty(0.1); }},
+            {"Easier (-0.1)",     [](Editor& e){ e.adjustTerrainDifficulty(-0.1); }},
+            sep,
+            {"Load Terrain...",   [](Editor& e){ e.showTerrainLoadDialog(); }},
+            {"Save Terrain As...",[](Editor& e){ e.showTerrainSaveDialog(); }},
+            sep,
+            {"Edit Terrain [Tab]",[](Editor& e){ e.toggleTerrainEdit(); }},
+            {"Add Obstacle",      [](Editor& e){ e.addTerrainObstacle(); }},
+            {"Add Finish Line",   [](Editor& e){ e.addTerrainFinish(); }},
+        });
+        return out;
+    }
+    case OpenMenu::View: return {
+        {"Home [H]",                [](Editor& e){ e.resetCamera(); }},
+        {"Zoom In",                 [](Editor& e){ e.zoomIn(); }},
+        {"Zoom Out",                [](Editor& e){ e.zoomOut(); }},
+        {"Top View",                nullptr},   // placeholder: closes the menu, no action yet
+        {"Toggle Preview [P]",      [](Editor& e){ e.togglePreview(); }},
+        {"Preview Live/Replay [L]", [](Editor& e){ e.cyclePreviewMode(); }},
+        {"Reset Preview Window",    [](Editor& e){ e.resetPreviewWindow(); }},
+        {"Render Options...",       [](Editor& e){ e.showRenderOptions(); }},
+    };
+    default: return {};
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Geometry (shared by drawing and hit testing)
+// ---------------------------------------------------------------------------
+
+std::vector<MenuBar::Tab> MenuBar::tabs(const LayoutMetrics& lm) const {
+    std::vector<Tab> out;
+    double x = lm.wPct(8);
+    for (auto& def : kMenus) {
+        double w = lm.wPct(def.widthPct);
+        out.push_back({def.id, def.label, UIRect{x, lm.winH - lm.topBarH() + lm.gapXS()*0.5, w, lm.topBarH() - lm.gapXS()}});
+        x += w + lm.gapS();
+    }
+    return out;
+}
+
+MenuBar::Dropdown MenuBar::dropdown(const LayoutMetrics& lm, OpenMenu menu, bool simRunning) const {
+    Dropdown out;
+    if (menu == OpenMenu::None) return out;
+    out.items = items(menu, simRunning);
+    double dropH = 0;
+    for (auto& it : out.items) dropH += it.isSeparator() ? separatorHeight(lm) : rowHeight(lm);
+    // Aligned under its tab.
+    double dropX = 0;
+    for (auto& t : tabs(lm)) if (t.menu == menu) dropX = t.rect.x;
+    const double dropW = dropdownWidth(lm), dropY = lm.winH - lm.topBarH() - dropH;
+    out.bounds = UIRect{dropX, dropY, dropW, dropH};
+    double top = dropY + dropH;
+    for (auto& it : out.items) {
+        double h = it.isSeparator() ? separatorHeight(lm) : rowHeight(lm);
+        top -= h;
+        out.rows.push_back(UIRect{dropX, top, dropW, h});
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------------------
+
+void MenuBar::render(Renderer& renderer, const LayoutMetrics& layout, OpenMenu openMenu) const {
+    const auto [mx, uiY] = ui::mousePos(renderer, layout.winH);
+    const double textY = barTextY(layout);
+    for (auto& tab : tabs(layout)) {
         bool active = (openMenu == tab.menu);
-        double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
-        double uiY = layout.winH - my;
         bool hov = tab.rect.contains(mx, uiY);
-        double bgR=0.13,bgG=0.14,bgB=0.175;
-        if (active) { bgR=0.22; bgG=0.23; bgB=0.30; }
-        else if (hov){ bgR=0.175; bgG=0.185; bgB=0.23; }
-        drawUIRect(renderer, tab.rect.x, tab.rect.y, tab.rect.w, tab.rect.h, bgR,bgG,bgB,1);
-        if (active||hov) drawUIRectOutline(renderer, tab.rect.x, tab.rect.y, tab.rect.w, tab.rect.h, 0.28,0.29,0.34,1,1);
+        Color bg = Theme::PanelBg;
+        if (active) bg = Color{0.22, 0.23, 0.30};
+        else if (hov) bg = Theme::BtnBg;
+        drawUIRect(renderer, tab.rect, bg);
+        if (active||hov) drawUIRectOutline(renderer, tab.rect, Color{0.28, 0.29, 0.34});
         double fs = layout.fontSmall();
         double tw = measureText(tab.label, fs);
-        drawText(renderer, tab.rect.x + (tab.rect.w-tw)*0.5, bar.textY, fs, tab.label, 0.86,0.87,0.91,1);
+        drawText(renderer, tab.rect.x + (tab.rect.w-tw)*0.5, textY, fs, tab.label, Color{0.86, 0.87, 0.91});
     }
 }
 
-void MenuBar::renderDropdown(Renderer& renderer, const LayoutMetrics& layout, OpenMenu openMenu, bool simRunning) {
+void MenuBar::renderDropdown(Renderer& renderer, const LayoutMetrics& layout, OpenMenu openMenu, bool simRunning) const {
     if (openMenu == OpenMenu::None) return;
-    auto dd = _menu.buildDropdown(layout, openMenu, simRunning);
-    drawUIRect(renderer, dd.bounds.x, dd.bounds.y, dd.bounds.w, dd.bounds.h, 0.175,0.185,0.23,1.0);
-    drawUIRectOutline(renderer, dd.bounds.x, dd.bounds.y, dd.bounds.w, dd.bounds.h, 0.27,0.28,0.33,1,1);
+    auto dd = dropdown(layout, openMenu, simRunning);
+    drawUIRect(renderer, dd.bounds, Theme::BtnBg);
+    drawUIRectOutline(renderer, dd.bounds, Color{0.27, 0.28, 0.33});
+    const auto [mx, uiY] = ui::mousePos(renderer, layout.winH);
     for (size_t i=0;i<dd.items.size();++i){
         UIRect row = dd.rows[i];
-        if (EditorMenu::isSeparator(dd.items[i])) {
+        if (dd.items[i].isSeparator()) {
             double ly = row.y + row.h*0.5;
-            drawUILine(renderer, row.x+layout.wPct(6), ly, row.x+row.w-layout.wPct(6), ly, 0.30,0.31,0.37,1,1);
+            drawUILine(renderer, row.x+layout.wPct(6), ly, row.x+row.w-layout.wPct(6), ly, Color{0.30, 0.31, 0.37});
             continue;
         }
-        double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
-        double uiY = layout.winH - my;
         bool hov = row.contains(mx, uiY);
-        if (hov) drawUIRect(renderer, row.x+layout.gapXS()*0.5, row.y+layout.gapXS()*0.5, row.w-layout.gapXS(), row.h-layout.gapXS(), 0.22,0.24,0.31,1);
+        if (hov) drawUIRect(renderer, row.x+layout.gapXS()*0.5, row.y+layout.gapXS()*0.5, row.w-layout.gapXS(), row.h-layout.gapXS(), Color{0.22, 0.24, 0.31});
         double fs = layout.fontSmall();
-        drawText(renderer, row.x+layout.wPct(8), row.y + (row.h - 7*fs)*0.5, fs, dd.items[i], hov?1.0:0.88, hov?0.93:0.86, 0.90,1);
+        drawText(renderer, row.x+layout.wPct(8), row.y + (row.h - 7*fs)*0.5, fs, dd.items[i].label, Color{hov?1.0:0.88, hov?0.93:0.86, 0.90});
     }
 }
 
-bool MenuBar::handleMouseButton(Editor& editor, int button,int action,int mods,double mx,double my, const LayoutMetrics& layout, OpenMenu& openMenu) {
-    (void)mods;
-    bool isPress = (action==GLFW_PRESS);
-    double uiY = layout.winH - my;
-    if (isPress && button==GLFW_MOUSE_BUTTON_LEFT && my < layout.topBarH()){
-        OpenMenu hit = _menu.hitTestBar(layout, mx, uiY);
-        if (hit != OpenMenu::None) {
-            openMenu = (openMenu == hit ? OpenMenu::None : hit);
-            return true;
-        }
-        openMenu = OpenMenu::None;
+// ---------------------------------------------------------------------------
+// Input
+// ---------------------------------------------------------------------------
+
+bool MenuBar::handleMouseButton(Editor& editor, int button, int action, double mx, double my,
+                                const LayoutMetrics& layout, OpenMenu& openMenu) const {
+    if (action != GLFW_PRESS || button != GLFW_MOUSE_BUTTON_LEFT) return false;
+    const double uiY = layout.winH - my;
+    // Click in the bar: toggle the menu under the cursor (or close when none).
+    if (my < layout.topBarH()){
+        OpenMenu hit = OpenMenu::None;
+        for (auto& t : tabs(layout)) if (t.rect.contains(mx, uiY)) hit = t.menu;
+        openMenu = (hit != OpenMenu::None && openMenu != hit) ? hit : OpenMenu::None;
         return true;
     }
-    if (openMenu!=OpenMenu::None && isPress && button==GLFW_MOUSE_BUTTON_LEFT){
-        int idx = _menu.hitTestDropdown(layout, openMenu, editor.isSimRunning(), mx, uiY);
-        if (idx >= 0) {
-            _menu.dispatch(editor, openMenu, idx);
+    if (openMenu == OpenMenu::None) return false;
+    auto dd = dropdown(layout, openMenu, editor.isSimRunning());
+    if (dd.bounds.contains(mx, uiY)) {
+        for (size_t i = 0; i < dd.rows.size(); ++i) {
+            if (!dd.rows[i].contains(mx, uiY)) continue;
+            if (dd.items[i].isSeparator()) return true;   // keep the menu open
+            if (dd.items[i].action) dd.items[i].action(editor);
             openMenu = OpenMenu::None;
             return true;
-        } else if (idx == EditorMenu::kSeparatorHit) {
-            return true; // keep the menu open; separators aren't clickable
-        } else {
-            if (my < layout.topBarH() + 5) {
-                openMenu = OpenMenu::None;
-                return true;
-            }
-            openMenu = OpenMenu::None;
         }
     }
-    return false;
+    // Outside the dropdown: close it. A click just below the bar is swallowed;
+    // anything else falls through (e.g. to the canvas).
+    openMenu = OpenMenu::None;
+    return my < layout.topBarH() + 5;
 }
 
 } // namespace mech

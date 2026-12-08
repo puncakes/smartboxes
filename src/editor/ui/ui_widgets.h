@@ -9,12 +9,15 @@
 namespace mech {
 namespace ui {
 
+// Mouse position in UI space (x right, y up from the window bottom).
+struct MousePos { double x, y; };
+inline MousePos mousePos(const Renderer& renderer, double winH) {
+    double mx, my; glfwGetCursorPos(renderer.window(), &mx, &my);
+    return {mx, winH - my};
+}
+
 // Low-level immediate helpers; they do not own state, just draw using Renderer
 // and return hover/pressed for the caller to act on.
-
-inline bool pointInRect(double px, double py, const UIRect& r) {
-    return r.contains(px, py);
-}
 
 // Draw a button – handles hover/pressed visual states internally by querying GLFW
 bool drawButton(Renderer& renderer, const UIRect& r, const std::string& label,
@@ -39,7 +42,7 @@ double sliderValueAt(const UIRect& r, double mx, double minV, double maxV, doubl
 
 // Draw a label
 void drawLabel(Renderer& renderer, double x, double y, double scale,
-               const std::string& text, double cr=0.9, double cg=0.9, double cb=0.9);
+               const std::string& text, const Color& color = Color{0.9, 0.9, 0.9});
 
 // Draw a text field. When `edit` is non-null and active, its text, caret and
 // selection are shown (and mouse drag-selection is tracked); otherwise `value`
@@ -71,10 +74,6 @@ struct TooltipTimer {
 void drawTooltip(Renderer& renderer, double mx, double uiY, double winW, double winH,
                  const std::string& text, double fontScale, double uiScale);
 std::string fitTextLeft(const std::string& s, double scale, double maxW);
-
-// Generic rect/outline/line wrappers that keep UI code concise
-void fillRect(Renderer& r, const UIRect& rc, double cr,double cg,double cb,double ca=1.0);
-void outlineRect(Renderer& r, const UIRect& rc, double cr,double cg,double cb,double ca=1.0, double thickness=1.0);
 
 } // namespace ui
 } // namespace mech

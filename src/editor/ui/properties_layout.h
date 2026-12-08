@@ -9,13 +9,6 @@ namespace mech {
 // Property fields that hold free text instead of a number.
 inline bool isTextPropertyField(const std::string& name) { return name == "partName"; }
 
-// Text with leading/trailing whitespace removed.
-inline std::string trimmed(const std::string& s) {
-    const char* ws = " \t\r\n";
-    size_t b = s.find_first_not_of(ws);
-    if (b == std::string::npos) return {};
-    return s.substr(b, s.find_last_not_of(ws) - b + 1);
-}
 class Editor;
 
 class PropertiesLayout {
@@ -52,11 +45,11 @@ public:
         std::string text;
         double x=0, y=0;
         double fontScale=0; // 0 means use fontBody, else specific
-        double r=0.9,g=0.9,b=0.9;
+        Color color{0.9, 0.9, 0.9};
     };
     struct Line {
         double x0,y0,x1,y1;
-        double r,g,b,a;
+        Color color;
     };
 
     struct Layout {
@@ -83,7 +76,6 @@ public:
 private:
     static Layout buildUnclipped(const LayoutMetrics& lm, Editor& editor, RightTab tab,
                                  double scroll, const std::map<std::string,bool>& collapsed);
-    static std::string fmt(double v, int prec);
 };
 
 } // namespace mech

@@ -76,8 +76,7 @@ void UIManager::setPanelCollapsed(PanelSide side, bool collapsed) {
 }
 
 void UIManager::renderPanelControls(const LayoutMetrics& lm) {
-    double mx, my; glfwGetCursorPos(_renderer->window(), &mx, &my);
-    const double uiY = lm.winH - my;
+    const auto [mx, uiY] = ui::mousePos(*_renderer, lm.winH);
     const bool modal = _editor->uiModalOpen();
     std::string tip;
     for (PanelSide side : {PanelSide::Left, PanelSide::Right}) {
@@ -93,7 +92,7 @@ void UIManager::renderPanelControls(const LayoutMetrics& lm) {
     PanelSide hot = _panelDrag != PanelSide::None ? _panelDrag : (modal || _openMenu != OpenMenu::None ? PanelSide::None : splitterAt(lm, mx, uiY));
     if (hot != PanelSide::None) {
         const double x = hot == PanelSide::Left ? lm.leftPanelW() : lm.rightPanelX0();
-        drawUIRect(*_renderer, x - 1.5, lm.statusH(), 3.0, lm.topBarY0() - lm.statusH(), 0.45, 0.75, 0.95, 0.8);
+        drawUIRect(*_renderer, x - 1.5, lm.statusH(), 3.0, lm.topBarY0() - lm.statusH(), Color{0.45, 0.75, 0.95, 0.8});
         ui::requestCursor(GLFW_RESIZE_EW_CURSOR);
     }
     const double now = glfwGetTime();
@@ -108,9 +107,6 @@ void UIManager::showSaveDialog(){
 void UIManager::showLoadDialog(){
     applyEditBuffer(); _openMenu=OpenMenu::None;
     _fileDialog.show(false, FileDialogPurpose::Design);
-}
-void UIManager::closeDialogs(){
-    _fileDialog.hide();
 }
 void UIManager::confirmFileDialog(const std::string& fn, bool save){
     if (!_editor) return;
@@ -216,12 +212,10 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
         return _fitnessEditor.handleMouseButton(*_editor, button, action, mods, mx, my, lm);
     }
 
-    // Top bar + dropdown via MenuBar
-    if (_menuBar.handleMouseButton(*_editor, button,action,mods,mx,my,lm,_openMenu)){
+    // Top bar + dropdown. A click outside an open dropdown closes it and falls through.
+    if (_menuBar.handleMouseButton(*_editor, button,action,mx,my,lm,_openMenu)){
         return true;
     }
-    // If dropdown was open and click didn't hit it, menu is now None but we still consumed the top-bar press
-    // The toolbar handler below should still run for clicks that closed dropdown outside menu bar
 
     // Side panels: collapse/expand buttons and edge dragging.
     if (button == GLFW_MOUSE_BUTTON_LEFT) {
@@ -293,14 +287,8 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
         return true;
     }
 
-    // Click in canvas area but with open menu – close menu and consume? Actually canvas clicks should close menu but also be handled as canvas clicks
-    if (_openMenu!=OpenMenu::None && isPress && button==GLFW_MOUSE_BUTTON_LEFT){
-        _openMenu=OpenMenu::None;
-        // fall through to canvas (don't consume)
-        return false;
-    }
-
-    // Not consumed – canvas will handle
+    // Canvas: a click closes any open menu and is still handled by the canvas.
+    if (_openMenu!=OpenMenu::None && isPress && button==GLFW_MOUSE_BUTTON_LEFT) _openMenu=OpenMenu::None;
     return false;
 }
 
@@ -426,16 +414,6 @@ void UIManager::layoutRightTabs(const LayoutMetrics& lm){
     for (int i = 0; i < kRightTabCount; ++i) _tabRects[i] = UIRect{ x + i * (w + pad), y, w, h };
 }
 
-bool UIManager::isPointOverUI(double mx,double my) const {
-    LayoutMetrics lm = layout();
-    if (my >= lm.winH - lm.topBarH()) return true; // top bar
-    if (mx < lm.leftPanelW() && my >= lm.statusH() && my < lm.winH - lm.topBarH()) return true;
-    if (mx >= lm.rightPanelX0() && my >= lm.statusH() && my < lm.winH - lm.topBarH()) return true;
-    if (my < lm.statusH()) return true;
-    if (_fileDialog.isVisible() || _fitnessEditor.isVisible() || _confirmDialog.isVisible()) return true;
-    return false;
-}
-
 void UIManager::render(){
     if (!_renderer || !_editor) return;
     LayoutMetrics lm = layout();
@@ -443,8 +421,8 @@ void UIManager::render(){
     if (_editor->canvasCursor()) ui::requestCursor(_editor->canvasCursor());
 
     // Background for top areas already drawn by caller? UIManager draws all UI backgrounds
-    drawUIRect(*_renderer, 0, lm.winH - lm.topBarH(), lm.winW, lm.topBarH(), 0.13,0.14,0.18,1.0);
-    drawUIRectOutline(*_renderer, 0, lm.winH - lm.topBarH(), lm.winW, lm.topBarH(), 0.22,0.23,0.28,1,1);
+    drawUIRect(*_renderer, 0, lm.winH - lm.topBarH(), lm.winW, lm.topBarH(), Color{0.13, 0.14, 0.18});
+    drawUIRectOutline(*_renderer, 0, lm.winH - lm.topBarH(), lm.winW, lm.topBarH(), Color{0.22, 0.23, 0.28});
     _menuBar.render(*_renderer, lm, _openMenu);
     {
         bool sim = _editor->isSimRunning();
@@ -452,19 +430,19 @@ void UIManager::render(){
         double fs = lm.fontTiny();
         double tw=measureText(title, fs);
         double ty = lm.winH - lm.topBarH() + (lm.topBarH() - 7*fs)*0.5;
-        drawText(*_renderer, lm.winW - tw - lm.wPct(10), ty, fs, title, 0.54,0.55,0.60,1);
+        drawText(*_renderer, lm.winW - tw - lm.wPct(10), ty, fs, title, Color{0.54, 0.55, 0.60});
     }
 
-    // Left panel – parts library replaces old toolbar
+    // Left panel – parts library
     if (!lm.leftCollapsed)
         _libraryPanel.render(*_renderer, lm, _editor->getTool(), _editor->isSimRunning(), _editor->presetId());
     else {
-        drawUIRect(*_renderer, 0, lm.statusH(), lm.leftPanelW(), lm.winH - lm.topBarH() - lm.statusH(), Theme::PanelBgR, Theme::PanelBgG, Theme::PanelBgB, 1.0);
-        drawUIRectOutline(*_renderer, 0, lm.statusH(), lm.leftPanelW(), lm.winH - lm.topBarH() - lm.statusH(), Theme::PanelBorderR, Theme::PanelBorderG, Theme::PanelBorderB, 1, 1);
+        drawUIRect(*_renderer, 0, lm.statusH(), lm.leftPanelW(), lm.winH - lm.topBarH() - lm.statusH(), Theme::PanelBg);
+        drawUIRectOutline(*_renderer, 0, lm.statusH(), lm.leftPanelW(), lm.winH - lm.topBarH() - lm.statusH(), Theme::PanelBorder);
     }
 
-    drawUIRect(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.statusH(), 0.13,0.14,0.18,1.0);
-    drawUIRectOutline(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.statusH(), 0.22,0.23,0.28,1,1);
+    drawUIRect(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.statusH(), Color{0.13, 0.14, 0.18});
+    drawUIRectOutline(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.statusH(), Color{0.22, 0.23, 0.28});
     // Starting a run shows its stats (Train tab); stopping returns to the previous tab.
     const bool running = _editor->isSimRunning();
     if (running && !_wasRunning && _rightTab != RightTab::Render) { _tabBeforeRun = _rightTab; _rightTab = RightTab::Train; }
@@ -475,13 +453,13 @@ void UIManager::render(){
         static const char* kTabNames[kRightTabCount] = {"Robot", "Train", "Terrain", "Render"};
         for (int i = 0; i < kRightTabCount; ++i)
             ui::drawToggle(*_renderer, _tabRects[i], kTabNames[i], _rightTab == (RightTab)i, lm.uiScale, lm.winH);
-        drawUILine(*_renderer, lm.rightPanelX0(), lm.rightContentTop(), lm.winW, lm.rightContentTop(), 0.22,0.23,0.28,1,1);
+        drawUILine(*_renderer, lm.rightPanelX0(), lm.rightContentTop(), lm.winW, lm.rightContentTop(), Color{0.22, 0.23, 0.28});
         if (_rightTab == RightTab::Render) _renderPanel.render(*_renderer, lm, _editor->renderSettings(), !_editor->uiModalOpen());
         else _propertiesPanel.render(*_renderer, lm, *_editor, _rightTab);
     }
     renderPanelControls(lm);
 
-    drawUIRect(*_renderer, 0, 0, lm.winW, lm.statusH(), 0.11,0.12,0.15,1.0);
+    drawUIRect(*_renderer, 0, 0, lm.winW, lm.statusH(), Color{0.11, 0.12, 0.15});
     _statusBar.render(*_renderer, lm, *_editor);
 
     if (_openMenu!=OpenMenu::None){

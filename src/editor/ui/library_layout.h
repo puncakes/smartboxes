@@ -17,22 +17,22 @@ struct LibraryItem {
 };
 
 // Icon colour for a library item id (also used for rows in the properties list).
-inline void libraryItemColor(const std::string& id, double& r, double& g, double& b) {
-    r = 0.6; g = 0.65; b = 0.75;
-    if (id=="box")                 { r=0.45; g=0.7;  b=0.88; }
-    else if (id=="circle")         { r=0.88; g=0.58; b=0.42; }
-    else if (id=="capsule")        { r=0.55; g=0.8;  b=0.6;  }
-    else if (id=="polygon")        { r=0.75; g=0.55; b=0.9;  }
-    else if (id=="joint")          { r=0.88; g=0.82; b=0.22; }
-    else if (id=="piston")         { r=0.4;  g=0.85; b=1.0;  }
-    else if (id=="wheel")          { r=0.85; g=0.85; b=0.4;  }
-    else if (id=="thruster")       { r=0.88; g=0.35; b=0.16; }
-    else if (id=="jump_pad")       { r=1.0;  g=0.75; b=0.2;  }
-    else if (id=="select")         { r=0.58; g=0.82; b=0.52; }
-    else if (id=="contact_sensor") { r=0.9;  g=0.7;  b=0.3;  }
-    else if (id=="ray_sensor")     { r=0.3;  g=0.85; b=0.95; }
-    else if (id=="scanner")        { r=0.7;  g=0.5;  b=1.0;  }
-    else if (id.rfind("preset_",0)==0) { r=0.95; g=0.5; b=0.7; }
+inline Color libraryItemColor(const std::string& id) {
+    if (id=="box") return Color{0.45, 0.7, 0.88};
+    if (id=="circle") return Color{0.88, 0.58, 0.42};
+    if (id=="capsule") return Color{0.55, 0.8, 0.6};
+    if (id=="polygon") return Color{0.75, 0.55, 0.9};
+    if (id=="joint") return Color{0.88, 0.82, 0.22};
+    if (id=="piston") return Color{0.4, 0.85, 1.0};
+    if (id=="wheel") return Color{0.85, 0.85, 0.4};
+    if (id=="thruster") return Color{0.88, 0.35, 0.16};
+    if (id=="jump_pad") return Color{1.0, 0.75, 0.2};
+    if (id=="select") return Color{0.58, 0.82, 0.52};
+    if (id=="contact_sensor") return Color{0.9, 0.7, 0.3};
+    if (id=="ray_sensor") return Color{0.3, 0.85, 0.95};
+    if (id=="scanner") return Color{0.7, 0.5, 1.0};
+    if (id.rfind("preset_",0)==0) return Color{0.95, 0.5, 0.7};
+    return Color{0.6, 0.65, 0.75};
 }
 
 struct LibraryCategory {

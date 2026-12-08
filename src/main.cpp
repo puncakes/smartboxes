@@ -22,7 +22,7 @@ int main(int argc, char** argv) {
     std::string terrainPath, terrainGenSpec, fitnessPath, saveTerrainPath, screenshotPath;
     int screenshotFrames = 60;
     bool screenshotRun = false;
-    std::string screenshotSelect, screenshotTooltip;
+    std::string screenshotSelect, screenshotTooltip, screenshotTab, screenshotMenu;
     bool terrainRandom = false;
     bool editTerrain = false;
     std::string curriculumSpec;
@@ -66,6 +66,8 @@ int main(int argc, char** argv) {
         else if (arg == "--screenshot-run") screenshotRun = true;
         else if (arg == "--screenshot-select" && i + 1 < argc) screenshotSelect = argv[++i];
         else if (arg == "--screenshot-tooltip" && i + 1 < argc) screenshotTooltip = argv[++i];
+        else if (arg == "--screenshot-tab" && i + 1 < argc) screenshotTab = argv[++i];
+        else if (arg == "--screenshot-menu" && i + 1 < argc) screenshotMenu = argv[++i];
         else if (arg == "--duration" && i + 1 < argc) headlessConfig.duration = std::max(0.5, std::stod(argv[++i]));
         else if (arg == "--population" && i + 1 < argc) headlessConfig.population = std::max(2, std::stoi(argv[++i]));
         else if (arg == "--mutation" && i + 1 < argc) headlessConfig.neat.mutationChance = std::clamp(std::stod(argv[++i]), 0.0, 1.0);
@@ -115,6 +117,8 @@ int main(int argc, char** argv) {
                       << "                   jID[:DX:DY] = piston/wheel joint (drags its axis handle);\n"
                       << "                   xID / yID / sID = contact sensor / ray sensor / scanner\n"
                       << "  --screenshot-tooltip NAME  Show a properties field/button tooltip (e.g. jointMaxSpeed, act:jointType)\n"
+                      << "  --screenshot-tab T   Show right-panel tab T: robot | train | terrain | render\n"
+                      << "  --screenshot-menu M  Open top menu M: file | edit | simulate | view | terrain\n"
                       << "  --check-design F Print the design's network inputs/outputs (stderr) and its\n"
                       << "                   re-saved JSON (stdout), then exit\n"
                       << "  --fitness FILE   Fitness config JSON for --headless (default: max height x10)\n"
@@ -283,6 +287,17 @@ int main(int argc, char** argv) {
         } else if (std::sscanf(screenshotSelect.c_str(), "%d:%d:%lf:%lf", &id, &h, &dx, &dy) >= 1)
             editor.debugSelectPart(id, h, Vec2(dx, dy));
         if (openChooser) editor.debugOpenParentChooser();
+    }
+    if (!screenshotTab.empty()) {
+        static const std::pair<const char*, RightTab> kTabs[] = {
+            {"robot", RightTab::Robot}, {"train", RightTab::Train}, {"terrain", RightTab::Terrain}, {"render", RightTab::Render}};
+        for (auto& [name, tab] : kTabs) if (screenshotTab == name) editor.debugShowTab(tab);
+    }
+    if (!screenshotMenu.empty()) {
+        static const std::pair<const char*, OpenMenu> kMenus[] = {
+            {"file", OpenMenu::File}, {"edit", OpenMenu::Edit}, {"simulate", OpenMenu::Simulate},
+            {"view", OpenMenu::View}, {"terrain", OpenMenu::Terrain}};
+        for (auto& [name, menu] : kMenus) if (screenshotMenu == name) editor.debugOpenMenu(menu);
     }
     std::cout << "=== Robot Editor Mode ===\n"
               << "Design your robot with mouse clicks/drags.\n"

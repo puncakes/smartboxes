@@ -3,6 +3,7 @@
 // part shapes and materials, terrain scanners, and the robot-wide brain extras.
 #include "editor/editor.h"
 #include "editor/ui/properties_layout.h"
+#include "editor/ui/ui_text.h"
 #include "terrain/terrain_generator.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>

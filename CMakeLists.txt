@@ -59,7 +59,6 @@ set(SOURCES
   src/editor/ui/text_edit.cpp
   src/editor/ui/ui_file_dialog.cpp
   src/editor/ui/ui_confirm_dialog.cpp
-  src/editor/ui/editor_menu.cpp
   src/editor/ui/library_layout.cpp
   src/editor/ui/properties_layout.cpp
   src/editor/ui/ui_menu_bar.cpp

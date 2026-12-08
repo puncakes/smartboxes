@@ -32,13 +32,13 @@ void ConfirmDialog::render(Renderer& r, const LayoutMetrics& lm) {
     const UIRect& d = g.dialog;
     const double pad = lm.wPct(14);
 
-    drawUIRect(r, 0, 0, lm.winW, lm.winH, 0, 0, 0, 0.45);
-    ui::fillRect(r, d, 0.16, 0.17, 0.22, 1);
-    ui::outlineRect(r, d, 0.30, 0.31, 0.38, 1, 1);
+    drawUIRect(r, 0, 0, lm.winW, lm.winH, Color{0, 0, 0, 0.45});
+    drawUIRect(r, d, Theme::DialogBg);
+    drawUIRectOutline(r, d, Theme::DialogBorder);
 
-    drawText(r, d.x + pad, g.titleY, lm.fontTitle(), "Unsaved Changes", 0.95, 0.96, 0.98, 1);
+    drawText(r, d.x + pad, g.titleY, lm.fontTitle(), "Unsaved Changes", Theme::TitleText);
     drawText(r, d.x + pad, g.msgY, lm.fontSmall(),
-             ui::fitTextLeft(_message, lm.fontSmall(), d.w - 2 * pad), 0.80, 0.81, 0.86, 1);
+             ui::fitTextLeft(_message, lm.fontSmall(), d.w - 2 * pad), Color{0.80, 0.81, 0.86});
 
     ui::drawButton(r, g.cancel, "Cancel", false, lm.uiScale, lm.winH);
     ui::drawButton(r, g.discard, "Don't Save", false, lm.uiScale, lm.winH);

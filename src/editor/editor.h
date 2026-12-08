@@ -47,6 +47,8 @@ public:
     void debugSelect(SelType t, int id) { select(t, id); }            // --screenshot-select xID / yID / sID
     // --screenshot-tooltip FIELD: show that field's tooltip as if hovered.
     std::string debugTooltipField;
+    void debugShowTab(RightTab t) { _uiManager.showTab(t); }          // --screenshot-tab
+    void debugOpenMenu(OpenMenu m) { _uiManager.setOpenMenu(m); }     // --screenshot-menu
     void debugOpenParentChooser() { _parentChooser = _selType == SelType::Joint ? "A" : "host"; } // suffix ":open"
     // Flat = the legacy flat ground; other types enable the generator.
     void setTerrainType(TerrainGenType type);

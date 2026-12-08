@@ -48,6 +48,9 @@ private:
         std::vector<Widget> widgets;   // buttons + toggles outside the lists
         std::vector<CatalogRow> catalogRows;
     };
+    // Every catalog row (rect unset): one header per category, in first-appearance order,
+    // followed by all of that category's terms, wherever they sit in fitnessTermCatalog().
+    static std::vector<CatalogRow> allCatalogRows();
     Geometry build(const LayoutMetrics& lm, const FitnessConfig& cfg) const;
     Hit hitTest(const Geometry& g, double mx, double uiY, int& index) const;
 

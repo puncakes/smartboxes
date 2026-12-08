@@ -47,11 +47,6 @@ std::string formatTime(fs::file_time_type ft) {
     return buf;
 }
 
-std::string trim(const std::string& s) {
-    size_t a = s.find_first_not_of(" \t"), b = s.find_last_not_of(" \t");
-    return a == std::string::npos ? "" : s.substr(a, b - a + 1);
-}
-
 fs::path normalized(const fs::path& p) {
     std::error_code ec;
     fs::path abs = fs::absolute(p, ec);
@@ -212,7 +207,7 @@ bool FileDialog::confirm(std::string& outPath, bool& outSave) {
         navigate(_dir / _entries[_selected].name);
         return false;
     }
-    std::string name = trim(_name.text);
+    std::string name = trimmed(_name.text);
     if (name.empty()) { setMessage("Enter a file name.", true); return false; }
 
     fs::path p(name);
@@ -331,32 +326,31 @@ void FileDialog::render(Renderer& r, const LayoutMetrics& lm) {
     _scroll = std::clamp(_scroll, 0, maxScroll());
     const UIRect& d = g.dialog;
     double pad = lm.wPct(14);
-    double mx, my; glfwGetCursorPos(r.window(), &mx, &my);
-    double uiY = lm.winH - my;
+    const auto [mx, uiY] = ui::mousePos(r, lm.winH);
     double fs = lm.fontSmall(), ft = lm.fontTiny();
 
-    drawUIRect(r, 0, 0, lm.winW, lm.winH, 0, 0, 0, 0.45);
-    drawUIRect(r, d.x, d.y, d.w, d.h, 0.16, 0.17, 0.22, 1);
-    drawUIRectOutline(r, d.x, d.y, d.w, d.h, 0.30, 0.31, 0.38, 1, 1);
+    drawUIRect(r, 0, 0, lm.winW, lm.winH, Color{0, 0, 0, 0.45});
+    drawUIRect(r, d, Theme::DialogBg);
+    drawUIRectOutline(r, d, Theme::DialogBorder);
 
     const char* what = (_purpose == FileDialogPurpose::Fitness) ? "Fitness Function"
                      : (_purpose == FileDialogPurpose::Network) ? "Network"
                      : (_purpose == FileDialogPurpose::Terrain) ? "Terrain" : "Robot Design";
-    drawText(r, d.x + pad, g.titleY, lm.fontTitle(), std::string(_save ? "Save " : "Load ") + what, 0.95, 0.96, 0.98, 1);
+    drawText(r, d.x + pad, g.titleY, lm.fontTitle(), std::string(_save ? "Save " : "Load ") + what, Theme::TitleText);
     double sepY = g.titleY - lm.hPct(8);
-    drawUILine(r, d.x + lm.wPct(12), sepY, d.x + d.w - lm.wPct(12), sepY, 0.25, 0.26, 0.32, 1, 1);
+    drawUILine(r, d.x + lm.wPct(12), sepY, d.x + d.w - lm.wPct(12), sepY, Theme::Divider);
 
     // Toolbar: back / up / path
     ui::drawButton(r, g.back, "<", false, lm.uiScale, lm.winH);
     ui::drawButton(r, g.up, "^", false, lm.uiScale, lm.winH);
-    if (_backStack.empty()) drawUIRect(r, g.back.x, g.back.y, g.back.w, g.back.h, 0.16, 0.17, 0.22, 0.6);
+    if (_backStack.empty()) drawUIRect(r, g.back, Theme::DialogBg.withAlpha(0.6));
     double pathX = g.up.x + g.up.w + lm.wPct(10);
-    drawText(r, pathX, g.pathY, fs, ui::fitTextLeft(_dir.string(), fs, d.x + d.w - pad - pathX), 0.80, 0.82, 0.88, 1);
+    drawText(r, pathX, g.pathY, fs, ui::fitTextLeft(_dir.string(), fs, d.x + d.w - pad - pathX), Color{0.80, 0.82, 0.88});
 
     // Panels
     for (const UIRect* b : {&g.places, &g.list}) {
-        drawUIRect(r, b->x, b->y, b->w, b->h, 0.12, 0.125, 0.155, 1);
-        drawUIRectOutline(r, b->x, b->y, b->w, b->h, Theme::SubBorderR, Theme::SubBorderG, Theme::SubBorderB, 1, 1);
+        drawUIRect(r, b->x, b->y, b->w, b->h, Color{0.12, 0.125, 0.155});
+        drawUIRectOutline(r, b->x, b->y, b->w, b->h, Theme::SubBorder);
     }
 
     // Places
@@ -367,22 +361,22 @@ void FileDialog::render(Renderer& r, const LayoutMetrics& lm) {
         const Place& p = _places[i];
         double ty = y + (g.placeRowH - 7 * fs) * 0.5;
         if (p.isHeader) {
-            drawText(r, row.x + lm.wPct(6), y + (g.placeRowH - 7 * ft) * 0.5, ft, p.label, 0.55, 0.62, 0.80, 1);
+            drawText(r, row.x + lm.wPct(6), y + (g.placeRowH - 7 * ft) * 0.5, ft, p.label, Color{0.55, 0.62, 0.80});
             continue;
         }
         bool current = p.file.empty() && p.dir == _dir;
         bool hov = row.contains(mx, uiY);
-        if (current) drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, 0.22, 0.27, 0.36, 1);
-        else if (hov) drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, 0.19, 0.20, 0.26, 1);
+        if (current) drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, Color{0.22, 0.27, 0.36});
+        else if (hov) drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, Color{0.19, 0.20, 0.26});
         double indent = p.file.empty() ? lm.wPct(8) : lm.wPct(14);
-        drawText(r, row.x + indent, ty, fs, ui::fitText(p.label, fs, row.w - indent - lm.wPct(4)), hov || current ? 0.97 : 0.82, hov || current ? 0.97 : 0.83, 0.88, 1);
+        drawText(r, row.x + indent, ty, fs, ui::fitText(p.label, fs, row.w - indent - lm.wPct(4)), Color{hov || current ? 0.97 : 0.82, hov || current ? 0.97 : 0.83, 0.88});
     }
 
     // List header
     double hy = g.listHeader.y + (g.listHeader.h - 7 * ft) * 0.5;
-    drawText(r, g.listHeader.x + lm.wPct(6), hy, ft, "Name", 0.6, 0.62, 0.68, 1);
-    drawText(r, g.sizeColX, hy, ft, "Size", 0.6, 0.62, 0.68, 1);
-    drawText(r, g.dateColX, hy, ft, "Modified", 0.6, 0.62, 0.68, 1);
+    drawText(r, g.listHeader.x + lm.wPct(6), hy, ft, "Name", Theme::CaptionText);
+    drawText(r, g.sizeColX, hy, ft, "Size", Theme::CaptionText);
+    drawText(r, g.dateColX, hy, ft, "Modified", Theme::CaptionText);
 
     // Entries
     double scrollW = (int)_entries.size() > g.visibleRows ? lm.wPct(6) : 0;
@@ -393,56 +387,56 @@ void FileDialog::render(Renderer& r, const LayoutMetrics& lm) {
         UIRect row{g.list.x, y, g.list.w - scrollW, g.rowH};
         bool sel = (i == _selected);
         bool hov = row.contains(mx, uiY);
-        if (sel) drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, 0.24, 0.32, 0.46, 1);
-        else if (hov) drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, 0.18, 0.19, 0.25, 1);
+        if (sel) drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, Color{0.24, 0.32, 0.46});
+        else if (hov) drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, Color{0.18, 0.19, 0.25});
         double ix = row.x + lm.wPct(6), iy = y + (g.rowH - icon) * 0.5;
-        if (e.isDir) drawUIRect(r, ix, iy, icon * 1.2, icon, 0.85, 0.68, 0.32, 1);
-        else drawUIRect(r, ix + icon * 0.1, iy, icon, icon, 0.45, 0.65, 0.90, 1);
+        if (e.isDir) drawUIRect(r, ix, iy, icon * 1.2, icon, Color{0.85, 0.68, 0.32});
+        else drawUIRect(r, ix + icon * 0.1, iy, icon, icon, Color{0.45, 0.65, 0.90});
         double nx = ix + icon * 1.2 + lm.wPct(8);
         double ty = y + (g.rowH - 7 * fs) * 0.5;
         double c = sel || hov ? 0.98 : 0.86;
         std::string label = e.isDir && !e.isParent ? e.name + "/" : e.name;
-        drawText(r, nx, ty, fs, ui::fitText(label, fs, g.sizeColX - nx - lm.wPct(8)), c, c, c + 0.02, 1);
+        drawText(r, nx, ty, fs, ui::fitText(label, fs, g.sizeColX - nx - lm.wPct(8)), Color{c, c, c + 0.02});
         double tty = y + (g.rowH - 7 * ft) * 0.5;
-        if (!e.size.empty()) drawText(r, g.sizeColX, tty, ft, e.size, 0.62, 0.64, 0.70, 1);
-        if (!e.modified.empty()) drawText(r, g.dateColX, tty, ft, e.modified, 0.62, 0.64, 0.70, 1);
+        if (!e.size.empty()) drawText(r, g.sizeColX, tty, ft, e.size, Color{0.62, 0.64, 0.70});
+        if (!e.modified.empty()) drawText(r, g.dateColX, tty, ft, e.modified, Color{0.62, 0.64, 0.70});
     }
     bool onlyParent = _entries.size() == (_entries.empty() || !_entries[0].isParent ? 0u : 1u);
     if (onlyParent && _message.empty()) {
         std::string empty = _jsonOnly ? "(no folders or .json files here)" : "(empty folder)";
-        drawText(r, g.list.x + lm.wPct(10), g.list.y + g.list.h - (_entries.size() + 1.5) * g.rowH, fs, empty, 0.5, 0.51, 0.57, 1);
+        drawText(r, g.list.x + lm.wPct(10), g.list.y + g.list.h - (_entries.size() + 1.5) * g.rowH, fs, empty, Theme::HintText);
     }
     if (scrollW > 0) {
         UIRect track{g.list.x + g.list.w - scrollW, g.list.y, scrollW, g.list.h};
-        drawUIRect(r, track.x, track.y, track.w, track.h, 0.15, 0.16, 0.20, 1);
+        drawUIRect(r, track, Color{0.15, 0.16, 0.20});
         double frac = (double)g.visibleRows / _entries.size();
         double th = std::max(track.h * frac, lm.hPct(12));
         double pos = maxScroll() > 0 ? (double)_scroll / maxScroll() : 0.0;
         double tyTop = track.y + track.h - pos * (track.h - th);
-        drawUIRect(r, track.x + 1, tyTop - th, track.w - 2, th, 0.35, 0.37, 0.45, 1);
+        drawUIRect(r, track.x + 1, tyTop - th, track.w - 2, th, Color{0.35, 0.37, 0.45});
     }
 
     // Name field (always active) + filter
-    drawText(r, d.x + pad, g.name.y + (g.name.h - 7 * fs) * 0.5, fs, "Name:", 0.75, 0.76, 0.82, 1);
+    drawText(r, d.x + pad, g.name.y + (g.name.h - 7 * fs) * 0.5, fs, "Name:", Color{0.75, 0.76, 0.82});
     ui::drawTextField(r, g.name, _name.text, &_name, lm.winH, lm.uiScale);
     {
         const UIRect& cb = g.jsonOnly;
-        drawUIRect(r, cb.x, cb.y, cb.w, cb.h, Theme::FieldBgR, Theme::FieldBgG, Theme::FieldBgB, 1);
-        drawUIRectOutline(r, cb.x, cb.y, cb.w, cb.h, Theme::FieldBorderR, Theme::FieldBorderG, Theme::FieldBorderB, 1, 1);
+        drawUIRect(r, cb, Theme::FieldBg);
+        drawUIRectOutline(r, cb, Theme::FieldBorder);
         if (_jsonOnly) {
             double in = cb.w * 0.22;
-            drawUIRect(r, cb.x + in, cb.y + in, cb.w - 2 * in, cb.h - 2 * in, Theme::BtnActiveR, Theme::BtnActiveG + 0.15, Theme::BtnActiveB, 1);
+            drawUIRect(r, cb.x + in, cb.y + in, cb.w - 2 * in, cb.h - 2 * in, Color{Theme::BtnActive.r, Theme::BtnActive.g + 0.15, Theme::BtnActive.b});
         }
-        drawText(r, cb.x + cb.w + lm.wPct(8), cb.y + (cb.h - 7 * fs) * 0.5, fs, ".json only", 0.82, 0.83, 0.88, 1);
+        drawText(r, cb.x + cb.w + lm.wPct(8), cb.y + (cb.h - 7 * fs) * 0.5, fs, ".json only", Color{0.82, 0.83, 0.88});
     }
 
     // Message + buttons
     std::string msg = _message;
-    double mr = 0.55, mg = 0.56, mb = 0.62;
+    Color msgColor = Theme::MutedText;
     if (msg.empty()) msg = "Double-click to open. Enter to confirm, Esc to cancel.";
-    else if (_messageIsError) { mr = 0.95; mg = 0.45; mb = 0.42; }
-    else { mr = 0.95; mg = 0.75; mb = 0.35; }
-    drawText(r, d.x + pad, g.messageY, ft, ui::fitText(msg, ft, g.ok.x - d.x - 2 * pad), mr, mg, mb, 1);
+    else if (_messageIsError) msgColor = Color{0.95, 0.45, 0.42};
+    else msgColor = Color{0.95, 0.75, 0.35};
+    drawText(r, d.x + pad, g.messageY, ft, ui::fitText(msg, ft, g.ok.x - d.x - 2 * pad), msgColor);
     ui::drawButton(r, g.ok, _save ? "Save" : "Load", _pendingOverwrite, lm.uiScale, lm.winH);
     ui::drawButton(r, g.cancel, "Cancel", false, lm.uiScale, lm.winH);
 }

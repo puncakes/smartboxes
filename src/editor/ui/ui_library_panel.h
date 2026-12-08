@@ -24,7 +24,6 @@ public:
 
     bool isEditingSearch() const { return _search.active; }
     const std::string& searchQuery() const { return _searchQuery; }
-    void setSearchQuery(const std::string& q){ _searchQuery=q; }
     // The query filters live while typing, so blurring just ends editing.
     void blurSearchIfEditing(){ _search.end(); }
 

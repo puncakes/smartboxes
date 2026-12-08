@@ -38,12 +38,12 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
         else if (t==Tool::PlacePreset) mode="PLACE PRESET - click a part";
         else mode="?";
     }
-    ui::drawLabel(renderer, px, y, layout.fontSmall(), "Mode: " + mode, 0.75,0.76,0.82);
+    ui::drawLabel(renderer, px, y, layout.fontSmall(), "Mode: " + mode, Color{0.75, 0.76, 0.82});
     px += layout.wPct(160);
     Vec2 wp = editor.getLastWorldPos();
     std::ostringstream oss;
     oss<<std::fixed<<std::setprecision(2)<<"World: ("<<wp.x<<","<<wp.y<<")";
-    ui::drawLabel(renderer, px, y, layout.fontTiny(), oss.str(), 0.55,0.56,0.62);
+    ui::drawLabel(renderer, px, y, layout.fontTiny(), oss.str(), Theme::MutedText);
     px += layout.wPct(150);
     SelType st = editor.getSelType();
     int sid = editor.getSelId();
@@ -55,23 +55,23 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
         else if (st==SelType::Sensor) selStr="Selected Sensor #"+std::to_string(sid);
         else if (st==SelType::RaySensor) selStr="Selected Ray Sensor #"+std::to_string(sid);
         else if (st==SelType::Scanner) selStr="Selected Terrain Scanner #"+std::to_string(sid);
-        ui::drawLabel(renderer, px, y, layout.fontTiny(), selStr, 0.95,0.92,0.55);
+        ui::drawLabel(renderer, px, y, layout.fontTiny(), selStr, Color{0.95, 0.92, 0.55});
     } else if (st==SelType::MultiPart){
-        ui::drawLabel(renderer, px, y, layout.fontTiny(), "Multi-select "+std::to_string(editor.getMultiSelectedIds().size())+" parts", 0.95,0.92,0.55);
+        ui::drawLabel(renderer, px, y, layout.fontTiny(), "Multi-select "+std::to_string(editor.getMultiSelectedIds().size())+" parts", Color{0.95, 0.92, 0.55});
     } else {
-        ui::drawLabel(renderer, px, y, layout.fontTiny(), "No selection", 0.55,0.56,0.62);
+        ui::drawLabel(renderer, px, y, layout.fontTiny(), "No selection", Theme::MutedText);
     }
     const std::string toast = editor.toast();
-    if (!toast.empty()) ui::drawLabel(renderer, px + layout.wPct(120), y, layout.fontTiny(), toast, 0.55,0.9,0.95);
+    if (!toast.empty()) ui::drawLabel(renderer, px + layout.wPct(120), y, layout.fontTiny(), toast, Color{0.55, 0.9, 0.95});
     if (runner->hasSeedNetwork()){
         std::string seed = runner->seedInfo().path;
         auto slash = seed.find_last_of("/\\");
         if (slash != std::string::npos) seed = seed.substr(slash + 1);
-        ui::drawLabel(renderer, px + layout.wPct(170), y, layout.fontTiny(), "Seed: " + seed, 0.55,0.85,0.55);
+        ui::drawLabel(renderer, px + layout.wPct(170), y, layout.fontTiny(), "Seed: " + seed, Color{0.55, 0.85, 0.55});
     }
     std::string fpsStr = std::to_string((int)(1.0/0.016))+" FPS";
     double tw=measureText(fpsStr,layout.fontTiny());
-    ui::drawLabel(renderer, layout.winW - layout.rightPanelW() - tw - 12, y, layout.fontTiny(), fpsStr, 0.45,0.46,0.52);
+    ui::drawLabel(renderer, layout.winW - layout.rightPanelW() - tw - 12, y, layout.fontTiny(), fpsStr, Color{0.45, 0.46, 0.52});
 }
 
 } // namespace mech

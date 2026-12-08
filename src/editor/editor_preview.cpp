@@ -160,8 +160,8 @@ void Editor::renderPreviewChrome(){
     const bool replay = (_previewMode == PreviewMode::Replay);
 
     UIRect title{ r.x, r.y + r.h - titleH, r.w, titleH };
-    ui::fillRect(_renderer, title, 0.11,0.12,0.16,1.0);
-    ui::outlineRect(_renderer, r, 0.35,0.38,0.48,1.0, 1.0);
+    drawUIRect(_renderer, title, Color{0.11, 0.12, 0.16});
+    drawUIRectOutline(_renderer, r, Color{0.35, 0.38, 0.48});
 
     // Live | Replay tabs on the left, close button on the right.
     const double pad = 3.0;
@@ -194,7 +194,7 @@ void Editor::renderPreviewChrome(){
     double infoMaxW = _previewCloseBtn.x - pad - infoX;
     if (infoMaxW > 10){
         ui::drawLabel(_renderer, infoX, title.y + (titleH - 7*ts)*0.5, ts,
-                      ui::fitText(oss.str(), ts, infoMaxW), 0.78,0.80,0.88);
+                      ui::fitText(oss.str(), ts, infoMaxW), Color{0.78, 0.80, 0.88});
     }
 }
 

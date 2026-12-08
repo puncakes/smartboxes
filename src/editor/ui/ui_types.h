@@ -9,6 +9,12 @@ namespace mech {
 // ---------------------------------------------------------------------------
 // Geometry helpers for UI
 // ---------------------------------------------------------------------------
+// RGBA colour, components 0..1.
+struct Color {
+    double r = 0, g = 0, b = 0, a = 1.0;
+    constexpr Color withAlpha(double alpha) const { return Color{r, g, b, alpha}; }
+};
+
 struct UIRect {
     double x = 0, y = 0, w = 0, h = 0;
     bool contains(double px, double py) const {
@@ -27,7 +33,6 @@ namespace Style {
     constexpr double GapM  = 12;
     constexpr double GapL  = 16;
     constexpr double GapXL = 20;
-    constexpr double Gap2XL= 24;
 
     // Font scales – these map to ~11/12/13.5/14.5/16px at uiScale=1
     constexpr double FontTiny   = 1.10; // captions, hints
@@ -61,8 +66,6 @@ struct LayoutMetrics {
     double pctH(double p) const { return winH * p; }
 
     double topBarH() const { return pctH(0.04); }       // 28/700
-    // Toolbar removed – kept for compat as 0
-    double toolBarH() const { return 0; }
     double statusH() const { return pctH(0.0314286); } // 22/700
     double collapsedPanelW() const { return hPct(22); }  // strip holding the expand button
     double rightPanelW() const { return rightCollapsed ? collapsedPanelW() : pctW(rightFrac); }
@@ -70,7 +73,6 @@ struct LayoutMetrics {
     double panelButtonSize() const { return hPct(16); }  // collapse/expand button
 
     double scaledText(double base) const { return base * uiScale; }
-    double uiPx(double v) const { return hPct(v); }
 
     // Style helpers — consistent spacing / typography
     double gapXS()  const { return hPct(Style::GapXS); }
@@ -78,7 +80,6 @@ struct LayoutMetrics {
     double gapM()   const { return hPct(Style::GapM); }
     double gapL()   const { return hPct(Style::GapL); }
     double gapXL()  const { return hPct(Style::GapXL); }
-    double gap2XL() const { return hPct(Style::Gap2XL); }
     double fontTiny()   const { return scaledText(Style::FontTiny); }
     double fontSmall()  const { return scaledText(Style::FontSmall); }
     double fontBody()   const { return scaledText(Style::FontBody); }
@@ -96,12 +97,10 @@ struct LayoutMetrics {
     double canvasH() const { return winH - topBarH() - statusH(); }
     double rightPanelX0() const { return winW - rightPanelW(); }
     double leftPanelX0() const { return 0; }
-    double leftPanelX1() const { return leftPanelW(); }
     double topBarY0() const { return winH - topBarH(); }
-    double toolBarY0() const { return winH - topBarH(); } // no toolbar gap
     // Right panel: tab strip ([Properties] [Render]) then the active tab's content
     double rightTabH() const { return hPct(22); }
-    double rightContentTop() const { return toolBarY0() - rightTabH(); }
+    double rightContentTop() const { return topBarY0() - rightTabH(); }
 };
 
 // ---------------------------------------------------------------------------
@@ -171,20 +170,32 @@ struct SimParams {
 // ---------------------------------------------------------------------------
 namespace Theme {
     // panels
-    constexpr double PanelBgR = 0.13, PanelBgG = 0.14, PanelBgB = 0.175;
-    constexpr double PanelBg2R= 0.155, PanelBg2G=0.16, PanelBg2B=0.195;
-    constexpr double PanelBorderR = 0.215, PanelBorderG = 0.225, PanelBorderB = 0.27;
-    constexpr double SubBorderR = 0.20, SubBorderG = 0.205, SubBorderB = 0.245;
+    constexpr Color PanelBg{0.13, 0.14, 0.175};
+    constexpr Color PanelBg2{0.155, 0.16, 0.195};
+    constexpr Color PanelBorder{0.215, 0.225, 0.27};
+    constexpr Color SubBorder{0.20, 0.205, 0.245};
+    constexpr Color Divider{0.25, 0.26, 0.32};
+    // dialogs
+    constexpr Color DialogBg{0.16, 0.17, 0.22};
+    constexpr Color DialogBorder{0.30, 0.31, 0.38};
     // buttons
-    constexpr double BtnBgR = 0.175, BtnBgG = 0.185, BtnBgB = 0.23;
-    constexpr double BtnHoverR = 0.215, BtnHoverG = 0.225, BtnHoverB = 0.285;
-    constexpr double BtnActiveR = 0.205, BtnActiveG = 0.48, BtnActiveB = 0.33;
-    constexpr double BtnBorderR = 0.30, BtnBorderG = 0.315, BtnBorderB = 0.37;
+    constexpr Color BtnBg{0.175, 0.185, 0.23};
+    constexpr Color BtnHover{0.215, 0.225, 0.285};
+    constexpr Color BtnActive{0.205, 0.48, 0.33};
+    constexpr Color BtnBorder{0.30, 0.315, 0.37};
     // text field
-    constexpr double FieldBgR = 0.12, FieldBgG = 0.125, FieldBgB = 0.155;
-    constexpr double FieldActiveR = 0.15, FieldActiveG = 0.165, FieldActiveB = 0.205;
-    constexpr double FieldBorderR = 0.28, FieldBorderG = 0.29, FieldBorderB = 0.33;
-    constexpr double FieldActiveBorderR = 0.36, FieldActiveBorderG = 0.52, FieldActiveBorderB = 0.78;
+    constexpr Color FieldBg{0.12, 0.125, 0.155};
+    constexpr Color FieldActive{0.15, 0.165, 0.205};
+    constexpr Color FieldBorder{0.28, 0.29, 0.33};
+    constexpr Color FieldActiveBorder{0.36, 0.52, 0.78};
+    // text, brightest to dimmest
+    constexpr Color TitleText{0.95, 0.96, 0.98};      // panel / dialog titles
+    constexpr Color SelectionTitle{0.95, 0.96, 0.85}; // name of the selected item
+    constexpr Color SubheadText{0.85, 0.86, 0.92};    // sub-section headings
+    constexpr Color LabelText{0.7, 0.71, 0.76};       // field labels
+    constexpr Color CaptionText{0.6, 0.62, 0.68};     // column headers, captions
+    constexpr Color MutedText{0.55, 0.56, 0.62};      // notes, status info
+    constexpr Color HintText{0.5, 0.51, 0.57};        // empty-state hints
 }
 
 } // namespace mech

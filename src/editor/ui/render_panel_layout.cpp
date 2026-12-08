@@ -1,14 +1,8 @@
 #include "editor/ui/render_panel_layout.h"
-#include <sstream>
-#include <iomanip>
+#include "editor/ui/ui_text.h"
 
 namespace mech {
 
-namespace {
-std::string fmt(double v, int prec) {
-    std::ostringstream o; o << std::fixed << std::setprecision(prec) << v; return o.str();
-}
-} // namespace
 
 RenderPanelLayout RenderPanelLayout::build(const LayoutMetrics& lm, const RenderSettings& s,
                                            double scroll, const bool collapsed[SectionCount]) {
@@ -50,7 +44,7 @@ RenderPanelLayout RenderPanelLayout::build(const LayoutMetrics& lm, const Render
     auto slider = [&](const std::string& id, const std::string& label, double v, double mn, double mx, int prec) {
         double ry = next(step);
         add(Widget{K::Label, id + ":lbl", UIRect{x0, ry, labelW, rowH}, label});
-        Widget w{K::Slider, id, UIRect{ctrlX, ry, ctrlW, rowH}, label, fmt(v, prec), v, mn, mx};
+        Widget w{K::Slider, id, UIRect{ctrlX, ry, ctrlW, rowH}, label, formatFixed(v, prec), v, mn, mx};
         add(w);
     };
     auto cycle = [&](const std::string& id, const std::string& label, const std::string& value) {
@@ -68,7 +62,7 @@ RenderPanelLayout RenderPanelLayout::build(const LayoutMetrics& lm, const Render
             cb.on = L.visible;
             add(cb);
             add(Widget{K::Slider, "op:" + std::to_string(i), UIRect{ctrlX + lm.wPct(8), ry, ctrlW - lm.wPct(8), rowH},
-                       "Opacity", fmt(L.opacity, 2), L.opacity, 0.0, 1.0});
+                       "Opacity", formatFixed(L.opacity, 2), L.opacity, 0.0, 1.0});
         }
         y -= lm.gapXS();
     }

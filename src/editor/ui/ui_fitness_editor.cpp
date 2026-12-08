@@ -7,18 +7,10 @@
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cmath>
-#include <iomanip>
-#include <sstream>
 
 namespace mech {
 
 namespace {
-std::string fmt(double v, int prec = 2) {
-    std::ostringstream o;
-    o << std::fixed << std::setprecision(prec) << v;
-    return o.str();
-}
-
 using ui::fitText;
 
 bool hasTerm(const FitnessConfig& cfg, FitnessTermType t) {
@@ -26,12 +18,13 @@ bool hasTerm(const FitnessConfig& cfg, FitnessTermType t) {
     return false;
 }
 
-void drawCheckbox(Renderer& r, const UIRect& rc, bool on, bool hover) {
-    drawUIRect(r, rc.x, rc.y, rc.w, rc.h, hover ? 0.16 : Theme::FieldBgR, hover ? 0.17 : Theme::FieldBgG, hover ? 0.21 : Theme::FieldBgB, 1);
-    drawUIRectOutline(r, rc.x, rc.y, rc.w, rc.h, Theme::FieldBorderR, Theme::FieldBorderG, Theme::FieldBorderB, 1, 1);
+// Bare tick box (no label), drawn in the term table.
+void drawTermCheckbox(Renderer& r, const UIRect& rc, bool on, bool hover) {
+    drawUIRect(r, rc, Color{hover ? 0.16 : Theme::FieldBg.r, hover ? 0.17 : Theme::FieldBg.g, hover ? 0.21 : Theme::FieldBg.b});
+    drawUIRectOutline(r, rc, Theme::FieldBorder);
     if (on) {
         double in = rc.w * 0.22;
-        drawUIRect(r, rc.x + in, rc.y + in, rc.w - 2 * in, rc.h - 2 * in, Theme::BtnActiveR, Theme::BtnActiveG + 0.15, Theme::BtnActiveB, 1);
+        drawUIRect(r, rc.x + in, rc.y + in, rc.w - 2 * in, rc.h - 2 * in, Color{Theme::BtnActive.r, Theme::BtnActive.g + 0.15, Theme::BtnActive.b});
     }
 }
 } // namespace
@@ -39,6 +32,21 @@ void drawCheckbox(Renderer& r, const UIRect& rc, bool on, bool hover) {
 // ---------------------------------------------------------------------------
 // Geometry (single source for render + hit testing)
 // ---------------------------------------------------------------------------
+std::vector<FitnessEditor::CatalogRow> FitnessEditor::allCatalogRows() {
+    const auto& cat = fitnessTermCatalog();
+    std::vector<std::string> categories;
+    for (auto& info : cat)
+        if (std::find(categories.begin(), categories.end(), info.category) == categories.end())
+            categories.push_back(info.category);
+    std::vector<CatalogRow> rows;
+    for (auto& c : categories) {
+        rows.push_back(CatalogRow{-1, true, c, {}});
+        for (int i = 0; i < (int)cat.size(); ++i)
+            if (c == cat[i].category) rows.push_back(CatalogRow{i, false, std::string("+ ") + cat[i].name, {}});
+    }
+    return rows;
+}
+
 FitnessEditor::Geometry FitnessEditor::build(const LayoutMetrics& lm, const FitnessConfig& cfg) const {
     Geometry g;
     double dw = std::min(lm.wPct(780), lm.winW - lm.wPct(20));
@@ -98,16 +106,7 @@ FitnessEditor::Geometry FitnessEditor::build(const LayoutMetrics& lm, const Fitn
     // --- Catalog rows (category headers + items) ---
     double catRowH = lm.hPct(18);
     g.visibleCatalogRows = std::max(1, (int)(g.catalog.h / catRowH));
-    std::vector<CatalogRow> all;
-    std::string lastCat;
-    const auto& cat = fitnessTermCatalog();
-    for (int i = 0; i < (int)cat.size(); ++i) {
-        if (lastCat != cat[i].category) {
-            lastCat = cat[i].category;
-            all.push_back(CatalogRow{-1, true, lastCat, {}});
-        }
-        all.push_back(CatalogRow{i, false, std::string("+ ") + cat[i].name, {}});
-    }
+    std::vector<CatalogRow> all = allCatalogRows();
     int cFirst = std::clamp(_catalogScroll, 0, std::max(0, (int)all.size() - g.visibleCatalogRows));
     for (int i = cFirst; i < (int)all.size() && i < cFirst + g.visibleCatalogRows; ++i) {
         CatalogRow r = all[i];
@@ -170,42 +169,41 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
     const UIRect& d = g.dialog;
     double pad = lm.wPct(14);
 
-    double mx, my; glfwGetCursorPos(r.window(), &mx, &my);
-    double uiY = lm.winH - my;
+    const auto [mx, uiY] = ui::mousePos(r, lm.winH);
 
-    drawUIRect(r, 0, 0, lm.winW, lm.winH, 0, 0, 0, 0.45);
-    drawUIRect(r, d.x, d.y, d.w, d.h, 0.16, 0.17, 0.22, 1);
-    drawUIRectOutline(r, d.x, d.y, d.w, d.h, 0.30, 0.31, 0.38, 1, 1);
+    drawUIRect(r, 0, 0, lm.winW, lm.winH, Color{0, 0, 0, 0.45});
+    drawUIRect(r, d, Theme::DialogBg);
+    drawUIRectOutline(r, d, Theme::DialogBorder);
 
-    drawText(r, d.x + pad, g.titleY, lm.fontTitle(), "Fitness Function", 0.95, 0.96, 0.98, 1);
+    drawText(r, d.x + pad, g.titleY, lm.fontTitle(), "Fitness Function", Theme::TitleText);
     {
         std::string sub = "weighted sum";
         double fs = lm.fontTiny();
-        drawText(r, d.x + d.w - pad - measureText(sub, fs), g.titleY, fs, sub, 0.5, 0.51, 0.57, 1);
+        drawText(r, d.x + d.w - pad - measureText(sub, fs), g.titleY, fs, sub, Theme::HintText);
     }
     drawText(r, d.x + pad, g.formulaY, lm.fontSmall(), fitText(cfg.formula(), lm.fontSmall(), d.w - 2 * pad),
-             0.65, 0.85, 0.55, 1);
+             Color{0.65, 0.85, 0.55});
     double sepY = g.formulaY - lm.hPct(10);
-    drawUILine(r, d.x + lm.wPct(12), sepY, d.x + d.w - lm.wPct(12), sepY, 0.25, 0.26, 0.32, 1, 1);
+    drawUILine(r, d.x + lm.wPct(12), sepY, d.x + d.w - lm.wPct(12), sepY, Theme::Divider);
 
     // Column headers
     double hdrY = g.termList.y + g.termList.h + lm.hPct(8);
-    drawText(r, g.termList.x, hdrY, lm.fontSmall(), "Active terms", 0.78, 0.80, 0.86, 1);
+    drawText(r, g.termList.x, hdrY, lm.fontSmall(), "Active terms", Color{0.78, 0.80, 0.86});
     {
         double fs = lm.fontTiny();
         std::string hw = "weight", hp = "param";
         if (!g.termRows.empty()) {
             auto& tr = g.termRows.front();
-            drawText(r, tr.weight.x, hdrY, fs, hw, 0.55, 0.56, 0.62, 1);
-            drawText(r, tr.param.x, hdrY, fs, hp, 0.55, 0.56, 0.62, 1);
+            drawText(r, tr.weight.x, hdrY, fs, hw, Theme::MutedText);
+            drawText(r, tr.param.x, hdrY, fs, hp, Theme::MutedText);
         }
     }
-    drawText(r, g.catalog.x, hdrY, lm.fontSmall(), "Add term", 0.78, 0.80, 0.86, 1);
+    drawText(r, g.catalog.x, hdrY, lm.fontSmall(), "Add term", Color{0.78, 0.80, 0.86});
 
     // List backgrounds
     for (const UIRect* box : {&g.termList, &g.catalog}) {
-        drawUIRect(r, box->x, box->y, box->w, box->h, 0.12, 0.125, 0.155, 1);
-        drawUIRectOutline(r, box->x, box->y, box->w, box->h, Theme::SubBorderR, Theme::SubBorderG, Theme::SubBorderB, 1, 1);
+        drawUIRect(r, box->x, box->y, box->w, box->h, Color{0.12, 0.125, 0.155});
+        drawUIRectOutline(r, box->x, box->y, box->w, box->h, Theme::SubBorder);
     }
 
     std::string hint;
@@ -213,31 +211,31 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
     // Active terms
     if (cfg.terms.empty()) {
         drawText(r, g.termList.x + lm.wPct(8), g.termList.y + g.termList.h - g.rowH, lm.fontSmall(),
-                 "No terms - add some from the right.", 0.5, 0.51, 0.57, 1);
+                 "No terms - add some from the right.", Theme::HintText);
     }
     for (auto& tr : g.termRows) {
         const FitnessTerm& t = cfg.terms[tr.termIndex];
         const FitnessTermInfo& info = fitnessTermInfo(t.type);
         bool rowHover = tr.row.contains(mx, uiY);
         if (rowHover) {
-            drawUIRect(r, tr.row.x + 1, tr.row.y, tr.row.w - 2, tr.row.h, 0.17, 0.18, 0.23, 1);
+            drawUIRect(r, tr.row.x + 1, tr.row.y, tr.row.w - 2, tr.row.h, Color{0.17, 0.18, 0.23});
             hint = std::string(info.name) + " [" + info.unit + "]: " + info.description;
         }
-        drawCheckbox(r, tr.toggle, t.enabled, tr.toggle.contains(mx, uiY));
+        drawTermCheckbox(r, tr.toggle, t.enabled, tr.toggle.contains(mx, uiY));
         double nameX = tr.toggle.x + tr.toggle.w + lm.wPct(8);
         double nameMaxW = tr.weight.x - nameX - lm.wPct(6);
         double c = t.enabled ? 0.90 : 0.50;
         drawText(r, nameX, tr.row.y + (tr.row.h - 7 * lm.fontSmall()) * 0.5, lm.fontSmall(),
-                 fitText(info.name, lm.fontSmall(), nameMaxW), c, c, c + 0.03, 1);
+                 fitText(info.name, lm.fontSmall(), nameMaxW), Color{c, c, c + 0.03});
 
         auto editing = [&](int f) { return _editRow == tr.termIndex && _editField == f; };
-        ui::drawTextField(r, tr.weight, fmt(t.weight), editing(FieldWeight) ? &_edit : nullptr, lm.winH, lm.uiScale);
+        ui::drawTextField(r, tr.weight, formatFixed(t.weight), editing(FieldWeight) ? &_edit : nullptr, lm.winH, lm.uiScale);
         if (tr.hasParam) {
-            ui::drawTextField(r, tr.param, fmt(t.param), editing(FieldParam) ? &_edit : nullptr, lm.winH, lm.uiScale);
+            ui::drawTextField(r, tr.param, formatFixed(t.param), editing(FieldParam) ? &_edit : nullptr, lm.winH, lm.uiScale);
             if (tr.param.contains(mx, uiY)) hint = std::string("Param: ") + info.paramLabel;
         }
         if (tr.hasParam2) {
-            ui::drawTextField(r, tr.param2, fmt(t.param2), editing(FieldParam2) ? &_edit : nullptr, lm.winH, lm.uiScale);
+            ui::drawTextField(r, tr.param2, formatFixed(t.param2), editing(FieldParam2) ? &_edit : nullptr, lm.winH, lm.uiScale);
             if (tr.param2.contains(mx, uiY)) hint = std::string("Param 2: ") + info.param2Label;
         }
         ui::drawButton(r, tr.remove, "x", false, lm.uiScale, lm.winH);
@@ -245,7 +243,7 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
     if ((int)cfg.terms.size() > g.visibleTermRows) {
         std::string more = "scroll for more (" + std::to_string(cfg.terms.size()) + ")";
         double fs = lm.fontTiny();
-        drawText(r, g.termList.x + g.termList.w - measureText(more, fs) - lm.wPct(4), g.termList.y + lm.hPct(3), fs, more, 0.45, 0.46, 0.52, 1);
+        drawText(r, g.termList.x + g.termList.w - measureText(more, fs) - lm.wPct(4), g.termList.y + lm.hPct(3), fs, more, Color{0.45, 0.46, 0.52});
     }
 
     // Catalog
@@ -253,39 +251,39 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
     for (auto& cr : g.catalogRows) {
         double ty = cr.rect.y + (cr.rect.h - 7 * lm.fontSmall()) * 0.5;
         if (cr.isHeader) {
-            drawText(r, cr.rect.x + lm.wPct(6), ty, lm.fontTiny(), cr.label, 0.55, 0.62, 0.80, 1);
+            drawText(r, cr.rect.x + lm.wPct(6), ty, lm.fontTiny(), cr.label, Color{0.55, 0.62, 0.80});
             continue;
         }
         const auto& info = cat[cr.catalogIndex];
         bool added = hasTerm(cfg, info.type);
         bool hov = cr.rect.contains(mx, uiY);
         if (hov) {
-            if (!added) drawUIRect(r, cr.rect.x + 1, cr.rect.y, cr.rect.w - 2, cr.rect.h, 0.22, 0.24, 0.31, 1);
+            if (!added) drawUIRect(r, cr.rect.x + 1, cr.rect.y, cr.rect.w - 2, cr.rect.h, Color{0.22, 0.24, 0.31});
             hint = std::string(info.name) + " [" + info.unit + "]: " + info.description;
         }
         double c = added ? 0.42 : (hov ? 0.98 : 0.84);
         std::string label = added ? std::string("  ") + info.name + " (added)" : cr.label;
-        drawText(r, cr.rect.x + lm.wPct(12), ty, lm.fontSmall(), fitText(label, lm.fontSmall(), cr.rect.w - lm.wPct(16)), c, c, c + 0.03, 1);
+        drawText(r, cr.rect.x + lm.wPct(12), ty, lm.fontSmall(), fitText(label, lm.fontSmall(), cr.rect.w - lm.wPct(16)), Color{c, c, c + 0.03});
     }
 
     // Hint line
     if (hint.empty()) hint = "Click a term to add it. Click a value to edit (Tab moves, Esc cancels). Negative weights = penalties.";
-    drawText(r, d.x + pad, g.footerHintY, lm.fontTiny(), fitText(hint, lm.fontTiny(), d.w - 2 * pad), 0.62, 0.64, 0.70, 1);
+    drawText(r, d.x + pad, g.footerHintY, lm.fontTiny(), fitText(hint, lm.fontTiny(), d.w - 2 * pad), Color{0.62, 0.64, 0.70});
 
     // Footer controls
     const auto& presets = FitnessConfig::presetNames();
     for (auto& w : g.widgets) {
         switch (w.hit) {
             case Hit::StopOnFall: {
-                drawCheckbox(r, w.rect, cfg.stopScoringOnFall, w.rect.contains(mx, uiY));
+                drawTermCheckbox(r, w.rect, cfg.stopScoringOnFall, w.rect.contains(mx, uiY));
                 drawText(r, w.rect.x + w.rect.w + lm.wPct(8), w.rect.y + (w.rect.h - 7 * lm.fontSmall()) * 0.5,
-                         lm.fontSmall(), "Stop scoring after fall", 0.85, 0.86, 0.90, 1);
+                         lm.fontSmall(), "Stop scoring after fall", Color{0.85, 0.86, 0.90});
                 break;
             }
             case Hit::Preset:
                 if (w.index == 0) {
                     double fs = lm.fontSmall();
-                    drawText(r, w.rect.x - measureText("Presets:", fs) - lm.wPct(8), w.rect.y + (w.rect.h - 7 * fs) * 0.5, fs, "Presets:", 0.7, 0.71, 0.76, 1);
+                    drawText(r, w.rect.x - measureText("Presets:", fs) - lm.wPct(8), w.rect.y + (w.rect.h - 7 * fs) * 0.5, fs, "Presets:", Theme::LabelText);
                 }
                 ui::drawButton(r, w.rect, presets[w.index], false, lm.uiScale, lm.winH);
                 break;
@@ -296,7 +294,7 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
                 ui::drawButton(r, w.rect, "Close", false, lm.uiScale, lm.winH);
                 std::string note = editor.isSimRunning() ? "Applies on next Run / Reset" : "Applies on next Run";
                 double fs = lm.fontTiny();
-                drawText(r, w.rect.x - measureText(note, fs) - lm.wPct(10), w.rect.y + (w.rect.h - 7 * fs) * 0.5, fs, note, 0.5, 0.51, 0.57, 1);
+                drawText(r, w.rect.x - measureText(note, fs) - lm.wPct(10), w.rect.y + (w.rect.h - 7 * fs) * 0.5, fs, note, Theme::HintText);
                 break;
             }
             default: break;
@@ -340,7 +338,7 @@ void FitnessEditor::beginEdit(int row, int field, const FitnessConfig& cfg, bool
     _editRow = row;
     _editField = field;
     FitnessTerm t = cfg.terms[row];
-    _edit.begin(fmt(termField(t, field)), TextFilter::Numeric, selectAll);
+    _edit.begin(formatFixed(termField(t, field)), TextFilter::Numeric, selectAll);
 }
 
 void FitnessEditor::commitEdit(FitnessConfig& cfg) {
@@ -468,9 +466,7 @@ bool FitnessEditor::handleScroll(Editor& editor, double yoff, double mx, double 
         int maxScroll = std::max(0, (int)cfg.terms.size() - g.visibleTermRows);
         _termScroll = std::clamp(_termScroll + step, 0, maxScroll);
     } else if (g.catalog.contains(mx, uiY)) {
-        int rows = (int)fitnessTermCatalog().size();
-        std::string last;
-        for (auto& i : fitnessTermCatalog()) if (last != i.category) { last = i.category; ++rows; }
+        int rows = (int)allCatalogRows().size();
         int maxScroll = std::max(0, rows - g.visibleCatalogRows);
         _catalogScroll = std::clamp(_catalogScroll + step, 0, maxScroll);
     }

@@ -30,50 +30,48 @@ bool PropertiesPanel::handleScroll(double yoff, const LayoutMetrics& lm, Editor&
     return true;
 }
 
-static void rowIcon(const Editor& editor, SelType t, int id, double& r, double& g, double& b) {
+// Icon colour of a structure-list row: the matching library item's colour.
+static Color rowIcon(const Editor& editor, SelType t, int id) {
     switch (t) {
     case SelType::Part: {
         auto* p = editor.getDesign() ? editor.getDesign()->findPart(id) : nullptr;
         static const char* kShapeId[] = {"box", "circle", "capsule", "polygon"};
-        libraryItemColor(p ? kShapeId[p->shape] : "box", r, g, b);
-        break;
+        return libraryItemColor(p ? kShapeId[p->shape] : "box");
     }
     case SelType::Joint: {
         auto* j = editor.getDesign() ? editor.getDesign()->findJoint(id) : nullptr;
-        libraryItemColor(!j || j->type == DesignJoint::Type::Hinge ? "joint" : j->type == DesignJoint::Type::Piston ? "piston" : "wheel", r, g, b);
-        break;
+        return libraryItemColor(!j || j->type == DesignJoint::Type::Hinge ? "joint" : j->type == DesignJoint::Type::Piston ? "piston" : "wheel");
     }
-    case SelType::Scanner:   libraryItemColor("scanner", r, g, b); break;
-    case SelType::Thruster:  r = 0.88; g = 0.35; b = 0.16; break;
-    case SelType::Sensor:    r = 0.9;  g = 0.7;  b = 0.3;  break;
-    case SelType::RaySensor: r = 0.3;  g = 0.85; b = 0.95; break;
-    default:                 r = g = b = 0.6; break;
+    case SelType::Scanner:   return libraryItemColor("scanner");
+    case SelType::Thruster:  return libraryItemColor("thruster");
+    case SelType::Sensor:    return libraryItemColor("contact_sensor");
+    case SelType::RaySensor: return libraryItemColor("ray_sensor");
+    default:                 return Color{0.6, 0.6, 0.6};
     }
 }
 
 void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Editor& editor, RightTab tab) {
     double px = layout.rightPanelX0();
     auto lyt = this->layout(layout, editor, tab);
-    double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
-    const double uiY = layout.winH - my;
+    const auto [mx, uiY] = ui::mousePos(renderer, layout.winH);
 
     for (auto& h : lyt.headers) {
         const bool hov = !h.id.empty() && h.bgRect.contains(mx, uiY);
-        drawUIRect(renderer, h.bgRect.x, h.bgRect.y, h.bgRect.w, h.bgRect.h, hov?0.23:0.19, hov?0.24:0.20, hov?0.32:0.27, 1);
-        ui::drawLabel(renderer, h.textX, h.textY, layout.fontMedium(), h.text, 0.9,0.92,0.98);
+        drawUIRect(renderer, h.bgRect, Color{hov?0.23:0.19, hov?0.24:0.20, hov?0.32:0.27});
+        ui::drawLabel(renderer, h.textX, h.textY, layout.fontMedium(), h.text, Color{0.9, 0.92, 0.98});
     }
     for (auto& s : lyt.statics) {
         double sc = s.fontScale != 0 ? s.fontScale : layout.fontBody();
-        ui::drawLabel(renderer, s.x, s.y, sc, ui::fitText(s.text, sc, px + layout.rightPanelW() - s.x - layout.wPct(6)), s.r, s.g, s.b);
+        ui::drawLabel(renderer, s.x, s.y, sc, ui::fitText(s.text, sc, px + layout.rightPanelW() - s.x - layout.wPct(6)), s.color);
     }
     for (auto& ln : lyt.lines) {
-        drawUILine(renderer, ln.x0, ln.y0, ln.x1, ln.y1, ln.r, ln.g, ln.b, ln.a, 1);
+        drawUILine(renderer, ln.x0, ln.y0, ln.x1, ln.y1, ln.color);
     }
     for (auto& f : lyt.fields) {
         bool active = editor.isEditingField() && editor.getEditFieldName()==f.name && editor.getEditPartId()==f.partId;
         ui::drawTextField(renderer, f.rect, f.value, active ? editor.fieldEdit() : nullptr, layout.winH, layout.uiScale);
         if (f.name=="multiMass") {
-            drawText(renderer, px+layout.wPct(100)+layout.wPct(4), f.labelY+layout.hPct(2), layout.fontTiny(), "(set all)", 0.5,0.51,0.55,1);
+            drawText(renderer, px+layout.wPct(100)+layout.wPct(4), f.labelY+layout.hPct(2), layout.fontTiny(), "(set all)", Color{0.5, 0.51, 0.55});
         }
     }
     for (auto& r : lyt.rows) {
@@ -82,12 +80,11 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
         if (under) editor.setUiHover(r.type, r.id);   // highlights the item in the canvas
         const bool canvasHov = editor.canvasHoverType()==r.type && editor.canvasHoverId()==r.id;
         const bool hov = under || sel || canvasHov;
-        if (hov) drawUIRect(renderer, r.rect.x, r.rect.y, r.rect.w, r.rect.h, sel?0.28:0.20, sel?0.35:0.21, sel?0.45:0.28,1);
-        double ir, ig, ib; rowIcon(editor, r.type, r.id, ir, ig, ib);
-        drawUIRect(renderer, r.rect.x+layout.wPct(2), r.rect.y+layout.hPct(3), layout.wPct(8), layout.hPct(8), ir, ig, ib, 1);
+        if (hov) drawUIRect(renderer, r.rect, Color{sel?0.28:0.20, sel?0.35:0.21, sel?0.45:0.28});
+        drawUIRect(renderer, r.rect.x+layout.wPct(2), r.rect.y+layout.hPct(3), layout.wPct(8), layout.hPct(8), rowIcon(editor, r.type, r.id));
         const double fs = layout.fontSmall();
         drawText(renderer, r.rect.x+layout.wPct(14), r.rect.y+layout.hPct(4), fs,
-                 ui::fitText(r.displayLabel, fs, r.rect.w - layout.wPct(16)), hov?0.95:0.78,0.78,0.80,1);
+                 ui::fitText(r.displayLabel, fs, r.rect.w - layout.wPct(16)), Color{hov?0.95:0.78, 0.78, 0.80});
     }
 
     // Draw buttons

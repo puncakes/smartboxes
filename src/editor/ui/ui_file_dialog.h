@@ -17,7 +17,6 @@ public:
     FileDialog();
 
     bool isVisible() const { return _visible; }
-    bool isSaveDialog() const { return _visible && _save; }
     FileDialogPurpose purpose() const { return _purpose; }
 
     void show(bool save, FileDialogPurpose p);
@@ -26,7 +25,6 @@ public:
     // Last confirmed path per purpose (relative default until first confirm).
     const std::string& designFilename() const { return state(FileDialogPurpose::Design).lastPath; }
     void setLastPath(FileDialogPurpose p, const std::string& path) { state(p).lastPath = path; }
-    const std::string& fitnessFilename() const { return state(FileDialogPurpose::Fitness).lastPath; }
 
     void render(Renderer& renderer, const LayoutMetrics& lm);
     // All handlers consume input while visible. On confirm they set outPath

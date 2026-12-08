@@ -1,4 +1,6 @@
 #include "editor/ui/ui_text.h"
+#include <sstream>
+#include <iomanip>
 #include <unordered_map>
 #include <array>
 
@@ -261,6 +263,19 @@ void drawUIRectOutline(Renderer& r, double x, double y, double w, double h,
 void drawUILine(Renderer& r, double x1,double y1,double x2,double y2,
                 double cr,double cg,double cb,double ca, double thickness) {
     r.drawLine(Vec2(x1,y1), Vec2(x2,y2), cr,cg,cb,ca, thickness);
+}
+
+std::string formatFixed(double v, int prec) {
+    std::ostringstream o;
+    o << std::fixed << std::setprecision(prec) << v;
+    return o.str();
+}
+
+std::string trimmed(const std::string& s) {
+    const char* ws = " \t\r\n";
+    size_t b = s.find_first_not_of(ws);
+    if (b == std::string::npos) return {};
+    return s.substr(b, s.find_last_not_of(ws) - b + 1);
 }
 
 } // namespace mech

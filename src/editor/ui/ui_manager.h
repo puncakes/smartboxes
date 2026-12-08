@@ -43,7 +43,6 @@ public:
     void showTerrainSaveDialog() { _openMenu = OpenMenu::None; _fileDialog.show(true, FileDialogPurpose::Terrain); }
     void showTerrainLoadDialog() { _openMenu = OpenMenu::None; _fileDialog.show(false, FileDialogPurpose::Terrain); }
     void showFitnessEditor() { _openMenu = OpenMenu::None; applyEditBuffer(); _fitnessEditor.show(); }
-    bool isFitnessEditorVisible() const { return _fitnessEditor.isVisible(); }
     bool isDialogVisible() const { return _fileDialog.isVisible(); }
     // Unsaved-changes prompt; the choice is routed to Editor::resolveUnsavedPrompt.
     void showUnsavedPrompt(const std::string& message) { _openMenu = OpenMenu::None; applyEditBuffer(); _confirmDialog.show(message); }
@@ -61,9 +60,8 @@ public:
     void applyEditBuffer(); // delegates to Editor
 
     // Right panel tabs
-    RightTab rightTab() const { return _rightTab; }
     void showRenderTab() { _openMenu = OpenMenu::None; applyEditBuffer(); _rightTab = RightTab::Render; }
-    void showPropertiesTab() { _rightTab = RightTab::Robot; }
+    void showTab(RightTab t) { applyEditBuffer(); _rightTab = t; }
     void showTerrainTab() { applyEditBuffer(); _rightTab = RightTab::Terrain; }
     void showRobotTabIfTerrain() { if (_rightTab == RightTab::Terrain) { applyEditBuffer(); _rightTab = RightTab::Robot; } }
     void setDesignFilename(const std::string& path) { _fileDialog.setLastPath(FileDialogPurpose::Design, path); }
@@ -84,9 +82,6 @@ public:
 
     // Rendering – pushes UI and renders all panels. Caller must have not pushed UI yet.
     void render();
-
-    // Hit test for any UI area
-    bool isPointOverUI(double mx,double my) const;
 
 private:
     Renderer* _renderer = nullptr;
@@ -127,7 +122,6 @@ private:
     void setPanelCollapsed(PanelSide side, bool collapsed);
     void renderPanelControls(const LayoutMetrics& lm);
 
-    void closeDialogs();
     bool activeFieldRect(UIRect& out) const;   // rect of the field being edited
     void tabField(int dir);                    // commit and move to next/prev field
     void updateFieldValidity();

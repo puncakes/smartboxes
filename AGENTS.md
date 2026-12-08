@@ -25,7 +25,9 @@ cmake -S . -B build && cmake --build build -j
 - No test suite; verify by building and running (headless mode is the quickest smoke test).
   Visual check without interacting: `./build/neuralmech --design X --terrain-gen stairs --screenshot out.png [--screenshot-run --screenshot-frames 300]`; `--screenshot-select ID[:HANDLE:DX:DY]` pre-selects a part (and simulates dragging a resize/rotate/vertex handle; ids in `editor_handles.cpp`); `tID[:DX:DY]` does the same for a thruster's rotate handle, `jID[:DX:DY]` for a piston/wheel axis handle; `xID`/`yID`/`sID` select a contact sensor / ray sensor / scanner.
   `--check-design F` prints a design's input/output channels and its re-saved JSON (round-trip checks).
+  `--screenshot-tab robot|train|terrain|render` and `--screenshot-menu file|edit|simulate|view|terrain` show a right-panel tab / open a top menu.
   `--screenshot-tooltip NAME` shows the tooltip of that properties field or button id as if hovered; a trailing `:open` on `--screenshot-select` opens the parent chooser.
+- UI colours: use the named `Theme::` colours (`Color` in `editor/ui/ui_types.h`) and the `Color` / `UIRect` overloads of `drawUIRect` / `drawUIRectOutline` / `drawUILine` / `drawText` (`ui_text.h`); `ui::mousePos()` gives the cursor in UI space. Top-menu items are `{label, action}` entries in `MenuBar::items()` (`ui_menu_bar.cpp`).
 - Hover tooltips live in `editor/ui/ui_help.cpp`: `fieldHelp` (properties text fields, by field name), `buttonHelp` (properties buttons, by id), `renderWidgetHelp` (Render tab), `fitnessButtonHelp` (fitness editor). Add an entry when adding a field or button.
 
 ## Layout (`src/`)

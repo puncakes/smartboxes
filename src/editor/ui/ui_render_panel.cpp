@@ -18,22 +18,22 @@ void RenderPanel::render(Renderer& renderer, const LayoutMetrics& lm, const Rend
     for (auto& w : lyt.widgets) {
         switch (w.kind) {
             case Kind::Header: {
-                ui::fillRect(renderer, w.rect, 0.19,0.20,0.27,1);
+                drawUIRect(renderer, w.rect, Color{0.19, 0.20, 0.27});
                 double ts = lm.fontMedium();
                 double ty = w.rect.y + (w.rect.h - 7*ts)*0.5;
-                ui::drawLabel(renderer, w.rect.x + lm.wPct(6), ty, ts, std::string(w.on ? "- " : "+ ") + w.label, 0.9,0.92,0.98);
+                ui::drawLabel(renderer, w.rect.x + lm.wPct(6), ty, ts, std::string(w.on ? "- " : "+ ") + w.label, Color{0.9, 0.92, 0.98});
                 break;
             }
             case Kind::Label: {
                 if (w.id == "deadHint") {
                     double tt = lm.fontTiny();
                     ui::drawLabel(renderer, w.rect.x, w.rect.y + (w.rect.h - 7*tt)*0.5, tt,
-                                  ui::fitText(w.label, tt, w.rect.w), 0.5,0.51,0.55);
+                                  ui::fitText(w.label, tt, w.rect.w), Color{0.5, 0.51, 0.55});
                     break;
                 }
                 double ts = lm.fontSmall();
                 ui::drawLabel(renderer, w.rect.x, w.rect.y + (w.rect.h - 7*ts)*0.5, ts,
-                              ui::fitText(w.label, ts, w.rect.w - 4), 0.7,0.71,0.76);
+                              ui::fitText(w.label, ts, w.rect.w - 4), Theme::LabelText);
                 break;
             }
             case Kind::Checkbox:
@@ -58,11 +58,10 @@ void RenderPanel::render(Renderer& renderer, const LayoutMetrics& lm, const Rend
         double f = std::clamp(_scroll / maxScroll, 0.0, 1.0);
         double bx = lyt.clip.x + lyt.clip.w - lm.wPct(4);
         double by = lyt.clip.y + lyt.clip.h - barH - f * (lyt.clip.h - barH);
-        drawUIRect(renderer, bx, by, lm.wPct(2.5), barH, 0.35,0.37,0.45,0.8);
+        drawUIRect(renderer, bx, by, lm.wPct(2.5), barH, Color{0.35, 0.37, 0.45, 0.8});
     }
     // Tooltips for checkboxes / cycle buttons / buttons.
-    double mx, my; glfwGetCursorPos(renderer.window(), &mx, &my);
-    const double uiY = lm.winH - my;
+    const auto [mx, uiY] = ui::mousePos(renderer, lm.winH);
     std::string hovered;
     if (allowTooltip && _dragId.empty())
         for (auto& w : lyt.widgets)

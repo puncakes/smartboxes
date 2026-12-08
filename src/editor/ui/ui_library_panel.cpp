@@ -78,15 +78,15 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
     double panelY0 = layout.statusH();
     double panelH = layout.winH - layout.topBarH() - layout.statusH();
 
-    drawUIRect(renderer, px, panelY0, pw, panelH, Theme::PanelBgR, Theme::PanelBgG, Theme::PanelBgB, 1.0);
-    drawUIRectOutline(renderer, px, panelY0, pw, panelH, Theme::PanelBorderR, Theme::PanelBorderG, Theme::PanelBorderB,1,1);
+    drawUIRect(renderer, px, panelY0, pw, panelH, Theme::PanelBg);
+    drawUIRectOutline(renderer, px, panelY0, pw, panelH, Theme::PanelBorder);
 
     double curY = pyTop - layout.gapL() - layout.gapS();
-    drawText(renderer, px+layout.wPct(10), curY, layout.fontTitle(), "Parts Library", 0.95,0.96,0.98,1);
+    drawText(renderer, px+layout.wPct(10), curY, layout.fontTitle(), "Parts Library", Theme::TitleText);
     curY -= layout.gapXS();
-    drawUILine(renderer, px+layout.wPct(8), curY, px+pw-layout.wPct(8), curY, 0.22,0.23,0.27,1,1);
+    drawUILine(renderer, px+layout.wPct(8), curY, px+pw-layout.wPct(8), curY, Color{0.22, 0.23, 0.27});
     curY -= layout.gapM();
-    drawText(renderer, px+layout.wPct(8), curY, layout.fontSmall(), "Search:", 0.68,0.70,0.74,1);
+    drawText(renderer, px+layout.wPct(8), curY, layout.fontSmall(), "Search:", Color{0.68, 0.70, 0.74});
     curY -= layout.gapM() + layout.gapS();
 
     // Use single source layout for everything below
@@ -100,22 +100,21 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
                           layout.winH, layout.uiScale, "Filter parts...");
         if (!_searchQuery.empty()){
             UIRect clearBtn = lyt.clearButton;
-            drawText(renderer, clearBtn.x+layout.wPct(2), clearBtn.y+layout.hPct(2), layout.fontSmall(), "x", 0.6,0.6,0.65,1);
+            drawText(renderer, clearBtn.x+layout.wPct(2), clearBtn.y+layout.hPct(2), layout.fontSmall(), "x", Color{0.6, 0.6, 0.65});
         }
     }
 
     // Draw categories/rows from layout
     for (auto& cat : lyt.categories) {
         if (cat.headerVisible) {
-            double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
-            double uiY = layout.winH - my;
+            const auto [mx, uiY] = ui::mousePos(renderer, layout.winH);
             bool hov = cat.headerRect.contains(mx, uiY) && mx < px+pw && uiY < lyt.contentTopY && uiY > lyt.contentBottomY;
-            if (hov) drawUIRect(renderer, cat.headerRect.x, cat.headerRect.y, cat.headerRect.w, cat.headerRect.h, 0.205,0.215,0.28,1);
-            else drawUIRect(renderer, cat.headerRect.x, cat.headerRect.y, cat.headerRect.w, cat.headerRect.h, 0.185,0.195,0.255,1);
+            if (hov) drawUIRect(renderer, cat.headerRect, Color{0.205, 0.215, 0.28});
+            else drawUIRect(renderer, cat.headerRect, Color{0.185, 0.195, 0.255});
             std::string arrow = cat.collapsed ? ">" : "v";
-            drawText(renderer, cat.headerRect.x+layout.wPct(4), cat.headerRect.y + (cat.headerRect.h - 7*layout.fontSmall())*0.5, layout.fontSmall(), arrow, 0.68,0.70,0.74,1);
-            drawText(renderer, cat.headerRect.x+layout.wPct(14), cat.headerRect.y + (cat.headerRect.h - 7*layout.fontSmall())*0.5, layout.fontSmall(), cat.name + " ("+std::to_string(cat.items.size())+")", 0.88,0.90,0.96,1);
-            drawUILine(renderer, cat.headerRect.x, cat.headerRect.y, cat.headerRect.x+cat.headerRect.w, cat.headerRect.y, Theme::SubBorderR, Theme::SubBorderG, Theme::SubBorderB,1,0.8);
+            drawText(renderer, cat.headerRect.x+layout.wPct(4), cat.headerRect.y + (cat.headerRect.h - 7*layout.fontSmall())*0.5, layout.fontSmall(), arrow, Color{0.68, 0.70, 0.74});
+            drawText(renderer, cat.headerRect.x+layout.wPct(14), cat.headerRect.y + (cat.headerRect.h - 7*layout.fontSmall())*0.5, layout.fontSmall(), cat.name + " ("+std::to_string(cat.items.size())+")", Color{0.88, 0.90, 0.96});
+            drawUILine(renderer, cat.headerRect.x, cat.headerRect.y, cat.headerRect.x+cat.headerRect.w, cat.headerRect.y, Theme::SubBorder, 0.8);
         }
         if (cat.collapsed) continue;
         for (size_t i=0;i<cat.items.size();++i) {
@@ -123,22 +122,19 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
             UIRect row = cat.rowRects[i];
             bool rowVisible = cat.rowVisible[i];
             if (!rowVisible) continue;
-            double mx,my; glfwGetCursorPos(renderer.window(), &mx,&my);
-            double uiY = layout.winH - my;
+            const auto [mx, uiY] = ui::mousePos(renderer, layout.winH);
             bool hover = row.contains(mx, uiY) && mx < px+pw && uiY < lyt.contentTopY && uiY > lyt.contentBottomY;
             bool isActive = (!isSimRunning && it.tool == currentTool &&
                              (it.tool != Tool::PlacePreset || it.id == activePreset));
             if (isActive){
-                drawUIRect(renderer, row.x, row.y, row.w, row.h, Theme::BtnActiveR, Theme::BtnActiveG, Theme::BtnActiveB,1);
+                drawUIRect(renderer, row, Theme::BtnActive);
             } else if (hover){
-                drawUIRect(renderer, row.x, row.y, row.w, row.h, Theme::BtnHoverR, Theme::BtnHoverG, Theme::BtnHoverB,1);
+                drawUIRect(renderer, row, Theme::BtnHover);
             } else {
-                drawUIRect(renderer, row.x, row.y, row.w, row.h, Theme::PanelBg2R, Theme::PanelBg2G, Theme::PanelBg2B,1);
+                drawUIRect(renderer, row, Theme::PanelBg2);
             }
-            drawUIRectOutline(renderer, row.x, row.y, row.w, row.h, Theme::BtnBorderR, Theme::BtnBorderG, Theme::BtnBorderB,0.9,1);
-            double iconColR, iconColG, iconColB;
-            libraryItemColor(it.id, iconColR, iconColG, iconColB);
-            drawUIRect(renderer, row.x+layout.wPct(4), row.y + (row.h - layout.hPct(10))*0.5, layout.wPct(9), layout.hPct(9), iconColR,iconColG,iconColB,1);
+            drawUIRectOutline(renderer, row, Theme::BtnBorder.withAlpha(0.9));
+            drawUIRect(renderer, row.x+layout.wPct(4), row.y + (row.h - layout.hPct(10))*0.5, layout.wPct(9), layout.hPct(9), libraryItemColor(it.id));
             // Text is truncated to the row so it never spills into the canvas.
             const double textX = row.x+layout.wPct(18);
             double scW = 0;
@@ -146,20 +142,20 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
                 std::string sc = "["+it.shortcut+"]";
                 double fs = layout.fontTiny();
                 scW = measureText(sc, fs) + layout.wPct(6);
-                drawText(renderer, row.x+row.w - scW + layout.wPct(2), row.y + (row.h - 7*fs)*0.5 + layout.hPct(1), fs, sc, 0.58,0.60,0.66,1);
+                drawText(renderer, row.x+row.w - scW + layout.wPct(2), row.y + (row.h - 7*fs)*0.5 + layout.hPct(1), fs, sc, Color{0.58, 0.60, 0.66});
             }
             drawText(renderer, textX, row.y + row.h - 7*layout.fontSmall() - layout.hPct(2), layout.fontSmall(),
-                     ui::fitText(it.label, layout.fontSmall(), row.x + row.w - scW - textX - layout.wPct(2)), 0.92,0.93,0.96,1);
+                     ui::fitText(it.label, layout.fontSmall(), row.x + row.w - scW - textX - layout.wPct(2)), Color{0.92, 0.93, 0.96});
             drawText(renderer, textX, row.y + layout.gapXS(), layout.fontTiny(),
-                     ui::fitText(it.description, layout.fontTiny(), row.x + row.w - textX - layout.wPct(4)), 0.53,0.55,0.60,1);
+                     ui::fitText(it.description, layout.fontTiny(), row.x + row.w - textX - layout.wPct(4)), Color{0.53, 0.55, 0.60});
         }
     }
 
     if (lyt.contentTopY - lyt.finalY < lyt.visibleH){
-        drawText(renderer, px+layout.wPct(8), panelY0+layout.gapS(), layout.fontTiny(), "Click to select tool", 0.44,0.45,0.51,1);
+        drawText(renderer, px+layout.wPct(8), panelY0+layout.gapS(), layout.fontTiny(), "Click to select tool", Color{0.44, 0.45, 0.51});
     }
     if (lyt.hasScrollbar){
-        drawUIRect(renderer, lyt.scrollbarThumb.x, lyt.scrollbarThumb.y, lyt.scrollbarThumb.w, lyt.scrollbarThumb.h, 0.32,0.33,0.38,1);
+        drawUIRect(renderer, lyt.scrollbarThumb, Color{0.32, 0.33, 0.38});
     }
 }
 
