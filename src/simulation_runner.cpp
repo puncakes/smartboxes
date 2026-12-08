@@ -142,7 +142,7 @@ double SimulationRunner::evaluateOn(PhysicsWorld& world, const INetwork& net, co
     terrain.instantiate(world);
     Robot r(_inputCount, _outputCount);
     r.setNetwork(net.clone());
-    r.buildFromDesignOffset(world, _design, terrain.spawnOffset(_design), 0);
+    r.buildFromDesignOffset(world, _design, terrain.spawnOffset(_design), 0, 0, terrain.finishX);
     const int steps = FitnessConfig::episodeSteps(_config.duration, _config.timeStep);
     for (int i = 0; i < steps; ++i) {
         r.applyOutputs(r.network().compute(r.getInputs()));
@@ -171,7 +171,7 @@ void SimulationRunner::rebuildFromGa() {
         for (size_t i = _worldBegin[s]; i < _worldBegin[s + 1]; ++i) {
             Robot r(_inputCount, _outputCount);
             r.setNetwork(_strategy->networkAt(i).clone());
-            r.buildFromDesignOffset(*_worlds[s], _design, spawn, (int)i, (int)(i - _worldBegin[s]));
+            r.buildFromDesignOffset(*_worlds[s], _design, spawn, (int)i, (int)(i - _worldBegin[s]), _terrain.finishX);
             _population.push_back(std::move(r));
         }
     }
@@ -183,7 +183,7 @@ void SimulationRunner::rebuildPlayback() {
     _population.clear();
     Robot r(_inputCount, _outputCount);
     r.setNetwork(_playbackNet->clone());
-    r.buildFromDesignOffset(*_worlds[0], _design, _terrain.spawnOffset(_design), 0);
+    r.buildFromDesignOffset(*_worlds[0], _design, _terrain.spawnOffset(_design), 0, 0, _terrain.finishX);
     _population.push_back(std::move(r));
 }
 

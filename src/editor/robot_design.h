@@ -14,10 +14,21 @@ inline Vec2 toLocalSpace(Vec2 worldDelta, double bodyAngle) {
 }
 
 // Editable robot blueprint
+// Material presets fill friction/restitution (and a density hint for "auto mass").
+// Editing friction or restitution by hand switches a part to Custom.
+enum class PartMaterial { Custom, Rubber, Metal, Wood, Ice };
+constexpr int kPartMaterialCount = 5;
+const char* partMaterialName(PartMaterial m);
+PartMaterial partMaterialFromName(const std::string& s);
+// Friction, restitution and density (kg/m^2) of a preset (Custom returns false).
+bool partMaterialValues(PartMaterial m, double& friction, double& restitution, double& density);
+
 struct DesignPart {
     int id = -1;
-    enum Shape { Box, Circle } shape = Box;
-    double width = 0.6;   // for Box
+    // Capsule: width = full length (caps included), height = diameter.
+    // Polygon: convex, `verts` in part-local coordinates (3..8 points).
+    enum Shape { Box, Circle, Capsule, Polygon } shape = Box;
+    double width = 0.6;   // for Box / Capsule
     double height = 0.4;
     double radius = 0.5;  // for Circle
     double mass = 1.0;
@@ -26,13 +37,32 @@ struct DesignPart {
     Vec2 pos = Vec2(0, 1);
     double angle = 0.0; // radians
     std::string name;
+    PartMaterial material = PartMaterial::Custom;
+    std::vector<Vec2> verts; // Polygon only
 
     bool contains(Vec2 worldPoint) const;
+    double area() const;
+    // Radius of the smallest circle around pos containing the shape.
+    double boundRadius() const;
+    // Axis-aligned half-extents of the rotated shape.
+    Vec2 halfExtents() const;
+    // Regular polygon with `sides` corners fitted to width x height.
+    void makeRegularPolygon(int sides);
     Vec2 getSize() const { return Vec2(width, height); }
 };
 
 struct DesignJoint {
+    // Hinge: revolute. Piston: B slides along `axisAngle` (A-local) without rotating.
+    // Wheel: B spins freely and rides a suspension along `axisAngle`.
+    enum class Type { Hinge, Piston, Wheel };
+    // Speed: output = motor speed. Servo: output = target position (P controller).
+    // Spring: spring-damper; the output shifts its rest position (wheel: the
+    //         spring is the suspension and the output drives the motor if enabled).
+    // Passive: spring only (if springHz > 0), no motor, no network output.
+    enum class Control { Speed, Servo, Spring, Passive };
     int id = -1;
+    Type type = Type::Hinge;
+    Control control = Control::Speed;
     int bodyA = -1;
     int bodyB = -1;
     Vec2 anchor = Vec2(0,0); // world anchor at creation
@@ -46,7 +76,31 @@ struct DesignJoint {
     // Angle limits (rad) relative to the design pose.
     bool limitEnabled = false;
     double lowerAngle = -1.2, upperAngle = 1.2;
+    // Piston / Wheel
+    double axisAngle = M_PI / 2;                       // slide axis in A's frame (rad), default up
+    double lowerTranslation = -0.2, upperTranslation = 0.2; // piston stroke / wheel travel (m)
+    // Servo gain: motor speed = servoGain * error (clamped to maxMotorSpeed).
+    double servoGain = 10.0;
+    // Spring (Spring mode, and wheel suspension).
+    double springHz = 4.0, springDamping = 0.7;
+    // Joint snaps when its reaction force exceeds this (N). 0 = unbreakable.
+    double breakForce = 0.0;
+    // Extra input: motor torque/force as a fraction of maxForce.
+    bool senseLoad = false;
+
+    bool hasOutput() const { return control != Control::Passive; }
+    // Whether the Box2D motor runs. Speed keeps the legacy "enabled" flag.
+    bool physicalMotor() const {
+        switch (control) {
+            case Control::Speed: return motorEnabled;
+            case Control::Servo: return true;
+            case Control::Spring: return type == Type::Wheel && motorEnabled;
+            default: return false;
+        }
+    }
 };
+const char* jointTypeName(DesignJoint::Type t);
+const char* jointControlName(DesignJoint::Control c);
 
 struct DesignThruster {
     int id = -1;
@@ -54,6 +108,14 @@ struct DesignThruster {
     Vec2 localOffset = Vec2(0,0);
     Vec2 localDirection = Vec2(0,1);
     double maxForce = 12.0;
+    // Continuous: output = throttle. Impulse: output > 0 fires `impulse` (N*s)
+    // once, then waits `cooldown` seconds (a jump actuator).
+    enum class Mode { Continuous, Impulse };
+    Mode mode = Mode::Continuous;
+    double impulse = 4.0;
+    double cooldown = 1.0;
+    // Gimbal: extra output steers the nozzle +-gimbalRange (rad). 0 = fixed.
+    double gimbalRange = 0.0;
 };
 
 struct DesignSensor {
@@ -61,6 +123,21 @@ struct DesignSensor {
     int body = -1;        // host part id this sensor attaches to
     Vec2 localOffset = Vec2(0,0); // offset from host body center
     double radius = 0.25; // sensor circle radius
+    // Extra inputs (each adds one or two network inputs).
+    bool senseForce = false;   // host's ground contact force / robot weight, [0,1]
+    bool senseSlope = false;   // slope of the surface the host touches, [-1,1]
+    bool senseHeight = false;  // host height above terrain / kGroundProbeRange, [0,1]
+    bool senseAccel = false;   // host acceleration (x, y) in the chest frame (2 inputs)
+    // Grip actuator on the host part (adds one output).
+    //   Friction: host friction = lerp(gripMinFriction, gripMaxFriction, output).
+    //   Sticky: output > 0 while touching ground welds the host to it; the weld
+    //           breaks above gripMaxForce (N).
+    enum class Grip { None, Friction, Sticky };
+    Grip grip = Grip::None;
+    double gripMinFriction = 0.05, gripMaxFriction = 1.5;
+    double gripMaxForce = 80.0;
+
+    int extraInputs() const { return (senseForce?1:0) + (senseSlope?1:0) + (senseHeight?1:0) + (senseAccel?2:0); }
 };
 
 // Ray-cast "vision" sensor: a fan of `count` rays from a point on the host part.
@@ -75,6 +152,8 @@ struct DesignRaySensor {
     int count = 5;                 // number of rays (= network inputs)
     double range = 3.0;            // metres
     bool worldAligned = true;      // true: gimballed (angle is in world frame); false: rotates with host
+    // Two extra inputs per ray: hit is an obstacle / hit is past the finish line.
+    bool senseHitType = false;
 
     // World direction angle of ray i given the host's world angle.
     double rayAngle(int i, double hostAngle) const {
@@ -82,6 +161,32 @@ struct DesignRaySensor {
         if (count > 1) a += fov * ((double)i / (count - 1) - 0.5);
         return a;
     }
+};
+
+// Terrain scanner: `count` vertical probes spaced `spacing` apart, starting
+// `startAhead` in front of the host (world x). Each probe reports the terrain
+// height relative to the host, / range, in [-1,1] (-1 = nothing within range).
+struct DesignScanner {
+    int id = -1;
+    int body = -1;
+    Vec2 localOffset = Vec2(0,0);
+    int count = 5;
+    double spacing = 0.4;
+    double startAhead = 0.3;
+    double range = 2.0;  // probes look from host y + range down to host y - range
+};
+
+// Robot-wide network extras. All off by default (layout unchanged).
+struct BrainConfig {
+    int clockCount = 0;        // sin/cos pairs at clockHz * (1..count)
+    double clockHz = 1.0;
+    bool clockEvolve = false;  // extra output scales the clock rate in [0.5, 2]
+    int memoryCells = 0;       // outputs fed back as inputs next step
+    bool goalCompass = false;  // sin/cos to the finish line + distance
+    bool energyEnabled = false;
+    double energyCapacity = 200.0;  // J
+    double energyRegen = 5.0;       // J/s
+    double thrusterEnergy = 1.0;    // J per N*s of thrust
 };
 
 // Recompute a joint's per-body local anchors from its world anchor.
@@ -99,12 +204,15 @@ public:
     std::vector<DesignThruster> thrusters;
     std::vector<DesignSensor> sensors;
     std::vector<DesignRaySensor> raySensors;
+    std::vector<DesignScanner> scanners;
+    BrainConfig brain;
 
     int nextPartId = 0;
     int nextJointId = 0;
     int nextThrusterId = 0;
     int nextSensorId = 0;
     int nextRaySensorId = 0;
+    int nextScannerId = 0;
 
     std::string name = "CustomRobot";
     Vec2 gravity = Vec2(0, -9.81);
@@ -119,6 +227,10 @@ public:
     // Part operations
     int addBox(Vec2 pos, double w=0.6, double h=0.4, double mass=1.0);
     int addCircle(Vec2 pos, double r=0.5, double mass=1.0);
+    int addCapsule(Vec2 pos, double len=0.8, double diameter=0.25, double mass=1.0);
+    int addPolygon(Vec2 pos, int sides=5, double size=0.5, double mass=1.0);
+    // Copy of an existing part (new id), placed at pos.
+    int duplicatePart(const DesignPart& src, Vec2 pos);
     bool removePart(int id);
     DesignPart* findPart(int id);
     const DesignPart* findPart(int id) const;
@@ -151,6 +263,18 @@ public:
     DesignRaySensor* findRaySensor(int id);
     const DesignRaySensor* findRaySensor(int id) const;
     int pickRaySensor(Vec2 worldPos, double radius=0.3) const;
+
+    // Terrain scanner operations
+    int addScanner(int bodyId, Vec2 localOffset);
+    bool removeScanner(int id);
+    DesignScanner* findScanner(int id);
+    const DesignScanner* findScanner(int id) const;
+    int pickScanner(Vec2 worldPos, double radius=0.3) const;
+
+    // Insert a ready-made fragment attached to part `hostId` at world point `at`.
+    // Returns the id of the first new part (or -1).
+    enum class Preset { Tail, WheelPair, PistonLeg, SpringFoot };
+    int insertPreset(Preset p, int hostId, Vec2 at);
 
     // Helpers
     int inputCountNeeded() const; // size of buildInputLayout(*this) (robot/input_layout.h)

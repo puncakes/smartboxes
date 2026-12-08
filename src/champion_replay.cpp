@@ -23,7 +23,7 @@ void ChampionReplay::rebuild(const SimulationRunner& runner) {
 
     _robot = std::make_unique<Robot>(runner.inputCount(), runner.outputCount());
     _robot->setNetwork(runner.champion()->clone());
-    _robot->buildFromDesignOffset(_world, runner.design(), runner.terrain().spawnOffset(runner.design()), 0);
+    _robot->buildFromDesignOffset(_world, runner.design(), runner.terrain().spawnOffset(runner.design()), 0, 0, runner.terrain().finishX);
     _seenVersion = runner.championVersion();
     _t = 0.0;
 }

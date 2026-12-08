@@ -4,6 +4,7 @@
 #include "util/thread_pool.h"
 #include "terrain/terrain.h"
 #include "terrain/terrain_generator.h"
+#include "robot/input_layout.h"
 #include <iostream>
 #include <algorithm>
 #include <cstdio>
@@ -66,6 +67,19 @@ int main(int argc, char** argv) {
         else if (arg == "--screenshot-select" && i + 1 < argc) screenshotSelect = argv[++i];
         else if (arg == "--duration" && i + 1 < argc) headlessConfig.duration = std::max(0.5, std::stod(argv[++i]));
         else if (arg == "--population" && i + 1 < argc) headlessConfig.population = std::max(2, std::stoi(argv[++i]));
+        else if (arg == "--check-design" && i + 1 < argc) {
+            // Print a design's network channels to stderr and its re-serialized JSON to stdout.
+            RobotDesign d;
+            if (!d.loadFromFile(argv[++i])) return 1;
+            const auto in = buildInputLayout(d);
+            const auto out = buildOutputLayout(d);
+            std::cerr << "inputs " << in.size() << " (network " << std::max(4, d.inputCountNeeded()) << ")\n";
+            for (auto& c : in) std::cerr << "  in  " << c.name << "\n";
+            std::cerr << "outputs " << out.size() << " (network " << std::max(1, d.outputCountNeeded()) << ")\n";
+            for (auto& c : out) std::cerr << "  out " << c.name << "\n";
+            std::cout << d.toJsonString();
+            return 0;
+        }
         else if (arg == "--help" || arg == "-h") {
             std::cout << "NeuralMech CPP - NEAT Robot Evolution (OpenGL)\n"
                       << "Usage: neuralmech [options]\n"
@@ -94,6 +108,8 @@ int main(int argc, char** argv) {
                       << "  --screenshot-frames N  Frames before the screenshot (default 60)\n"
                       << "  --screenshot-run Start a run before taking the screenshot\n"
                       << "  --screenshot-select ID[:H:DX:DY]  Select part ID (and drag handle H by DX,DY); tID[:DX:DY] = thruster\n"
+                      << "  --check-design F Print the design's network inputs/outputs (stderr) and its\n"
+                      << "                   re-saved JSON (stdout), then exit\n"
                       << "  --fitness FILE   Fitness config JSON for --headless (default: max height x10)\n"
                       << "  --duration S     Episode length in seconds (default 7)\n"
                       << "  --population N   Population size for --headless (default 150)\n"

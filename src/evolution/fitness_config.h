@@ -14,8 +14,8 @@ enum class FitnessTermType {
     ForwardDistance, MaxForwardDistance, AvgForwardVelocity, TargetSpeed,
     MaxHeight, AvgHeight, Upright,
     SurvivalTime, FallPenalty,
-    JointEffort, ThrusterUsage,
-    AngularJitter, VerticalBounce, FootContact,
+    JointEffort, ThrusterUsage, EnergyUsed,
+    AngularJitter, VerticalBounce, FootContact, JointsBroken, GripTime,
     // Terrain
     CourseProgress, FinishBonus, Stuck, ChestContact,
 };
@@ -62,6 +62,9 @@ struct FitnessSample {
     double startX = 0.0;        // course start (spawn x)
     double finishX = NAN;       // course finish line (NAN = none)
     bool chestContact = false;  // chest touching terrain
+    double energyUsed = 0.0;    // J spent this step (energy budget on)
+    int jointsBroken = 0;       // joints broken so far this episode
+    bool gripping = false;      // a sticky grip weld is holding
 };
 
 // Accumulated per robot per episode.
@@ -85,6 +88,9 @@ struct FitnessStats {
     double stuckTime = 0.0;         // seconds spent in windows without progress
     double windowStartTime = 0.0, windowStartMaxX = 0.0;
     int chestContactSteps = 0;
+    double energyUsed = 0.0;
+    int jointsBroken = 0;
+    int gripSteps = 0;
 };
 
 struct FitnessConfig {

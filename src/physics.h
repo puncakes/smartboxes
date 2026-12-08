@@ -30,17 +30,30 @@ struct RayHit {
     bool hit = false;
     double fraction = 1.0;
     Vec2 point, normal;
+    bool obstacle = false; // hit a static Body (terrain obstacle) rather than a terrain chain
+};
+
+// Summary of a body's touches with static geometry (from Box2D contact data).
+struct GroundContact {
+    bool touching = false;
+    double normalImpulse = 0.0; // summed over manifold points (N*s per step)
+    Vec2 normal = Vec2(0, 1);   // average surface normal, pointing out of the ground
+    Vec2 point;                 // a contact point (world)
+    b2BodyId ground = {};       // static body touched
 };
 
 // ---------------------------------------------------------------------------
 // Body — thin Box2D wrapper.
 // ---------------------------------------------------------------------------
 struct Body {
-    enum ShapeType { Circle, Box };
+    // Capsule: width = full length, height = diameter (along local x).
+    // Polygon: convex `verts` (local).
+    enum ShapeType { Circle, Box, Capsule, Polygon };
     ShapeType shape = Circle;
     double radius = 0.5;
     double width = 1.0;
     double height = 1.0;
+    std::vector<Vec2> verts;
 
     double mass = 1.0, invMass = 1.0;
     double inertia = 1.0, invInertia = 1.0;
@@ -68,9 +81,12 @@ struct Body {
 
     explicit Body(double m = 1.0) { setMass(m); }
 
+    double area() const;
+
     void setMass(double m) {
         mass = m;
         invMass = m > 0.0 ? 1.0 / m : 0.0;
+        // Approximate for capsule/polygon (Box2D computes the real inertia).
         const double I = (shape == Circle) ? 0.5 * mass * radius * radius
                                            : (1.0 / 12.0) * mass * (width * width + height * height);
         inertia = I;
@@ -87,13 +103,15 @@ struct Body {
 };
 
 // ---------------------------------------------------------------------------
-// Joint — revolute with motor
+// Joint — revolute (Hinge), prismatic (Piston), wheel, or weld (runtime grip).
 // ---------------------------------------------------------------------------
 struct Joint {
-    enum Type { Hinge };
+    enum Type { Hinge, Piston, Wheel, Weld };
     Type type = Hinge;
     Body* a = nullptr;
     Body* b = nullptr;
+    // Weld to static ground: b == nullptr and groundBody is used instead.
+    b2BodyId groundBody = {};
     Vec2 anchor, localAnchorA, localAnchorB;
     bool hasLocalAnchors = false;
     double maxForce = 60.0, maxMotorSpeed = 8.0, motorSpeed = 0.0;
@@ -101,7 +119,23 @@ struct Joint {
     // Angle limits relative to the pose at creation (b->angle - a->angle then).
     bool enableLimit = false;
     double lowerAngle = -1.0, upperAngle = 1.0;
+    // Piston / Wheel: axis in A's frame (rad) and translation limits (m).
+    double axisAngle = M_PI / 2;
+    double lowerTranslation = -0.2, upperTranslation = 0.2;
+    // Spring (hinge/piston: towards springTarget; wheel: suspension).
+    bool springEnabled = false;
+    double springHz = 4.0, springDamping = 0.7;
+    double springTarget = 0.0;  // rad (hinge, relative to rest pose) or m (piston)
+    double restAngle = 0.0;     // b->angle - a->angle at creation (set by addJoint)
+    bool broken = false;        // destroyed at runtime (break force / grip release)
     b2JointId b2jointId = {};
+
+    bool active() const;
+    // Joint position: hinge/wheel relative angle (rad, wrapped), piston translation (m).
+    double position() const;
+    double speed() const;        // rad/s or m/s
+    double motorLoad() const;    // current motor torque/force
+    double reactionForce() const; // |constraint force| (N)
 };
 
 // ---------------------------------------------------------------------------
@@ -112,6 +146,9 @@ struct Thruster {
     Vec2 localOffset, localDirection;
     double force = 0.0;
     double maxForce = 12.0;
+    double angleOffset = 0.0; // gimbal steering (rad), applied to localDirection
+    bool impulseMode = false; // force is display-only; the robot applies impulses itself
+    Vec2 worldDirection() const; // nozzle direction including the gimbal offset
 };
 
 // ---------------------------------------------------------------------------
@@ -136,7 +173,12 @@ public:
 
     Body* addBody(std::unique_ptr<Body> body);
     void removeBody(Body* body);
-    void addJoint(const Joint& joint);
+    // Returns the index into `joints`.
+    size_t addJoint(const Joint& joint);
+    // Destroy the Box2D joint but keep the entry (indices stay valid).
+    void breakJoint(size_t index);
+    // (Re)create a broken/inactive joint entry, e.g. a grip weld with new anchors.
+    void reviveJoint(size_t index);
     void addThruster(const Thruster& thruster);
     void clearDynamic();
     // Removes all static geometry (static Bodies and chains).
@@ -152,6 +194,8 @@ public:
     // population members and must stay invisible. Read-only; safe to call from
     // the thread that owns this world between steps.
     RayHit rayCast(Vec2 origin, Vec2 translation, uint64_t mask = kCatStatic) const;
+    // Touches between `body` and static geometry this step.
+    GroundContact groundContact(const Body& body) const;
 
     b2WorldId b2worldId() const { return _worldId; }
 

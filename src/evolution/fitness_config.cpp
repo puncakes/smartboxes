@@ -32,12 +32,18 @@ const std::vector<FitnessTermInfo>& fitnessTermCatalog() {
          "Mean |motor speed| / max motor speed across joints. Penalize for efficiency.", "Efficiency", false, "", -0.5, 0.0},
         {FitnessTermType::ThrusterUsage,      "thruster_usage",       "Thruster Usage",    "[0,1]",
          "Mean thrust / max thrust. Penalize to favour legged gaits over flying.", "Efficiency", false, "", -0.5, 0.0},
+        {FitnessTermType::EnergyUsed,         "energy_used",          "Energy Used",       "100 J",
+         "Energy spent by motors, thrusters and jumps (robot energy budget on), in 100 J. Penalize for efficiency.", "Efficiency", false, "", -0.5, 0.0},
         {FitnessTermType::AngularJitter,      "angular_jitter",       "Angular Jitter",    "rad/s",
          "Mean |chest angular velocity|. Penalize to reduce wobble and spinning.", "Stability", false, "", -0.1, 0.0},
         {FitnessTermType::VerticalBounce,     "vertical_bounce",      "Vertical Bounce",   "m/s",
          "Mean |chest vertical velocity|. Penalize for a smoother gait.", "Stability", false, "", -0.1, 0.0},
         {FitnessTermType::FootContact,        "foot_contact",         "Foot Contact",      "[0,1]",
          "Fraction of steps any contact sensor touches. 0 if no sensors.", "Stability", false, "", 0.5, 0.0},
+        {FitnessTermType::JointsBroken,       "joints_broken",        "Joints Broken",     "count",
+         "Joints that snapped (break force exceeded) during the episode. Use a negative weight.", "Stability", false, "", -2.0, 0.0},
+        {FitnessTermType::GripTime,           "grip_time",            "Grip Time",         "[0,1]",
+         "Fraction of steps a sticky grip holds onto the ground.", "Stability", false, "", 0.5, 0.0},
         {FitnessTermType::CourseProgress,     "course_progress",      "Course Progress",   "[0,1]",
          "Furthest x reached as a fraction of the way from spawn to the terrain's finish line. 0 if the terrain has none.", "Terrain", false, "", 10.0, 0.0},
         {FitnessTermType::FinishBonus,        "finish_bonus",         "Finish Bonus",      "[0,2]",
@@ -136,6 +142,9 @@ void FitnessConfig::accumulate(FitnessStats& s, const FitnessSample& in) const {
     s.sumAbsVy += std::fabs(in.chestVel.y);
     s.sumSpeedErr += std::fabs(in.chestVel.x - target);
     if (in.anyContact) s.contactSteps++;
+    s.energyUsed += in.energyUsed;
+    s.jointsBroken = std::max(s.jointsBroken, in.jointsBroken);
+    if (in.gripping) s.gripSteps++;
 }
 
 double FitnessConfig::termValue(const FitnessTerm& t, const FitnessStats& s) {
@@ -171,6 +180,9 @@ double FitnessConfig::termValue(const FitnessTerm& t, const FitnessStats& s) {
             return std::clamp(stuck / time, 0.0, 1.0);
         }
         case FitnessTermType::ChestContact:       return s.chestContactSteps / n;
+        case FitnessTermType::EnergyUsed:         return s.energyUsed / 100.0;
+        case FitnessTermType::JointsBroken:       return (double)s.jointsBroken;
+        case FitnessTermType::GripTime:           return s.gripSteps / n;
     }
     return 0.0;
 }

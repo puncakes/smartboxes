@@ -18,6 +18,8 @@ DesignIoCounts designIoCounts(const RobotDesign& d) {
         if (d.findPart(s.body)) ++c.sensors;
     for (auto& s : d.raySensors)
         if (d.findPart(s.body)) ++c.raySensors;
+    for (auto& s : d.scanners)
+        if (d.findPart(s.body)) ++c.scanners;
     return c;
 }
 
@@ -84,6 +86,106 @@ std::vector<InputChannel> buildInputLayout(const RobotDesign& d) {
     }
 
     if (!d.parts.empty()) add(K::GroundHeight, 0, "chest height");
+
+    // ---- Optional channels, appended so designs without them keep the old layout ----
+    {
+        int ji = 0;
+        for (auto& j : d.joints) {
+            if (!d.findPart(j.bodyA) || !d.findPart(j.bodyB)) continue;
+            if (j.senseLoad) add(K::JointLoad, ji, std::string(jointTypeName(j.type)) + std::to_string(j.id) + " load");
+            ++ji;
+        }
+    }
+    {
+        int si = 0;
+        for (auto& s : d.sensors) {
+            if (!d.findPart(s.body)) continue;
+            const std::string base = "sensor" + std::to_string(s.id);
+            if (s.senseForce)  add(K::ContactForce, si, base + " force");
+            if (s.senseSlope)  add(K::ContactSlope, si, base + " slope");
+            if (s.senseHeight) add(K::BodyHeight, si, base + " height");
+            if (s.senseAccel) { add(K::AccelX, si, base + " accel x"); add(K::AccelY, si, base + " accel y"); }
+            ++si;
+        }
+    }
+    {
+        int ri = 0;
+        for (auto& s : d.raySensors) {
+            if (!d.findPart(s.body)) continue;
+            if (s.senseHitType)
+                for (int k = 0; k < s.count; ++k) {
+                    const std::string base = "ray" + std::to_string(s.id) + "[" + std::to_string(k) + "]";
+                    add(K::RayHitObstacle, ri, base + " obstacle", k);
+                    add(K::RayHitFinish, ri, base + " finish", k);
+                }
+            ++ri;
+        }
+    }
+    {
+        int ci = 0;
+        for (auto& s : d.scanners) {
+            if (!d.findPart(s.body)) continue;
+            for (int k = 0; k < s.count; ++k)
+                add(K::ScannerHeight, ci, "scan" + std::to_string(s.id) + "[" + std::to_string(k) + "]", k);
+            ++ci;
+        }
+    }
+    const BrainConfig& b = d.brain;
+    for (int k = 0; k < b.clockCount; ++k) {
+        add(K::ClockSin, 0, "clock" + std::to_string(k + 1) + " sin", k);
+        add(K::ClockCos, 0, "clock" + std::to_string(k + 1) + " cos", k);
+    }
+    for (int k = 0; k < b.memoryCells; ++k) add(K::Memory, 0, "memory" + std::to_string(k), k);
+    if (b.goalCompass) {
+        add(K::CompassSin, 0, "goal sin");
+        add(K::CompassCos, 0, "goal cos");
+        add(K::CompassDist, 0, "goal dist");
+    }
+    if (b.energyEnabled) add(K::Energy, 0, "energy");
+    return L;
+}
+
+std::vector<OutputChannel> buildOutputLayout(const RobotDesign& d) {
+    using K = OutputChannel::Kind;
+    std::vector<OutputChannel> L;
+    // Legacy order first: one per joint (Passive ones have none), one per thruster.
+    {
+        int ji = 0;
+        for (auto& j : d.joints) {
+            if (!d.findPart(j.bodyA) || !d.findPart(j.bodyB)) continue;
+            if (j.hasOutput())
+                L.push_back({K::JointDrive, ji, std::string(jointTypeName(j.type)) + std::to_string(j.id) + " " +
+                                                jointControlName(j.control)});
+            ++ji;
+        }
+    }
+    {
+        int ti = 0;
+        for (auto& t : d.thrusters) {
+            if (!d.findPart(t.body)) continue;
+            L.push_back({K::ThrusterThrottle, ti, "thruster" + std::to_string(t.id) +
+                         (t.mode == DesignThruster::Mode::Impulse ? " fire" : " throttle")});
+            ++ti;
+        }
+    }
+    {
+        int ti = 0;
+        for (auto& t : d.thrusters) {
+            if (!d.findPart(t.body)) continue;
+            if (t.gimbalRange > 0) L.push_back({K::ThrusterGimbal, ti, "thruster" + std::to_string(t.id) + " gimbal"});
+            ++ti;
+        }
+    }
+    {
+        int si = 0;
+        for (auto& s : d.sensors) {
+            if (!d.findPart(s.body)) continue;
+            if (s.grip != DesignSensor::Grip::None) L.push_back({K::Grip, si, "sensor" + std::to_string(s.id) + " grip"});
+            ++si;
+        }
+    }
+    for (int k = 0; k < d.brain.memoryCells; ++k) L.push_back({K::Memory, k, "memory" + std::to_string(k)});
+    if (d.brain.clockCount > 0 && d.brain.clockEvolve) L.push_back({K::ClockRate, 0, "clock rate"});
     return L;
 }
 
