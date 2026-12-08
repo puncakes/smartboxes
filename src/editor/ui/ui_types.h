@@ -158,10 +158,29 @@ struct SimParams {
         c.es.rankNormalization = esRankNorm;
         c.es.hiddenSize = esHiddenSize;
         c.fitness = fitness;
-        // ES population must be even when mirrored
+        // ES population must be even when mirrored (applied here, not stored)
         if (c.strategy == EvoStrategyType::OpenAI_ES && c.es.mirroredSampling && (c.population % 2 == 1))
             c.population++;
         return c;
+    }
+    // Inverse of toEvolutionConfig for the training fields (not gravity/fitness).
+    void setTraining(const EvolutionConfig& c) {
+        strategy = c.strategy;
+        population = c.population;
+        duration = c.duration;
+        timeStep = c.timeStep;
+        generations = c.generations;
+        mutationChance = c.neat.mutationChance;
+        percentBreeding = c.neat.percentBreeding;
+        breedingPoolPct = c.neat.breedingPoolPercentage;
+        elitism = c.neat.elitism;
+        esLearningRate = c.es.learningRate;
+        esSigma = c.es.sigma;
+        esWeightDecay = c.es.weightDecay;
+        esMirrored = c.es.mirroredSampling;
+        esUseAdam = c.es.useAdam;
+        esRankNorm = c.es.rankNormalization;
+        esHiddenSize = c.es.hiddenSize;
     }
 };
 

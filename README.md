@@ -191,7 +191,14 @@ A visual editor to design custom robot morphologies and test them with physics:
 - **Canvas (center)**: mouse-driven design. Left-click to **select** body parts / hinges / thrusters, **drag** to move them. Right-drag to pan, scroll to zoom. **Drag-to-select** a marquee rectangle to select multiple parts at once; **Shift+click** toggles parts in the multi-selection.
 - **Toolbar (below menu)**: `Select | Box | Circle | Joint | Thruster | Delete | Save | Load | Run` — click a tool, then click the canvas. `Box`/`Circle` place new body parts; `Joint` creates a hinge between two bodies (two clicks); `Thruster` attaches a thruster to the clicked body.
 - **Top menu bar (text-based hierarchical menu)**: `File | Edit | Simulate | View`. Each opens a dropdown with sub-items:
-  - *File*: New, Save As..., Save (to the last saved/loaded file, `robot.json` by default), Load..., Quit (below a separator). New, Load... and Quit (also the window close button) ask to **Save / Don't Save / Cancel** when there are unsaved changes; the properties panel marks an unsaved design with `*`.
+  - *File*: New, Save As..., Save (to the last saved/loaded file, `robot.json` by default), Load..., Quit (below a separator).
+    A saved design always includes the current fitness function (a `fitness` object, same format as a fitness file),
+    the training parameters (a `training` object: strategy, population, duration, time step, generations, NEAT/ES
+    settings, terrain randomize) and links to the files last used with it: `linkNetwork` and `linkTerrain` (or `linkTerrainGen`, the generator
+    settings, when the terrain was generated and never saved). Paths are relative to the design file. Loading the
+    design (in the editor or with `--design`) restores all of them; missing files are skipped with a warning, and
+    `--fitness` / `--terrain` / `--terrain-gen` / `--load-network` and the training flags (`--population`,
+    `--generations`, `--strategy`, ...) override them. New, Load... and Quit (also the window close button) ask to **Save / Don't Save / Cancel** when there are unsaved changes; the properties panel marks an unsaved design with `*`.
   - *Edit*: Undo / Redo, Copy (Ctrl+C) / Paste (Ctrl+V) / Duplicate (Ctrl+D), Select All (Ctrl+A), Delete. Copy takes the selected part(s) with the joints between them and their attachments (also onto the system clipboard, so it pastes into another editor window); Paste drops them centred on the mouse when it's over the canvas, otherwise offset from the originals. Parts, joints and sensors are added from the library panel (or the tool keys B/C/J/T/X/Y).
   - *Simulate*: Run / Stop physics, Reset, Gravity presets, Fitness Function..., and network files:
     **Save Best Network...** (the best-ever network of the current or last run; it's still available after Stop),

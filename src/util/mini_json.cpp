@@ -93,6 +93,15 @@ std::string extractValue(const std::string& obj, const std::string& key) {
     return obj.substr(start, end-start);
 }
 
+std::string extractObject(const std::string& json, const std::string& key) {
+    size_t p = findKey(json, key);
+    if (p == std::string::npos) return "";
+    while (p < json.size() && isspace((unsigned char)json[p])) p++;
+    if (p >= json.size() || json[p] != '{') return "";
+    const size_t e = matchBracket(json, p);
+    return e == std::string::npos ? "" : json.substr(p, e - p + 1);
+}
+
 double toDouble(const std::string& s, double def){
     if (s.empty()) return def;
     try { return std::stod(s); } catch(...){ return def; }

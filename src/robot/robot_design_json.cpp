@@ -5,6 +5,7 @@
 #include <fstream>
 #include <sstream>
 #include <iostream>
+#include <cctype>
 #include <cmath>
 #include <algorithm>
 #include <filesystem>
@@ -307,14 +308,62 @@ bool RobotDesign::fromJsonString(const std::string& json) {
     return true;
 }
 
-bool RobotDesign::saveToFile(const std::string& path) const {
+namespace {
+namespace fs = std::filesystem;
+
+// `target` relative to `baseDir` (forward slashes). Files more than two levels
+// up are stored absolute instead (a long ../../.. chain breaks when the design moves).
+std::string relativeTo(const std::string& target, const fs::path& baseDir) {
+    if (target.empty()) return target;
+    try {
+        const fs::path abs = fs::absolute(target).lexically_normal();
+        fs::path rel = fs::proximate(abs, fs::absolute(baseDir.empty() ? fs::path(".") : baseDir));
+        int up = 0;
+        for (const auto& part : rel) if (part == "..") ++up;
+        return (rel.empty() || up > 2 ? abs : rel).generic_string();
+    } catch (...) {}
+    return target;
+}
+// A stored link resolved against the design file's directory.
+std::string resolveFrom(const std::string& stored, const fs::path& baseDir) {
+    if (stored.empty()) return stored;
+    fs::path p(stored);
+    if (p.is_absolute() || baseDir.empty()) return p.lexically_normal().generic_string();
+    return (baseDir / p).lexically_normal().generic_string();
+}
+} // namespace
+
+bool RobotDesign::saveToFile(const std::string& path, const DesignLinks* links) const {
+    std::string text = toJsonString();
+    if (links && !links->empty()) {
+        const fs::path dir = fs::path(path).parent_path();
+        std::ostringstream extra;
+        auto put = [&](const char* key, const std::string& v, bool isPath) {
+            if (v.empty()) return;
+            extra << ",\n  \"" << key << "\": \"" << json::escape(isPath ? relativeTo(v, dir) : v) << "\"";
+        };
+        put("linkNetwork", links->network, true);
+        put("linkTerrain", links->terrain, true);
+        if (links->terrain.empty()) put("linkTerrainGen", links->terrainGen, false);
+        auto putObject = [&](const char* key, std::string obj) {
+            if (obj.empty()) return;
+            // Indent the embedded object one level.
+            while (!obj.empty() && isspace((unsigned char)obj.back())) obj.pop_back();
+            extra << ",\n  \"" << key << "\": ";
+            for (char ch : obj) { extra << ch; if (ch == '\n') extra << "  "; }
+        };
+        putObject("training", links->trainingJson);
+        putObject("fitness", links->fitnessJson);
+        // Insert after the last top-level value (the sensors array's closing bracket).
+        const size_t close = text.rfind(']');
+        if (close != std::string::npos) text.insert(close + 1, extra.str());
+    }
     std::ofstream f(path);
     if (!f) return false;
-    f << toJsonString();
+    f << text;
     return f.good();
 }
-bool RobotDesign::loadFromFile(const std::string& path) {
-    namespace fs = std::filesystem;
+bool RobotDesign::loadFromFile(const std::string& path, DesignLinks* links) {
     std::vector<std::string> candidates;
     candidates.reserve(6);
     candidates.push_back(path);
@@ -347,6 +396,15 @@ bool RobotDesign::loadFromFile(const std::string& path) {
         if (content.empty()) continue;
         // Basic check: must contain at least "parts"
         if (fromJsonString(content)) {
+            if (links) {
+                const fs::path dir = fs::path(p).parent_path();
+                *links = DesignLinks();
+                links->fitnessJson = json::extractObject(content, "fitness");
+                links->trainingJson = json::extractObject(content, "training");
+                links->network = resolveFrom(json::extractValue(content, "linkNetwork"), dir);
+                links->terrain = resolveFrom(json::extractValue(content, "linkTerrain"), dir);
+                links->terrainGen = json::extractValue(content, "linkTerrainGen");
+            }
             if (p != path) std::cout << "Loaded design from " << p << " (requested " << path << ")\n";
             return true;
         } else {

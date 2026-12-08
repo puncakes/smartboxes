@@ -17,6 +17,8 @@ void forEachArrayObject(const std::string& json, const std::string& key,
 // Parses the flat numeric array named key (e.g. "params": [1, 2.5, -3]).
 // Returns an empty vector if the key is missing or the array is malformed.
 std::vector<double> parseNumberArray(const std::string& json, const std::string& key);
+// Text of the {...} object named key (braces included), or "" if missing.
+std::string extractObject(const std::string& json, const std::string& key);
 // Escape a string for writing inside double quotes.
 std::string escape(const std::string& s);
 

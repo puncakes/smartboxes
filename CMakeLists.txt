@@ -72,6 +72,7 @@ set(SOURCES
   src/evolution/openai_es/openai_es_strategy.cpp
   src/evolution/strategy_factory.cpp
   src/evolution/fitness_config.cpp
+  src/evolution/evolution_config.cpp
   src/evolution/network_io.cpp
   src/editor/ui/ui_fitness_editor.cpp
   src/editor/ui/render_panel_layout.cpp

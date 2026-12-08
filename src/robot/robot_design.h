@@ -192,6 +192,19 @@ struct BrainConfig {
     double thrusterEnergy = 1.0;    // J per N*s of thrust
 };
 
+// What was last used with a design, written by saveToFile (not part of
+// toJsonString, so it never affects undo or the dirty check): the fitness
+// config embedded as a "fitness" object, plus optional "link*" file keys.
+// Paths are stored relative to the design file and returned resolved.
+struct DesignLinks {
+    std::string fitnessJson; // embedded FitnessConfig::toJson() object
+    std::string trainingJson; // embedded trainingParamsToJson() object
+    std::string network;     // neuralmech-network JSON
+    std::string terrain;     // terrain JSON
+    std::string terrainGen;  // generator spec ("hills,seed=3,...") when the terrain has no file
+    bool empty() const { return fitnessJson.empty() && trainingJson.empty() && network.empty() && terrain.empty() && terrainGen.empty(); }
+};
+
 // Recompute a joint's per-body local anchors from its world anchor.
 inline void refreshJointLocals(DesignJoint& j, const DesignPart* a, const DesignPart* b) {
     if (!a || !b) return;
@@ -297,8 +310,8 @@ public:
     int outputCountNeeded() const;
 
     // Serialization
-    bool saveToFile(const std::string& path) const;
-    bool loadFromFile(const std::string& path);
+    bool saveToFile(const std::string& path, const DesignLinks* links = nullptr) const;
+    bool loadFromFile(const std::string& path, DesignLinks* links = nullptr);
 
     // Geometry helpers
     int pickPart(Vec2 worldPos, double tolerance=0.15) const;

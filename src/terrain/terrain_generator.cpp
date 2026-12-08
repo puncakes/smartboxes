@@ -228,4 +228,10 @@ bool parseGeneratorSpec(const std::string& spec, GeneratorParams& out, std::stri
     return true;
 }
 
+std::string formatGeneratorSpec(const GeneratorParams& p) {
+    std::ostringstream ss;
+    ss << terrainGenTypeName(p.type) << ",seed=" << p.seed << ",difficulty=" << p.difficulty << ",length=" << p.length;
+    return ss.str();
+}
+
 } // namespace mech

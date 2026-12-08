@@ -26,7 +26,11 @@ public:
 
     bool init(int width, int height, const char* title);
     // Terrain used for the next run (and drawn while editing).
-    void setTerrain(const TerrainDesign& t) { _terrain = t; _terrainHistory.reset(_terrain.toJson()); }
+    // `filename`: file the terrain was loaded from (recorded as the design's terrain link).
+    void setTerrain(const TerrainDesign& t, const std::string& filename = "") {
+        _terrain = t; _terrainFile = filename; _terrainHistory.reset(_terrain.toJson());
+        if (!filename.empty()) _uiManager.setDialogPath(FileDialogPurpose::Terrain, filename);
+    }
     const TerrainDesign& terrain() const { return _terrain; }
     // Debug: after `frames` frames (optionally starting a run first), save the
     // framebuffer to `path` as PNG and quit.
@@ -83,7 +87,11 @@ public:
     void saveDesign(const std::string& filename);
     // untitled: load the contents but keep no file name, so saving asks where to
     // save (used for the startup example so it isn't overwritten).
-    void loadDesign(const std::string& filename, bool untitled = false);
+    // The design's embedded fitness function is always applied; applyLinks also
+    // loads the terrain / network files it links to.
+    void loadDesign(const std::string& filename, bool untitled = false, bool applyLinks = true);
+    // Files last used with this design, written into it on save (RobotDesign::saveToFile).
+    DesignLinks currentLinks() const;
     void saveDesignToCurrentFile(); // last file saved/loaded via a dialog
     void quit();                    // close immediately (no unsaved check)
 
@@ -207,6 +215,7 @@ private:
     // Terrain being edited; copied into the runner when a run starts.
     TerrainDesign _terrain = TerrainDesign::flatDefault();
     std::string _terrainFile;
+    std::string _networkFile;   // last network saved/loaded (design link)
     bool _terrainRandomize = false;
     bool _terrainEdit = false;
     TerrainSel _tsel = TerrainSel::None;

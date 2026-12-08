@@ -5,6 +5,7 @@
 #include "terrain/terrain.h"
 #include <cmath>
 #include <cstdint>
+#include <string>
 
 namespace mech {
 
@@ -76,5 +77,11 @@ struct EvolutionConfig {
     double& breedingPoolPercentageRef() { return neat.breedingPoolPercentage; }
     bool& elitismRef() { return neat.elitism; }
 };
+
+// Training parameters (strategy, population, timing, NEAT/ES settings,
+// env.procedural) as a JSON object; saved inside robot designs. Gravity, fitness
+// and terrain are stored separately. FromJson keeps fields missing from `json`.
+std::string trainingParamsToJson(const EvolutionConfig& c);
+bool trainingParamsFromJson(const std::string& json, EvolutionConfig& c);
 
 } // namespace mech

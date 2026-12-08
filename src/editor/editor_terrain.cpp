@@ -257,6 +257,7 @@ void Editor::loadTerrain(const std::string& filename){
     if (!t.loadFromFile(filename, &err)){ std::cerr<<"Failed to load terrain: "<<err<<"\n"; return; }
     _terrain = std::move(t);
     _terrainFile = filename;
+    _uiManager.setDialogPath(FileDialogPurpose::Terrain, filename);
     terrainChanged();
 }
 

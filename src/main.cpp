@@ -17,7 +17,7 @@ static const char* kDefaultEditorDesign = "examples/example_robot.json";
 int main(int argc, char** argv) {
     bool headless = false;
     int generations = 100, width = 1000, height = 700;
-    std::string strategyArg = "neat";
+    std::string strategyArg;  // empty: the design's training strategy, else NEAT
     std::string designPath, loadNetworkPath, saveNetworkPath;
     std::string terrainPath, terrainGenSpec, fitnessPath, saveTerrainPath, screenshotPath;
     int screenshotFrames = 60;
@@ -32,6 +32,24 @@ int main(int argc, char** argv) {
     headlessConfig.timeStep = 1.0/60.0;
     headlessConfig.gravity = Vec2(0, -9.81);
     headlessConfig.generations = 0;
+
+    // Training parameters saved in the design are the defaults; flags parsed below override them.
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (std::string(argv[i]) != "--design") continue;
+        RobotDesign peek;
+        DesignLinks links;
+        if (peek.loadFromFile(argv[i + 1], &links) && !links.trainingJson.empty() &&
+            trainingParamsFromJson(links.trainingJson, headlessConfig)) {
+            if (headlessConfig.generations > 0) generations = headlessConfig.generations;
+            headlessConfig.generations = 0;
+            // Editor semantics: randomizing applies to a generated terrain only.
+            if (headlessConfig.env.procedural && links.terrain.empty() && !links.terrainGen.empty()) terrainRandom = true;
+            headlessConfig.env.procedural = false;  // set up below from terrainRandom
+            std::cout << "Using the design's training parameters (population " << headlessConfig.population
+                      << ", " << strategyName(headlessConfig.strategy) << ")\n";
+        }
+        break;
+    }
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -76,7 +94,12 @@ int main(int argc, char** argv) {
         else if (arg == "--check-design" && i + 1 < argc) {
             // Print a design's network channels to stderr and its re-serialized JSON to stdout.
             RobotDesign d;
-            if (!d.loadFromFile(argv[++i])) return 1;
+            DesignLinks links;
+            if (!d.loadFromFile(argv[++i], &links)) return 1;
+            if (!links.fitnessJson.empty()) std::cerr << "fitness (embedded) " << links.fitnessJson;
+            if (!links.terrain.empty()) std::cerr << "link terrain " << links.terrain << "\n";
+            if (!links.terrainGen.empty()) std::cerr << "link terrain-gen " << links.terrainGen << "\n";
+            if (!links.network.empty()) std::cerr << "link network " << links.network << "\n";
             const auto in = buildInputLayout(d);
             const auto out = buildOutputLayout(d);
             std::cerr << "inputs " << in.size() << " (network " << std::max(4, d.inputCountNeeded()) << ")\n";
@@ -132,8 +155,38 @@ int main(int argc, char** argv) {
             return 0;
         }
     }
+    // Files linked from the design (saved with it by the editor) fill in whatever
+    // was not given on the command line; explicit flags win.
+    if (!designPath.empty()) {
+        RobotDesign peek;
+        DesignLinks links;
+        if (peek.loadFromFile(designPath, &links)) {
+            auto use = [](std::string& target, const std::string& linked, const char* what) {
+                if (!target.empty() || linked.empty()) return;
+                if (!std::ifstream(linked).good()) {
+                    std::cerr << "Linked " << what << " " << linked << " not found, skipped\n";
+                    return;
+                }
+                std::cout << "Using linked " << what << " " << linked << "\n";
+                target = linked;
+            };
+            if (fitnessPath.empty() && !links.fitnessJson.empty()) {
+                if (headlessConfig.fitness.fromJson(links.fitnessJson)) std::cout << "Using the design's fitness function\n";
+                else std::cerr << "Design's fitness function has an unknown term type, ignored\n";
+            }
+            use(loadNetworkPath, links.network, "network");
+            if (terrainPath.empty() && terrainGenSpec.empty()) {
+                use(terrainPath, links.terrain, "terrain");
+                if (terrainPath.empty() && links.terrain.empty() && !links.terrainGen.empty()) {
+                    std::cout << "Using linked terrain generator " << links.terrainGen << "\n";
+                    terrainGenSpec = links.terrainGen;
+                }
+            }
+        }
+    }
+
     if (strategyArg == "es" || strategyArg == "openai_es" || strategyArg == "OpenAI-ES") headlessConfig.strategy = EvoStrategyType::OpenAI_ES;
-    else headlessConfig.strategy = EvoStrategyType::NEAT;
+    else if (!strategyArg.empty()) headlessConfig.strategy = EvoStrategyType::NEAT;
 
     TerrainDesign terrain = TerrainDesign::flatDefault();
     if (!terrainPath.empty()) {
@@ -254,8 +307,13 @@ int main(int argc, char** argv) {
         std::cerr << "Failed to initialize editor\n";
         return 1;
     }
-    editor.setTerrain(terrain);
-    if (!designPath.empty()) editor.loadDesign(designPath);
+    editor.setTerrain(terrain, terrainGenSpec.empty() ? terrainPath : std::string());
+    if (!designPath.empty()) {
+        // Links were already folded into the CLI paths above.
+        editor.loadDesign(designPath, false, /*applyLinks=*/false);
+        if (!fitnessPath.empty()) editor.loadFitness(fitnessPath);
+        if (!loadNetworkPath.empty()) editor.loadNetwork(loadNetworkPath);
+    }
     else {
         // Same search as RobotDesign::loadFromFile (cwd, then parents, e.g. when run from build/).
         // Opened untitled so saving asks for a name instead of overwriting the example.

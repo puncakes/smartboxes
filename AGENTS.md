@@ -70,6 +70,13 @@ Example JSON files in `examples/`: `robot.json` / `example_robot.json` / `exampl
   welds use `PhysicsWorld::breakJoint()` / `reviveJoint()`.
 - Properties-panel toggles/cycles for design items use button ids `act:<name>`, handled by
   `Editor::designAction()` / `designActionOn()` in `editor/editor_actions.cpp`.
+- Design files embed the fitness config (`"fitness": {...}`, `FitnessConfig::toJson`) and training params
+  (`"training": {...}`, `trainingParamsToJson` in `evolution/evolution_config.cpp`; editor side
+  `SimParams::setTraining`) and carry optional
+  `link*` keys (`DesignLinks`: last network / terrain file, or a `formatGeneratorSpec` string). Both are
+  written by `RobotDesign::saveToFile` only, never by
+  `toJsonString()` (which drives undo and the dirty check). `Editor::currentLinks()` builds them;
+  `main.cpp` folds them into the CLI paths where no flag was given.
 - Robots spawn at `TerrainDesign::spawnOffset()`; designs are authored relative to the legacy ground top
   (`kLegacyGroundTop = -0.1`). Height/fall fitness terms are terrain-relative via `FitnessSample::groundOffset`.
 - Loaded NEAT genomes must go through `NEATGenome::claimFreshInnovations()` before joining a population

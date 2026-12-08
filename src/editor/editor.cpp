@@ -1,4 +1,6 @@
 #include "editor/editor.h"
+#include "terrain/terrain_generator.h"
+#include <fstream>
 #include <GLFW/glfw3.h>
 #include <iostream>
 #include <cmath>
@@ -232,7 +234,8 @@ void Editor::newDesign(){
     resetHistory();
 }
 void Editor::saveDesign(const std::string& filename){
-    if (_design.saveToFile(filename)){
+    const DesignLinks links = currentLinks();
+    if (_design.saveToFile(filename, &links)){
         std::cout<<"Saved design to "<<filename<<"\n";
         _savedJson = _design.toJsonString();
         _history.checkpoint(_savedJson);
@@ -242,17 +245,68 @@ void Editor::saveDesign(const std::string& filename){
         std::cerr<<"Failed to save "<<filename<<"\n";
     }
 }
-void Editor::loadDesign(const std::string& filename, bool untitled){
-    if (_design.loadFromFile(filename)){
-        std::cout<<"Loaded design from "<<filename<<(untitled ? " (untitled)" : "")<<"\n";
-        if (untitled) _uiManager.setDesignUntitled();
-        else _uiManager.setDesignFilename(filename);
-        select(SelType::None,-1);
-        _simParams.gravityY = _design.gravity.y;
-        resetHistory();
-    } else {
+void Editor::loadDesign(const std::string& filename, bool untitled, bool applyLinks){
+    DesignLinks links;
+    if (!_design.loadFromFile(filename, &links)){
         std::cerr<<"Failed to load "<<filename<<"\n";
+        return;
     }
+    std::cout<<"Loaded design from "<<filename<<(untitled ? " (untitled)" : "")<<"\n";
+    if (untitled) _uiManager.setDesignUntitled();
+    else _uiManager.setDesignFilename(filename);
+    select(SelType::None,-1);
+    _simParams.gravityY = _design.gravity.y;
+    resetHistory();
+    // The embedded fitness function and training parameters are part of the design: always applied.
+    if (!links.fitnessJson.empty()){
+        FitnessConfig fc;
+        if (fc.fromJson(links.fitnessJson)){ _simParams.fitness = fc; std::cout<<"Loaded fitness function from design\n"; }
+        else std::cerr<<"Design's fitness function has an unknown term type, kept the current one\n";
+    }
+    if (!links.trainingJson.empty()){
+        EvolutionConfig cfg = _simParams.toEvolutionConfig();
+        cfg.population = _simParams.population;  // undo the ES even-population bump
+        cfg.env.procedural = _terrainRandomize;
+        if (trainingParamsFromJson(links.trainingJson, cfg)){
+            _simParams.setTraining(cfg);
+            _terrainRandomize = cfg.env.procedural;
+            std::cout<<"Loaded training parameters from design\n";
+        }
+    }
+    if (!applyLinks) return;
+
+    auto exists = [](const std::string& f){
+        if (std::ifstream(f).good()) return true;
+        std::cerr<<"Linked file "<<f<<" not found, skipped\n";
+        return false;
+    };
+    if (!links.terrain.empty()){
+        if (exists(links.terrain)) loadTerrain(links.terrain);
+    } else if (!links.terrainGen.empty()){
+        GeneratorParams gp;
+        std::string err;
+        if (parseGeneratorSpec(links.terrainGen, gp, &err)){
+            _terrain = generateTerrain(gp);
+            _terrainFile.clear();
+            terrainChanged();
+        } else {
+            std::cerr<<"Bad linked terrain generator '"<<links.terrainGen<<"': "<<err<<"\n";
+        }
+    }
+    // Last: the input/output count check needs the new design.
+    if (!links.network.empty() && exists(links.network)) loadNetwork(links.network);
+}
+DesignLinks Editor::currentLinks() const {
+    DesignLinks l;
+    l.network = _networkFile;
+    l.fitnessJson = _simParams.fitness.toJson();
+    EvolutionConfig cfg = _simParams.toEvolutionConfig();
+    cfg.population = _simParams.population;
+    cfg.env.procedural = _terrainRandomize;
+    l.trainingJson = trainingParamsToJson(cfg);
+    l.terrain = _terrainFile;
+    if (_terrainFile.empty() && _terrain.generator.enabled) l.terrainGen = formatGeneratorSpec(_terrain.generator);
+    return l;
 }
 void Editor::saveDesignToCurrentFile(){
     if (getFilename().empty()) showSaveDialog();   // untitled: Save As
@@ -375,7 +429,10 @@ void Editor::saveFitness(const std::string& filename){
     else std::cerr<<"Failed to save fitness function "<<filename<<"\n";
 }
 void Editor::loadFitness(const std::string& filename){
-    if (_simParams.fitness.loadFromFile(filename)) std::cout<<"Loaded fitness function from "<<filename<<"\n";
+    if (_simParams.fitness.loadFromFile(filename)){
+        _uiManager.setDialogPath(FileDialogPurpose::Fitness, filename);
+        std::cout<<"Loaded fitness function from "<<filename<<"\n";
+    }
     else std::cerr<<"Failed to load fitness function "<<filename<<" (missing file, or unknown term type)\n";
 }
 
@@ -383,9 +440,10 @@ void Editor::showNetworkSaveDialog(){ _uiManager.showNetworkSaveDialog(); }
 void Editor::showNetworkLoadDialog(){ _uiManager.showNetworkLoadDialog(); }
 void Editor::saveNetwork(const std::string& filename){
     std::string err;
-    if (_simRunner.saveChampion(filename, &err))
+    if (_simRunner.saveChampion(filename, &err)){
+        _networkFile = filename;
         std::cout<<"Saved best network (fitness "<<_simRunner.championFitness()<<") to "<<filename<<"\n";
-    else
+    } else
         std::cerr<<"Failed to save network: "<<err<<"\n";
 }
 void Editor::loadNetwork(const std::string& filename){
@@ -401,6 +459,8 @@ void Editor::loadNetwork(const std::string& filename){
         return;
     }
     _simRunner.setSeedNetwork(std::move(net), info);
+    _networkFile = filename;
+    _uiManager.setDialogPath(FileDialogPurpose::Network, filename);
     std::cout<<"Loaded "<<strategyName(info.strategy)<<" network from "<<filename
              <<" (fitness "<<info.fitness<<"). Run seeds from it; Watch plays it.\n";
 }
@@ -415,6 +475,7 @@ void Editor::watchNetwork(){
 void Editor::clearNetwork(){
     if (!_simRunner.hasSeedNetwork()) return;
     _simRunner.clearSeedNetwork();
+    _networkFile.clear();
     std::cout<<"Cleared loaded network; Run starts from random networks.\n";
 }
 
