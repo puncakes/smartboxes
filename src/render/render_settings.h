@@ -54,6 +54,14 @@ struct RenderSettings {
     double flameScale = 1.0;
     double jointThickness = 1.5;
 
+    // Editor side-panel layout (fractions of the window width). Kept across
+    // "Reset to defaults", which only resets drawing options.
+    double leftPanelFrac = 0.19, rightPanelFrac = 0.27;
+    bool leftPanelCollapsed = false, rightPanelCollapsed = false;
+    static constexpr double kLeftPanelMin = 0.15, kLeftPanelMax = 0.45;
+    static constexpr double kRightPanelMin = 0.22, kRightPanelMax = 0.5;
+    static constexpr double kMinCanvasFrac = 0.25; // panels never squeeze the canvas below this
+
     LayerStyle& layer(RenderLayer l) { return layers[(int)l]; }
     const LayerStyle& layer(RenderLayer l) const { return layers[(int)l]; }
     bool visible(RenderLayer l) const { return layer(l).visible; }
@@ -63,7 +71,12 @@ struct RenderSettings {
         return s.visible ? base * s.opacity : 0.0;
     }
 
-    void resetDefaults() { *this = RenderSettings(); }
+    void resetDefaults() {
+        const double l = leftPanelFrac, r = rightPanelFrac;
+        const bool lc = leftPanelCollapsed, rc = rightPanelCollapsed;
+        *this = RenderSettings();
+        leftPanelFrac = l; rightPanelFrac = r; leftPanelCollapsed = lc; rightPanelCollapsed = rc;
+    }
     void clamp();
 
     std::string toJson() const;

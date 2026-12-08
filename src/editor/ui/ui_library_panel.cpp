@@ -139,14 +139,19 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
             double iconColR, iconColG, iconColB;
             libraryItemColor(it.id, iconColR, iconColG, iconColB);
             drawUIRect(renderer, row.x+layout.wPct(4), row.y + (row.h - layout.hPct(10))*0.5, layout.wPct(9), layout.hPct(9), iconColR,iconColG,iconColB,1);
-            drawText(renderer, row.x+layout.wPct(18), row.y + row.h - 7*layout.fontSmall() - layout.hPct(2), layout.fontSmall(), it.label, 0.92,0.93,0.96,1);
+            // Text is truncated to the row so it never spills into the canvas.
+            const double textX = row.x+layout.wPct(18);
+            double scW = 0;
             if (!it.shortcut.empty()){
                 std::string sc = "["+it.shortcut+"]";
                 double fs = layout.fontTiny();
-                double tw = measureText(sc, fs);
-                drawText(renderer, row.x+row.w - tw - layout.wPct(4), row.y + (row.h - 7*fs)*0.5 + layout.hPct(1), fs, sc, 0.58,0.60,0.66,1);
+                scW = measureText(sc, fs) + layout.wPct(6);
+                drawText(renderer, row.x+row.w - scW + layout.wPct(2), row.y + (row.h - 7*fs)*0.5 + layout.hPct(1), fs, sc, 0.58,0.60,0.66,1);
             }
-            drawText(renderer, row.x+layout.wPct(18), row.y + layout.gapXS(), layout.fontTiny(), it.description, 0.53,0.55,0.60,1);
+            drawText(renderer, textX, row.y + row.h - 7*layout.fontSmall() - layout.hPct(2), layout.fontSmall(),
+                     ui::fitText(it.label, layout.fontSmall(), row.x + row.w - scW - textX - layout.wPct(2)), 0.92,0.93,0.96,1);
+            drawText(renderer, textX, row.y + layout.gapXS(), layout.fontTiny(),
+                     ui::fitText(it.description, layout.fontTiny(), row.x + row.w - textX - layout.wPct(4)), 0.53,0.55,0.60,1);
         }
     }
 

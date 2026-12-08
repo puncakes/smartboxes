@@ -1,4 +1,5 @@
 #pragma once
+#include "editor/ui/ui_widgets.h"
 #include "editor/ui/ui_types.h"
 #include "editor/ui/ui_menu_bar.h"
 #include "editor/ui/ui_library_panel.h"
@@ -116,6 +117,15 @@ private:
     bool _wasRunning = false;
     RightTab _tabBeforeRun = RightTab::Robot;
     void layoutRightTabs(const LayoutMetrics& lm);
+
+    // Side panels: drag the inner edge to resize, button to collapse/expand.
+    enum class PanelSide { None, Left, Right };
+    PanelSide _panelDrag = PanelSide::None;
+    ui::TooltipTimer _panelTip;
+    UIRect panelButtonRect(const LayoutMetrics& lm, PanelSide side) const;
+    PanelSide splitterAt(const LayoutMetrics& lm, double mx, double uiY) const;
+    void setPanelCollapsed(PanelSide side, bool collapsed);
+    void renderPanelControls(const LayoutMetrics& lm);
 
     void closeDialogs();
     bool activeFieldRect(UIRect& out) const;   // rect of the field being edited

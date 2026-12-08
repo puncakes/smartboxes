@@ -40,7 +40,65 @@ LayoutMetrics UIManager::layout() const {
     LayoutMetrics lm;
     lm.winW = _winW; lm.winH = _winH;
     lm.uiScale = _uiScale; lm.dpiScaleX = _dpiScaleX; lm.dpiScaleY=_dpiScaleY;
+    if (_editor) {
+        const RenderSettings& rs = _editor->renderSettings();
+        lm.leftFrac = rs.leftPanelFrac; lm.rightFrac = rs.rightPanelFrac;
+        lm.leftCollapsed = rs.leftPanelCollapsed; lm.rightCollapsed = rs.rightPanelCollapsed;
+    }
     return lm;
+}
+
+// ---------------------------------------------------------------------------
+// Side panels: resize by dragging the inner edge, collapse/expand button
+// ---------------------------------------------------------------------------
+
+UIRect UIManager::panelButtonRect(const LayoutMetrics& lm, PanelSide side) const {
+    const double b = lm.panelButtonSize(), pad = lm.hPct(4);
+    const double y = lm.topBarY0() - b - pad;
+    if (side == PanelSide::Left) return UIRect{lm.leftPanelW() - b - pad, y, b, b};
+    return UIRect{lm.rightPanelX0() + pad, y, b, b};
+}
+
+UIManager::PanelSide UIManager::splitterAt(const LayoutMetrics& lm, double mx, double uiY) const {
+    if (uiY < lm.statusH() || uiY > lm.topBarY0()) return PanelSide::None;
+    const double grab = lm.hPct(5);
+    if (!lm.leftCollapsed && std::fabs(mx - lm.leftPanelW()) <= grab) return PanelSide::Left;
+    if (!lm.rightCollapsed && std::fabs(mx - lm.rightPanelX0()) <= grab) return PanelSide::Right;
+    return PanelSide::None;
+}
+
+void UIManager::setPanelCollapsed(PanelSide side, bool collapsed) {
+    if (!_editor) return;
+    RenderSettings& rs = _editor->renderSettings();
+    if (side == PanelSide::Left) { rs.leftPanelCollapsed = collapsed; if (collapsed) _libraryPanel.blurSearchIfEditing(); }
+    else { rs.rightPanelCollapsed = collapsed; if (collapsed) applyEditBuffer(); }
+    _editor->markRenderSettingsChanged();
+}
+
+void UIManager::renderPanelControls(const LayoutMetrics& lm) {
+    double mx, my; glfwGetCursorPos(_renderer->window(), &mx, &my);
+    const double uiY = lm.winH - my;
+    const bool modal = _editor->uiModalOpen();
+    std::string tip;
+    for (PanelSide side : {PanelSide::Left, PanelSide::Right}) {
+        const bool collapsed = side == PanelSide::Left ? lm.leftCollapsed : lm.rightCollapsed;
+        const UIRect r = panelButtonRect(lm, side);
+        const bool hov = !modal && r.contains(mx, uiY);
+        // Arrow points the way the panel will move: left panel collapses to the left.
+        const bool pointLeft = (side == PanelSide::Left) != collapsed;
+        ui::drawButton(*_renderer, r, pointLeft ? "<" : ">", hov, lm.uiScale, lm.winH);
+        if (hov) tip = collapsed ? "Expand panel" : "Collapse panel (drag the edge to resize)";
+    }
+    // Splitter: highlight + resize cursor when hovered or dragged.
+    PanelSide hot = _panelDrag != PanelSide::None ? _panelDrag : (modal || _openMenu != OpenMenu::None ? PanelSide::None : splitterAt(lm, mx, uiY));
+    if (hot != PanelSide::None) {
+        const double x = hot == PanelSide::Left ? lm.leftPanelW() : lm.rightPanelX0();
+        drawUIRect(*_renderer, x - 1.5, lm.statusH(), 3.0, lm.topBarY0() - lm.statusH(), 0.45, 0.75, 0.95, 0.8);
+        ui::requestCursor(GLFW_RESIZE_EW_CURSOR);
+    }
+    const double now = glfwGetTime();
+    _panelTip.update(tip, now);
+    if (_panelTip.ready(now)) ui::drawTooltip(*_renderer, mx, uiY, lm.winW, lm.winH, tip, lm.fontSmall(), lm.uiScale);
 }
 
 void UIManager::showSaveDialog(){
@@ -164,6 +222,28 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
     }
     // If dropdown was open and click didn't hit it, menu is now None but we still consumed the top-bar press
     // The toolbar handler below should still run for clicks that closed dropdown outside menu bar
+
+    // Side panels: collapse/expand buttons and edge dragging.
+    if (button == GLFW_MOUSE_BUTTON_LEFT) {
+        const double uiY = lm.winH - my;
+        if (!isPress && _panelDrag != PanelSide::None) { _panelDrag = PanelSide::None; return true; }
+        if (isPress) {
+            for (PanelSide side : {PanelSide::Left, PanelSide::Right}) {
+                if (panelButtonRect(lm, side).contains(mx, uiY)) {
+                    const bool collapsed = side == PanelSide::Left ? lm.leftCollapsed : lm.rightCollapsed;
+                    setPanelCollapsed(side, !collapsed);
+                    closeMenu();
+                    return true;
+                }
+            }
+            if (_openMenu == OpenMenu::None) {
+                PanelSide s = splitterAt(lm, mx, uiY);
+                if (s != PanelSide::None) { _panelDrag = s; applyEditBuffer(); return true; }
+            }
+            // Collapsed strips swallow clicks (only the button is active).
+            if ((lm.leftCollapsed && mx < lm.leftPanelW()) || (lm.rightCollapsed && mx >= lm.rightPanelX0())) return true;
+        }
+    }
 
     // If library search is being edited and click is outside search field, commit it
     if (_libraryPanel.isEditingSearch() && isPress && button==GLFW_MOUSE_BUTTON_LEFT){
@@ -314,14 +394,33 @@ bool UIManager::onScroll(double xoff,double yoff){
 
 bool UIManager::onCursorPos(double mx,double my){
     (void)my;
+    if (_editor && _panelDrag != PanelSide::None) {
+        // Resize the dragged panel; dragging it well past its minimum collapses it.
+        RenderSettings& rs = _editor->renderSettings();
+        const double W = std::max(1, _winW);
+        if (_panelDrag == PanelSide::Left) {
+            double f = mx / W;
+            if (f < RenderSettings::kLeftPanelMin * 0.5) { rs.leftPanelCollapsed = true; _panelDrag = PanelSide::None; }
+            else rs.leftPanelFrac = std::clamp(f, RenderSettings::kLeftPanelMin,
+                                               std::min(RenderSettings::kLeftPanelMax, 1.0 - RenderSettings::kMinCanvasFrac - (rs.rightPanelCollapsed ? 0.0 : rs.rightPanelFrac)));
+        } else {
+            double f = (W - mx) / W;
+            if (f < RenderSettings::kRightPanelMin * 0.5) { rs.rightPanelCollapsed = true; _panelDrag = PanelSide::None; }
+            else rs.rightPanelFrac = std::clamp(f, RenderSettings::kRightPanelMin,
+                                                std::min(RenderSettings::kRightPanelMax, 1.0 - RenderSettings::kMinCanvasFrac - (rs.leftPanelCollapsed ? 0.0 : rs.leftPanelFrac)));
+        }
+        _editor->markRenderSettingsChanged();
+        return true;
+    }
     if (!_editor || !_renderPanel.isDragging()) return false;
     return _renderPanel.handleCursor(mx, layout(), _editor->renderSettings());
 }
 
 void UIManager::layoutRightTabs(const LayoutMetrics& lm){
     double pad = lm.hPct(3);
-    double x = lm.rightPanelX0() + lm.wPct(8);
-    double w = (lm.rightPanelW() - lm.wPct(16) - pad * (kRightTabCount - 1)) / kRightTabCount;
+    // Tabs start after the collapse button at the panel's left edge.
+    double x = lm.rightPanelX0() + lm.panelButtonSize() + lm.hPct(8);
+    double w = (lm.rightPanelX0() + lm.rightPanelW() - lm.wPct(8) - x - pad * (kRightTabCount - 1)) / kRightTabCount;
     double y = lm.rightContentTop() + pad;
     double h = lm.rightTabH() - 2*pad;
     for (int i = 0; i < kRightTabCount; ++i) _tabRects[i] = UIRect{ x + i * (w + pad), y, w, h };
@@ -357,7 +456,12 @@ void UIManager::render(){
     }
 
     // Left panel – parts library replaces old toolbar
-    _libraryPanel.render(*_renderer, lm, _editor->getTool(), _editor->isSimRunning(), _editor->presetId());
+    if (!lm.leftCollapsed)
+        _libraryPanel.render(*_renderer, lm, _editor->getTool(), _editor->isSimRunning(), _editor->presetId());
+    else {
+        drawUIRect(*_renderer, 0, lm.statusH(), lm.leftPanelW(), lm.winH - lm.topBarH() - lm.statusH(), Theme::PanelBgR, Theme::PanelBgG, Theme::PanelBgB, 1.0);
+        drawUIRectOutline(*_renderer, 0, lm.statusH(), lm.leftPanelW(), lm.winH - lm.topBarH() - lm.statusH(), Theme::PanelBorderR, Theme::PanelBorderG, Theme::PanelBorderB, 1, 1);
+    }
 
     drawUIRect(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.statusH(), 0.13,0.14,0.18,1.0);
     drawUIRectOutline(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.statusH(), 0.22,0.23,0.28,1,1);
@@ -366,13 +470,16 @@ void UIManager::render(){
     if (running && !_wasRunning && _rightTab != RightTab::Render) { _tabBeforeRun = _rightTab; _rightTab = RightTab::Train; }
     if (!running && _wasRunning && _rightTab == RightTab::Train) _rightTab = _tabBeforeRun;
     _wasRunning = running;
-    layoutRightTabs(lm);
-    static const char* kTabNames[kRightTabCount] = {"Robot", "Train", "Terrain", "Render"};
-    for (int i = 0; i < kRightTabCount; ++i)
-        ui::drawToggle(*_renderer, _tabRects[i], kTabNames[i], _rightTab == (RightTab)i, lm.uiScale, lm.winH);
-    drawUILine(*_renderer, lm.rightPanelX0(), lm.rightContentTop(), lm.winW, lm.rightContentTop(), 0.22,0.23,0.28,1,1);
-    if (_rightTab == RightTab::Render) _renderPanel.render(*_renderer, lm, _editor->renderSettings(), !_editor->uiModalOpen());
-    else _propertiesPanel.render(*_renderer, lm, *_editor, _rightTab);
+    if (!lm.rightCollapsed) {
+        layoutRightTabs(lm);
+        static const char* kTabNames[kRightTabCount] = {"Robot", "Train", "Terrain", "Render"};
+        for (int i = 0; i < kRightTabCount; ++i)
+            ui::drawToggle(*_renderer, _tabRects[i], kTabNames[i], _rightTab == (RightTab)i, lm.uiScale, lm.winH);
+        drawUILine(*_renderer, lm.rightPanelX0(), lm.rightContentTop(), lm.winW, lm.rightContentTop(), 0.22,0.23,0.28,1,1);
+        if (_rightTab == RightTab::Render) _renderPanel.render(*_renderer, lm, _editor->renderSettings(), !_editor->uiModalOpen());
+        else _propertiesPanel.render(*_renderer, lm, *_editor, _rightTab);
+    }
+    renderPanelControls(lm);
 
     drawUIRect(*_renderer, 0, 0, lm.winW, lm.statusH(), 0.11,0.12,0.15,1.0);
     _statusBar.render(*_renderer, lm, *_editor);

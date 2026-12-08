@@ -40,7 +40,7 @@ cmake -S . -B build && cmake --build build -j
 | `render/renderer.*` | Immediate-mode GL drawing helpers (unified draw helpers live here) |
 | `render/render_settings.*` | GL-free `RenderSettings` (per-layer visible/opacity, population/color modes, overlays), JSON persisted to `render_settings.json` |
 | `editor/` | Editor app, `robot_design` (JSON serialization, presets), `editor_handles` (canvas handles), `editor_actions` (properties-panel `act:` buttons and newer fields), `ui_text` |
-| `editor/ui/` | Hand-rolled UI: widgets, menu bar, toolbar, properties/library panels, render panel (Render tab of the right panel), file dialog, fitness editor, status bar; `*_layout` files compute geometry |
+| `editor/ui/` | Side-panel widths/collapse live in `LayoutMetrics` (from `RenderSettings`, set by `UIManager`): always use `leftPanelW()` / `rightPanelW()` / `canvas*()`, never fixed fractions. Hand-rolled UI: widgets, menu bar, toolbar, properties/library panels, render panel (Render tab of the right panel), file dialog, fitness editor, status bar; `*_layout` files compute geometry |
 | `evolution/network_io.*` | Save/load a single network (NEAT genome or ES MLP) as `neuralmech-network` JSON |
 | `util/mini_json.*` | Self-written JSON parser/writer |
 

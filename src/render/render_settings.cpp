@@ -61,6 +61,10 @@ void RenderSettings::clamp() {
     trailSeconds = std::clamp(trailSeconds, 0.5, 10.0);
     flameScale = std::clamp(flameScale, 0.0, 3.0);
     jointThickness = std::clamp(jointThickness, 0.5, 5.0);
+    leftPanelFrac = std::clamp(leftPanelFrac, kLeftPanelMin, kLeftPanelMax);
+    rightPanelFrac = std::clamp(rightPanelFrac, kRightPanelMin, kRightPanelMax);
+    if (leftPanelFrac + rightPanelFrac > 1.0 - kMinCanvasFrac)
+        rightPanelFrac = std::max(kRightPanelMin, 1.0 - kMinCanvasFrac - leftPanelFrac);
 }
 
 std::string RenderSettings::toJson() const {
@@ -88,7 +92,11 @@ std::string RenderSettings::toJson() const {
     o << "  \"jointMotorColor\": " << (jointMotorColor ? 1 : 0) << ",\n";
     o << "  \"comMarkers\": " << (comMarkers ? 1 : 0) << ",\n";
     o << "  \"flameScale\": " << flameScale << ",\n";
-    o << "  \"jointThickness\": " << jointThickness << "\n";
+    o << "  \"jointThickness\": " << jointThickness << ",\n";
+    o << "  \"leftPanelFrac\": " << leftPanelFrac << ",\n";
+    o << "  \"rightPanelFrac\": " << rightPanelFrac << ",\n";
+    o << "  \"leftPanelCollapsed\": " << (leftPanelCollapsed ? 1 : 0) << ",\n";
+    o << "  \"rightPanelCollapsed\": " << (rightPanelCollapsed ? 1 : 0) << "\n";
     o << "}\n";
     return o.str();
 }
@@ -128,6 +136,10 @@ bool RenderSettings::fromJson(const std::string& text) {
     out.comMarkers = flag("comMarkers", d.comMarkers);
     out.flameScale = num("flameScale", d.flameScale);
     out.jointThickness = num("jointThickness", d.jointThickness);
+    out.leftPanelFrac = num("leftPanelFrac", d.leftPanelFrac);
+    out.rightPanelFrac = num("rightPanelFrac", d.rightPanelFrac);
+    out.leftPanelCollapsed = flag("leftPanelCollapsed", d.leftPanelCollapsed);
+    out.rightPanelCollapsed = flag("rightPanelCollapsed", d.rightPanelCollapsed);
     out.clamp();
     *this = out;
     return true;

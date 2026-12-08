@@ -50,6 +50,10 @@ struct LayoutMetrics {
     int winW = 1000, winH = 700;
     double uiScale = 1.0;
     double dpiScaleX = 1.0, dpiScaleY = 1.0;
+    // Side panels: width as a fraction of the window width (user-adjustable by
+    // dragging their inner edge), or a thin strip when collapsed.
+    double leftFrac = 0.19, rightFrac = 0.27;
+    bool leftCollapsed = false, rightCollapsed = false;
 
     double wPct(double px) const { return winW * (px / 1000.0); }
     double hPct(double px) const { return winH * (px / 700.0); }
@@ -60,8 +64,10 @@ struct LayoutMetrics {
     // Toolbar removed – kept for compat as 0
     double toolBarH() const { return 0; }
     double statusH() const { return pctH(0.0314286); } // 22/700
-    double rightPanelW() const { return pctW(0.27); }  // 270/1000
-    double leftPanelW() const { return pctW(0.19); }   // 190/1000 – new left toolbox
+    double collapsedPanelW() const { return hPct(22); }  // strip holding the expand button
+    double rightPanelW() const { return rightCollapsed ? collapsedPanelW() : pctW(rightFrac); }
+    double leftPanelW() const { return leftCollapsed ? collapsedPanelW() : pctW(leftFrac); }
+    double panelButtonSize() const { return hPct(16); }  // collapse/expand button
 
     double scaledText(double base) const { return base * uiScale; }
     double uiPx(double v) const { return hPct(v); }
