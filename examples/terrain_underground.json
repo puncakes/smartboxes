@@ -1,0 +1,27 @@
+{
+  "format": "neuralmech-terrain",
+  "version": 1,
+  "name": "Underground test",
+  "spawnX": 0,
+  "tileset": "underground",
+  "finishX": 42,
+  "killY": -1.6,
+  "genEnabled": 0,
+  "genType": "flat",
+  "genSeed": 1,
+  "genLength": 40,
+  "genDifficulty": 0.3,
+  "surfaces": [
+    {"friction": 0.95, "points": [-6, -2.1, -6, -0.1, 4, -0.1, 4, 0.02, 4.8, 0.02, 4.8, 0.14, 5.6, 0.14, 5.6, 0.26, 6.4, 0.26, 6.4, 0.38, 10, 0.38, 10, -2.1]},
+    {"friction": 0.95, "points": [11, -2.1, 11, 0.38, 14, 0.38, 17, -0.1, 23, -0.1, 26, 0.6, 29, 0.6, 29, -0.1, 48, -0.1, 48, -2.1]}
+  ],
+  "obstacles": [
+    {"x": 19.5, "y": -0.025, "angle": 0, "w": 1.6, "h": 0.15, "friction": 0.8},
+    {"x": 21.5, "y": 0.05, "angle": 0, "w": 0.12, "h": 0.3, "friction": 0.8},
+    {"x": 31, "y": 0.1, "angle": 0, "w": 0.4, "h": 0.4, "friction": 0.8},
+    {"x": 33.5, "y": 0.05, "angle": 0, "w": 0.3, "h": 0.3, "friction": 0.8},
+    {"x": 35.5, "y": 0.0, "angle": 0.35, "w": 0.9, "h": 0.12, "friction": 0.8},
+    {"x": 37.2, "y": 0.15, "angle": 0, "w": 0.5, "h": 0.5, "friction": 0.8},
+    {"x": 37.85, "y": 0.05, "angle": 0, "w": 0.3, "h": 0.3, "friction": 0.8}
+  ]
+}

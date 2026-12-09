@@ -230,6 +230,63 @@ void Editor::drawSliderJoint(Vec2 anchorA, Vec2 anchorB, double axisWorldAngle, 
     _renderer.drawCircle(anchorB, 0.045, 0.95,0.8,0.3, a);
 }
 
+void Editor::queueRobotShadow(const Robot& robot, double alphaMul){
+    if (!_render.contactShadows) return;
+    const double a = _render.alpha(RenderLayer::Bodies) * _render.alpha(RenderLayer::Ground) * alphaMul;
+    if (a <= 0.0) return;
+    for (uint32_t bid : robot.bodyIdList()){
+        auto* b = robot.bodyById(bid);
+        if (!b) continue;
+        const double hw = b->shape==Body::Circle ? b->radius : 0.5*std::max(b->width, b->height)*0.8;
+        _renderer.queueContactShadow(b->position, hw, a);
+    }
+}
+
+std::vector<int> Editor::shownRobots() const {
+    const auto& pop = _simRunner.population();
+    const Robot* best = liveLeader();
+    auto dead = [&](int i){ return isRobotDead(pop[i]); };
+    const bool hideDead = _render.deadMode == RenderSettings::DeadMode::Hide;
+    // Candidates: hidden dead robots are dropped before the population mode
+    // picks, so "Top N" means the top N still alive. The leader always shows.
+    std::vector<int> cand;
+    for (size_t i = 0; i < pop.size(); ++i)
+        if (!hideDead || !dead((int)i) || &pop[i] == best) cand.push_back((int)i);
+
+    // Which robots to draw, per the population mode.
+    std::vector<int> shown;
+    switch (_render.populationMode){
+        case RenderSettings::PopulationMode::LeaderOnly:
+            if (best) shown.push_back((int)(best - pop.data()));
+            break;
+        case RenderSettings::PopulationMode::TopN: {
+            size_t n = std::min(cand.size(), (size_t)_render.topN);
+            std::partial_sort(cand.begin(), cand.begin() + n, cand.end(),
+                              [&](int a, int b){ return pop[a].fitness() > pop[b].fitness(); });
+            shown.assign(cand.begin(), cand.begin() + n);
+            break;
+        }
+        default:
+            shown = cand;
+            break;
+    }
+    // Dead robots first, then living ghosts, leader last, so the leader draws on top.
+    std::stable_partition(shown.begin(), shown.end(), [&](int i){ return dead(i); });
+    if (best){
+        int bi = (int)(best - pop.data());
+        auto it = std::find(shown.begin(), shown.end(), bi);
+        if (it != shown.end()){ shown.erase(it); shown.push_back(bi); }
+    }
+    return shown;
+}
+
+double Editor::robotAlpha(int i, const Robot* leader) const {
+    const auto& pop = _simRunner.population();
+    if (&pop[i] == leader) return 1.0;
+    if (isRobotDead(pop[i]) && _render.deadMode == RenderSettings::DeadMode::Fade) return _render.deadOpacity;
+    return _render.ghostOpacity;
+}
+
 void Editor::drawRobotBodies(const Robot& robot, bool highlight, double alphaMul,
                              double fitNorm, int index, bool replayTint, bool dead){
     double a = _render.alpha(RenderLayer::Bodies) * alphaMul;
@@ -376,61 +433,50 @@ void Editor::drawSensor(Vec2 pos, double radius, double r, double g, double bb, 
 void Editor::renderWorld(){
     const TerrainDesign& terrain = activeTerrain();
     double groundA = _render.alpha(RenderLayer::Ground);
-    _renderer.drawTerrain(terrain, _camY - _camHalfH, 0.22,0.25,0.30, groundA);
     auto lm = _uiManager.layout();
     double canvasW = lm.canvasW();
     double canvasH = lm.canvasH();
     double canvasAspect = canvasW/canvasH;
     double halfW = _camHalfH*canvasAspect;
-    _renderer.drawGroundMarkers(terrain, _camX-halfW, _camX+halfW, _render.alpha(RenderLayer::GroundMarkers));
+    _renderer.setDepthView(_camX-halfW, _camX+halfW, _camY-_camHalfH, _camY+_camHalfH, _render.depthEffects);
+    _renderer.drawTerrainBackground(terrain, _camX-halfW, _camX+halfW, _camY-_camHalfH, _camY+_camHalfH, groundA);
+    // Contact shadows are queued first: the terrain draws them at floor depth.
+    std::vector<int> shown;
+    if (_simRunner.isRunning()){
+        shown = shownRobots();
+        const Robot* leader = liveLeader();   // once: it scans the whole population
+        if (_render.contactShadows)
+            for (int i : shown) queueRobotShadow(_simRunner.population()[i], robotAlpha(i, leader));
+    } else if (_render.contactShadows) {
+        const double partA = _render.alpha(RenderLayer::Bodies);
+        for (auto& p : _design.parts){
+            const double hw = p.shape==DesignPart::Circle ? p.radius : 0.5*std::max(p.width, p.height)*0.8;
+            _renderer.queueContactShadow(p.pos, hw, partA * groundA);
+        }
+    }
+    // Terrain in two halves: robots (running ones and the design being edited)
+    // are drawn between them, half way across the walkway (2.5D look), so the
+    // floor's front hides anything pushed into it. The design uses designXf (the
+    // mouse maps through its inverse); its editing overlays go on top of the front.
+    _renderer.drawTerrainBack(terrain, _camY - _camHalfH, 0.22,0.25,0.30, groundA);
+    _mainActorXf = _simRunner.isRunning() ? _renderer.actorTransform() : designXf();
+    auto drawTerrainFront = [&]{
+        _renderer.drawTerrainFront(terrain, _camY - _camHalfH, groundA);
+        _renderer.drawGroundMarkers(terrain, _camX-halfW, _camX+halfW, _render.alpha(RenderLayer::GroundMarkers));
+    };
 
     if (_simRunner.isRunning()){
         const auto& pop = _simRunner.population();
         const Robot* best = liveLeader();
 
         auto dead = [&](int i){ return isRobotDead(pop[i]); };
-        const bool hideDead = _render.deadMode == RenderSettings::DeadMode::Hide;
-        // Candidates: hidden dead robots are dropped before the population mode
-        // picks, so "Top N" means the top N still alive. The leader always shows.
-        std::vector<int> cand;
-        for (size_t i = 0; i < pop.size(); ++i)
-            if (!hideDead || !dead((int)i) || &pop[i] == best) cand.push_back((int)i);
-
-        // Which robots to draw, per the population mode.
-        std::vector<int> shown;
-        switch (_render.populationMode){
-            case RenderSettings::PopulationMode::LeaderOnly:
-                if (best) shown.push_back((int)(best - pop.data()));
-                break;
-            case RenderSettings::PopulationMode::TopN: {
-                size_t n = std::min(cand.size(), (size_t)_render.topN);
-                std::partial_sort(cand.begin(), cand.begin() + n, cand.end(),
-                                  [&](int a, int b){ return pop[a].fitness() > pop[b].fitness(); });
-                shown.assign(cand.begin(), cand.begin() + n);
-                break;
-            }
-            default:
-                shown = cand;
-                break;
-        }
-        // Dead robots first, then living ghosts, leader last, so the leader draws on top.
-        std::stable_partition(shown.begin(), shown.end(), [&](int i){ return dead(i); });
-        if (best){
-            int bi = (int)(best - pop.data());
-            auto it = std::find(shown.begin(), shown.end(), bi);
-            if (it != shown.end()){ shown.erase(it); shown.push_back(bi); }
-        }
-
         double fMin = 1e300, fMax = -1e300;
         for (auto& r : pop){ fMin = std::min(fMin, r.fitness()); fMax = std::max(fMax, r.fitness()); }
         auto fitNorm = [&](const Robot& r){ return (fMax - fMin) > 1e-9 ? (r.fitness() - fMin) / (fMax - fMin) : 1.0; };
-        auto alphaOf = [&](int i){
-            if (&pop[i] == best) return 1.0;
-            if (dead(i) && _render.deadMode == RenderSettings::DeadMode::Fade) return _render.deadOpacity;
-            return _render.ghostOpacity;
-        };
+        auto alphaOf = [&](int i){ return robotAlpha(i, best); };
         auto showDetails = [&](int i){ return !(_render.deadHideDetails && dead(i)); };
 
+        _renderer.beginActors();
         for (int i : shown) drawRobotBodies(pop[i], &pop[i] == best, alphaOf(i), fitNorm(pop[i]), i, false, dead(i));
         for (int i : shown) if (showDetails(i)) drawRobotSimDetails(pop[i], alphaOf(i));
         for (int i : shown) if (showDetails(i)) drawRobotOverlays(pop[i], alphaOf(i));
@@ -440,11 +486,18 @@ void Editor::renderWorld(){
             std::vector<Vec2> pts(_trail.begin(), _trail.end());
             _renderer.drawPolyline(pts, 1.0,0.85,0.25, 0.0, 0.9, 2.0);
         }
+        _renderer.endActors();
+        drawTerrainFront();   // front faces stay in front of the robots
+        if (_render.foregroundProps)
+            _renderer.drawTerrainForeground(terrain, _camX-halfW, _camX+halfW, _camY-_camHalfH, _camY+_camHalfH, groundA);
     } else {
         auto isSelectedPart=[&](int id){ if (_selType==SelType::Part && _selId==id) return true; if (_selType==SelType::MultiPart) return isPartMultiSelected(id); return false; };
         auto isSelectedJoint=[&](int id){ return _selType==SelType::Joint && _selId==id; };
         auto isSelectedThruster=[&](int id){ return _selType==SelType::Thruster && _selId==id; };
         auto isSelectedSensor=[&](int id){ return _selType==SelType::Sensor && _selId==id; };
+        // Everything below up to the grid is in design coordinates, drawn mid-walkway.
+        const Renderer::ActorTransform dxf = designXf();
+        _renderer.beginActors(dxf);
         // Selected items always draw (full alpha) so hiding a layer never hides the selection.
         const double partA = _render.alpha(RenderLayer::Bodies);
         for (auto& p : _design.parts){
@@ -538,6 +591,11 @@ void Editor::renderWorld(){
             bool sel = _selType==SelType::Scanner && _selId==sc.id;
             drawScannerGizmo(sc, sel, sel ? 1.0 : rayA);
         }
+        // Robot drawn: the floor's front now covers anything moved into it. Editing
+        // overlays (highlights, links, handles, selection box, grid) stay on top.
+        _renderer.endActors();
+        drawTerrainFront();
+        _renderer.beginActors(dxf);
         if (_selType == SelType::Subsystem) drawSubsystemItems(_selId, 1.0);
         drawHoverHighlight();
         drawParentLinks();
@@ -554,10 +612,16 @@ void Editor::renderWorld(){
             Vec2 center((minX+maxX)*0.5,(minY+maxY)*0.5);
             _renderer.drawBox(center,0, maxX-minX, maxY-minY, 0.2,0.5,0.9,0.08);
         }
+        // Terrain editing: the grid matches terrain vertices (raw world), so leave design space first.
+        if (_terrainEdit) _renderer.endActors();
+        const Renderer::ActorTransform gxf = _terrainEdit ? Renderer::ActorTransform{} : dxf;
         const double gridA = _render.alpha(RenderLayer::Grid);
         if (gridA > 0.0){
-            double left2 = _camX - halfW; double right2 = _camX + halfW;
-            double bottom2 = _camY - _camHalfH; double top2 = _camY + _camHalfH;
+            // View rect in the grid's coordinates, so it covers the canvas edge to edge.
+            const Vec2 lo = gxf.invert(Vec2(_camX - halfW, _camY - _camHalfH));
+            const Vec2 hi = gxf.invert(Vec2(_camX + halfW, _camY + _camHalfH));
+            double left2 = lo.x; double right2 = hi.x;
+            double bottom2 = lo.y; double top2 = hi.y;
             double startX = std::floor(left2), endX = std::ceil(right2);
             for (double gx=startX; gx<=endX; gx+=1.0){ if (std::fabs(gx)<0.01) continue; _renderer.drawLine(Vec2(gx,bottom2), Vec2(gx,top2), 1,1,1,0.04*gridA,1); }
             double startY = std::floor(bottom2), endY = std::ceil(top2);
@@ -565,6 +629,7 @@ void Editor::renderWorld(){
             _renderer.drawLine(Vec2(0,bottom2), Vec2(0,top2), 0.9,0.3,0.3,0.25*gridA,1);
             _renderer.drawLine(Vec2(left2,0), Vec2(right2,0), 0.3,0.9,0.4,0.25*gridA,1);
         }
+        if (!_terrainEdit) _renderer.endActors();
         if (_terrainEdit) drawTerrainEditOverlay();
     }
 }

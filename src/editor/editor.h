@@ -56,6 +56,7 @@ public:
     void debugOpenParentChooser() { _parentChooser = _selType == SelType::Joint ? "A" : "host"; } // suffix ":open"
     // Flat = the legacy flat ground; other types enable the generator.
     void setTerrainType(TerrainGenType type);
+    void cycleTerrainTileset();   // none -> underground -> ... (render-only look)
     void newTerrainSeed();
     // Generated terrains only: train on a new seed every generation.
     bool terrainRandomize() const { return _terrainRandomize; }
@@ -415,7 +416,11 @@ private:
     void onChar(unsigned int codepoint);
 
     // Helpers
+    // Mouse -> design coordinates. In the 2.5D look the design is drawn mid-walkway
+    // (designXf), so this inverts that; terrain editing uses screenToCanvas (raw world).
     Vec2 screenToWorld(double sx, double sy) const;
+    Vec2 screenToCanvas(double sx, double sy) const;
+    Renderer::ActorTransform designXf() const;
     void updateProjection();
 
     void startSimulation();
@@ -458,6 +463,10 @@ private:
     // alphaMul fades the whole robot (non-leader "ghosts").
     void drawRobotSimDetails(const Robot& robot, double alphaMul = 1.0);
     // Bodies of a simulated robot, coloured per RenderSettings::colorMode.
+    void queueRobotShadow(const Robot& robot, double alphaMul);   // 2.5D contact shadows (before drawTerrain)
+    std::vector<int> shownRobots() const;   // running view: robots to draw, in draw order (leader last)
+    double robotAlpha(int i, const Robot* leader) const;   // running view: opacity of population robot i
+    Renderer::ActorTransform _mainActorXf;  // where the main canvas drew robots (2.5D mid-walkway)
     void drawRobotBodies(const Robot& robot, bool highlight, double alphaMul,
                          double fitNorm, int index, bool replayTint = false, bool dead = false);
     // Velocity / centre-of-mass overlays for one robot.

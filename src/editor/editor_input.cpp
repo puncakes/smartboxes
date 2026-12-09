@@ -21,7 +21,7 @@ void Editor::onMouseButton(int button, int action, int mods){
     bool inCanvas = (mx >= lm.canvasX() && mx < lm.canvasX()+lm.canvasW() && (lm.winH - my) >= lm.canvasY() && (lm.winH - my) <= lm.canvasY()+lm.canvasH());
     if (!inCanvas) return;
 
-    Vec2 worldPos = screenToWorld(mx, my);
+    Vec2 worldPos = _terrainEdit ? screenToCanvas(mx, my) : screenToWorld(mx, my);
     _lastWorldPos = worldPos;
     bool isPress = (action==GLFW_PRESS);
 
@@ -311,7 +311,7 @@ void Editor::onCursorPos(double x,double y){
     _uiManager.setWindowSize(w,h);
     if (_previewDragging){ updatePreviewDrag(x, _winH - y); return; }
     if (_uiManager.onCursorPos(x,y)) return;
-    Vec2 worldPos = screenToWorld(x,y); _lastWorldPos = worldPos;
+    Vec2 worldPos = _terrainEdit ? screenToCanvas(x,y) : screenToWorld(x,y); _lastWorldPos = worldPos;
 
     if (_rightDown){
         double dx = x - _panStartScreen.x;

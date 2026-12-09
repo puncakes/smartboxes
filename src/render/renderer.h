@@ -12,6 +12,7 @@
 namespace mech {
 
 struct TerrainDesign;
+struct Tileset;
 
 class Renderer {
 public:
@@ -74,6 +75,43 @@ public:
     // markers. Colour is the fill; the surface edge is drawn lighter.
     void drawTerrain(const TerrainDesign& terrain, double viewBottom,
                      double r, double g, double b, double alpha = 1.0);
+    // drawTerrain in two halves so robots can stand mid-walkway in the 2.5D look:
+    // back (walls, walkway tops, shadows, obstacle sides) -> robots inside
+    // beginActors()/endActors() -> front (front faces, rims, obstacle fronts,
+    // spawn/finish markers). Without a tileset or depth, back draws everything.
+    void drawTerrainBack(const TerrainDesign& terrain, double viewBottom,
+                         double r, double g, double b, double alpha = 1.0);
+    void drawTerrainFront(const TerrainDesign& terrain, double viewBottom, double alpha = 1.0);
+    // Where robots are drawn: physics positions projected half way across the
+    // walkway (identity unless the last drawTerrainBack used the depth look).
+    struct ActorTransform {
+        double scale = 1.0;
+        Vec2 offset = Vec2(0.0, 0.0);
+        Vec2 apply(const Vec2& p) const { return Vec2(p.x * scale + offset.x, p.y * scale + offset.y); }
+        Vec2 invert(const Vec2& p) const { return Vec2((p.x - offset.x) / scale, (p.y - offset.y) / scale); }
+    };
+    ActorTransform actorTransform() const;
+    // The mid-walkway transform a view with this world rect would use (pure math;
+    // the caller decides whether the depth look applies).
+    static ActorTransform actorTransformFor(double left, double right, double bottom, double top);
+    void beginActors();   // pushes the actor transform onto the modelview matrix
+    void beginActors(const ActorTransform& xf);
+    void endActors();
+    // Parallax backdrop of the terrain's tileset over the given world rect
+    // (no-op without a tileset). Draw before the terrain.
+    void drawTerrainBackground(const TerrainDesign& terrain, double left, double right,
+                               double bottom, double top, double alpha = 1.0);
+    // 2.5D look for tileset terrains: set per view (world rect) before drawing it.
+    // Enabled: walkway top faces / extruded obstacles toward a vanishing point at
+    // the eye, layered parallax background, contact shadows and foreground props.
+    void setDepthView(double left, double right, double bottom, double top, bool enabled);
+    // Soft shadow on the walkway top face under a body (depth view only). Queue
+    // before drawTerrain(), which draws them at floor depth (under obstacles and
+    // step fronts) and clears the queue.
+    void queueContactShadow(const Vec2& pos, double halfWidth, double alpha = 1.0);
+    // Near-camera silhouettes, drawn after robots (depth view only).
+    void drawTerrainForeground(const TerrainDesign& terrain, double left, double right,
+                               double bottom, double top, double alpha = 1.0);
 
     GLFWwindow* window() const { return _window; }
 
@@ -98,6 +136,23 @@ public:
 
 private:
     void drawMarkerTick(double x, double groundY, int xi, double alpha);
+    // Textured surfaces + obstacles; false if the terrain has no usable tileset.
+    bool drawTerrainTextured(const TerrainDesign& terrain, double viewBottom, double alpha, bool front);
+    void drawTerrainFlat(const TerrainDesign& terrain, double viewBottom,
+                         double r, double g, double b, double alpha);
+    void drawTerrainMarkers(const TerrainDesign& terrain, double alpha);   // spawn + finish
+    Vec2 depthBack(const Vec2& p, bool clampUp) const;   // back-edge point of a front point
+
+    void resolveShadows(const TerrainDesign& terrain);   // queue -> _shadows (ground lookups once per frame)
+    void drawQueuedShadows(const Tileset& ts, bool onObstacles, bool nearHalf);
+
+    struct QueuedShadow { Vec2 pos; double halfWidth, alpha; };
+    std::vector<QueuedShadow> _shadowQueue;
+    struct ResolvedShadow { Vec2 c; double rx = 0, ry = 0, alpha = 0; bool onObstacle = false; };
+    std::vector<ResolvedShadow> _shadows;
+    bool _depthOn = false;
+    bool _actorsMidDepth = false;   // set by drawTerrainBack
+    double _eyeX = 0.0, _eyeY = 0.0;
 
     GLFWwindow* _window = nullptr;
     int _width = 0, _height = 0;

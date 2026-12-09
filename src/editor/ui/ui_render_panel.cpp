@@ -99,6 +99,9 @@ void RenderPanel::toggle(RenderSettings& s, const std::string& id) {
     else if (id == "motor") s.jointMotorColor = !s.jointMotorColor;
     else if (id == "com") s.comMarkers = !s.comMarkers;
     else if (id == "skills") s.skillLabels = !s.skillLabels;
+    else if (id == "depth") s.depthEffects = !s.depthEffects;
+    else if (id == "shadows") s.contactShadows = !s.contactShadows;
+    else if (id == "fgProps") s.foregroundProps = !s.foregroundProps;
     else if (id == "deadTint") s.deadTint = !s.deadTint;
     else if (id == "deadDetails") s.deadHideDetails = !s.deadHideDetails;
     else if (id == "fallenDead") s.fallenIsDead = !s.fallenIsDead;

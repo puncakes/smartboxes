@@ -62,8 +62,11 @@ void Simulation::renderRealTime() {
     constexpr double kHalfH = 7.0;
     const double aspect = _renderer.height() > 0 ? (double)_renderer.width() / _renderer.height() : 1.0;
     _renderer.beginFrameCentered(_camX, _camY, kHalfH);
-    _renderer.drawTerrain(terrain, _camY - kHalfH, 0.3, 0.4, 0.5, 1.0);
-    _renderer.drawGroundMarkers(terrain, _camX - kHalfH * aspect, _camX + kHalfH * aspect);
+    _renderer.setDepthView(_camX - kHalfH * aspect, _camX + kHalfH * aspect, _camY - kHalfH, _camY + kHalfH, true);
+    _renderer.drawTerrainBackground(terrain, _camX - kHalfH * aspect, _camX + kHalfH * aspect,
+                                    _camY - kHalfH, _camY + kHalfH);
+    _renderer.drawTerrainBack(terrain, _camY - kHalfH, 0.3, 0.4, 0.5, 1.0);
+    _renderer.beginActors();   // robots mid-walkway in the 2.5D look
 
     for (auto& robot : robots) {
         const double intensity = 0.4 + std::min(robot.fitness() * 0.01, 0.6);
@@ -77,6 +80,9 @@ void Simulation::renderRealTime() {
             }
         }
     }
+    _renderer.endActors();
+    _renderer.drawTerrainFront(terrain, _camY - kHalfH, 1.0);
+    _renderer.drawGroundMarkers(terrain, _camX - kHalfH * aspect, _camX + kHalfH * aspect);
 
     // Follow-camera inset on the best robot.
     if (bestRobot) {
@@ -91,8 +97,10 @@ void Simulation::renderRealTime() {
             _renderer.pushSubViewport(vpX, vpY, vpW, vpH,
                                       cx - halfSize, cx + halfSize,
                                       cy - halfSize, cy + halfSize);
-            _renderer.drawTerrain(terrain, cy - halfSize, 0.2, 0.25, 0.35, 1.0);
-            _renderer.drawGroundMarkers(terrain, cx - halfSize, cx + halfSize);
+            _renderer.setDepthView(cx - halfSize, cx + halfSize, cy - halfSize, cy + halfSize, true);
+            _renderer.drawTerrainBackground(terrain, cx - halfSize, cx + halfSize, cy - halfSize, cy + halfSize);
+            _renderer.drawTerrainBack(terrain, cy - halfSize, 0.2, 0.25, 0.35, 1.0);
+            _renderer.beginActors();
 
             const double intensity = 0.4 + std::min(bestFit * 0.01, 0.6);
             for (uint32_t id : bestRobot->bodyIdList()) {
@@ -104,6 +112,9 @@ void Simulation::renderRealTime() {
                     _renderer.drawBox(body->position, body->angle, body->width, body->height, r, g, bb, 1.0);
                 }
             }
+            _renderer.endActors();
+            _renderer.drawTerrainFront(terrain, cy - halfSize, 1.0);
+            _renderer.drawGroundMarkers(terrain, cx - halfSize, cx + halfSize);
             _renderer.popSubViewport();
         }
     }

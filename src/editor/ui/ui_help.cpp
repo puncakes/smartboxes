@@ -215,6 +215,9 @@ const char* renderWidgetHelp(const std::string& id) {
         {"vel", "Draw the chest velocity as an arrow."},
         {"motor", "Colour joints by motor speed: blue = reverse, red = forward."},
         {"com", "Mark each robot's centre of mass."},
+        {"depth", "2.5D look for tileset terrains: walkway top faces and boxes in perspective, layered parallax background, contact shadows. Rendering only."},
+        {"shadows", "Soft shadows on the walkway under each robot part (2.5D). Turn off to speed up drawing large populations."},
+        {"fgProps", "Dark pipes and cables passing in front of the camera for extra depth. Can hide robots."},
         {"skills", "Label the leader with the skill each master-switched controller is running."},
         {"reset", "Restore all render settings to their defaults."},
     };

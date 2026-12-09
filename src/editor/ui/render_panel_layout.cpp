@@ -100,6 +100,9 @@ RenderPanelLayout RenderPanelLayout::build(const LayoutMetrics& lm, const Render
         checkbox("motor", "Joint motor color", s.jointMotorColor);
         checkbox("com", "Center of mass", s.comMarkers);
         checkbox("skills", "Active skill", s.skillLabels);
+        checkbox("depth", "2.5D depth", s.depthEffects);
+        if (s.depthEffects) checkbox("shadows", "Shadows", s.contactShadows);
+        if (s.depthEffects) checkbox("fgProps", "Foreground props", s.foregroundProps);
         y -= lm.gapXS();
     }
     if (header(Scale, "Scale")) {

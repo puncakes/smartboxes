@@ -1,6 +1,7 @@
 // Terrain edit mode (vertex/obstacle/spawn/finish editing) and terrain generate/load/save.
 #include "editor/editor.h"
 #include "terrain/terrain_generator.h"
+#include "render/tileset.h"
 #include <iostream>
 #include <cmath>
 #include <algorithm>
@@ -219,6 +220,7 @@ void Editor::terrainChanged(){
     std::cout<<"\n";
 }
 void Editor::setTerrainType(TerrainGenType type){
+    const std::string tileset = _terrain.tileset;   // look survives switching generators
     GeneratorParams gp = _terrain.generator;
     if (type == TerrainGenType::Flat){
         _terrain = TerrainDesign::flatDefault();
@@ -229,6 +231,7 @@ void Editor::setTerrainType(TerrainGenType type){
         gp.enabled = true;
         _terrain = generateTerrain(gp);
     }
+    _terrain.tileset = tileset;
     _terrainFile.clear();
     terrainChanged();
 }
@@ -236,15 +239,25 @@ void Editor::newTerrainSeed(){
     if (!_terrain.generator.enabled) return;
     GeneratorParams gp = _terrain.generator;
     gp.seed = gp.seed + 1;
+    const std::string tileset = _terrain.tileset;
     _terrain = generateTerrain(gp);
+    _terrain.tileset = tileset;
     terrainChanged();
 }
 void Editor::adjustTerrainDifficulty(double delta){
     if (!_terrain.generator.enabled) return;
     GeneratorParams gp = _terrain.generator;
     gp.difficulty = std::clamp(std::round((gp.difficulty + delta) * 100.0) / 100.0, 0.0, 1.0);
+    const std::string tileset = _terrain.tileset;
     _terrain = generateTerrain(gp);
+    _terrain.tileset = tileset;
     terrainChanged();
+}
+void Editor::cycleTerrainTileset(){
+    const auto& names = tilesetNames();
+    auto it = std::find(names.begin(), names.end(), _terrain.tileset);
+    _terrain.tileset = (it == names.end() || it + 1 == names.end()) ? names.front() : *(it + 1);
+    std::cout<<"Terrain tileset: "<<(_terrain.tileset.empty() ? "none (flat colour)" : _terrain.tileset)<<"\n";
 }
 void Editor::saveTerrain(const std::string& filename){
     std::string err;

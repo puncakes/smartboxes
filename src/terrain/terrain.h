@@ -52,6 +52,7 @@ struct TerrainDesign {
     double finishX = NAN;     // optional goal line (NAN = none)
     double killY = -5.0;      // chest below this = dead (fell into a gap / off the end)
     GeneratorParams generator;
+    std::string tileset;      // render-only texture set (gfx/<name>_tileset.png); "" = flat colour
 
     // Legacy 40 m flat ground (top at kLegacyGroundTop): behaviour matches the
     // old hard-coded box.

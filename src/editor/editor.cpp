@@ -1,4 +1,5 @@
 #include "editor/editor.h"
+#include "render/tileset.h"
 #include "terrain/terrain_generator.h"
 #include <fstream>
 #include <GLFW/glfw3.h>
@@ -103,7 +104,21 @@ void Editor::updateProjection(){
     _projTop = _camY + _camHalfH;
 }
 
+Renderer::ActorTransform Editor::designXf() const {
+    // Same condition as the renderer's mid-walkway actors: 2.5D on, ground drawn, tileset terrain.
+    if (!_render.depthEffects || _render.alpha(RenderLayer::Ground) <= 0.0 || !findTileset(activeTerrain().tileset))
+        return Renderer::ActorTransform{};
+    auto lm = _uiManager.layout();
+    const double canvasW = std::max(1.0, lm.canvasW()), canvasH = std::max(1.0, lm.canvasH());
+    const double halfW = _camHalfH * canvasW / canvasH;
+    return Renderer::actorTransformFor(_camX - halfW, _camX + halfW, _camY - _camHalfH, _camY + _camHalfH);
+}
+
 Vec2 Editor::screenToWorld(double sx,double sy) const {
+    return designXf().invert(screenToCanvas(sx, sy));
+}
+
+Vec2 Editor::screenToCanvas(double sx,double sy) const {
     auto lm = _uiManager.layout();
     double canvasX = lm.canvasX();
     double canvasY = lm.canvasY();

@@ -49,7 +49,10 @@ struct RenderSettings {
     bool velocityVectors = false;
     bool jointMotorColor = false;
     bool comMarkers = false;
-    bool skillLabels = true;        // active skill of switched controllers above the leader
+    bool skillLabels = true;
+    bool depthEffects = true;       // 2.5D look for tileset terrains (top faces, layers, shadows)
+    bool contactShadows = true;     // soft shadows under robot bodies (needs depthEffects; costs with big populations)
+    bool foregroundProps = false;   // near-camera silhouettes over the robots (needs depthEffects)        // active skill of switched controllers above the leader
 
     // Scales
     double flameScale = 1.0;

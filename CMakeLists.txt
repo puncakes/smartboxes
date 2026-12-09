@@ -29,6 +29,7 @@ set(SOURCES
   src/util/mini_json.cpp
   src/util/thread_pool.cpp
   src/util/png_writer.cpp
+  src/util/png_decode.cpp
   src/physics/physics.cpp
   src/evolution/neat/neat_genome.cpp
   src/evolution/neat/roulette_wheel.cpp
@@ -42,6 +43,7 @@ set(SOURCES
   src/terrain/terrain.cpp
   src/terrain/terrain_generator.cpp
   src/render/renderer.cpp
+  src/render/tileset.cpp
   src/render/render_settings.cpp
   src/sim/simulation.cpp
   src/sim/simulation_runner.cpp
@@ -121,4 +123,6 @@ endif()
 add_custom_command(TARGET neuralmech POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           "${CMAKE_SOURCE_DIR}/examples" "$<TARGET_FILE_DIR:neuralmech>/examples"
-  COMMENT "Copying examples/ to binary dir")
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+          "${CMAKE_SOURCE_DIR}/gfx" "$<TARGET_FILE_DIR:neuralmech>/gfx"
+  COMMENT "Copying examples/ and gfx/ to binary dir")

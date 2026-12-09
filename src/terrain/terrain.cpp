@@ -125,7 +125,9 @@ void TerrainDesign::instantiate(PhysicsWorld& world) const {
 
 void TerrainDesign::regenerate() {
     if (!generator.enabled) return;
+    const std::string keepTileset = tileset;
     *this = generateTerrain(generator);
+    tileset = keepTileset;
 }
 
 // ---------------------------------------------------------------------------
@@ -140,6 +142,7 @@ std::string TerrainDesign::toJson() const {
       << "  \"version\": " << kVersion << ",\n"
       << "  \"name\": \"" << json::escape(name) << "\",\n"
       << "  \"spawnX\": " << spawnX << ",\n";
+    if (!tileset.empty()) o << "  \"tileset\": \"" << json::escape(tileset) << "\",\n";
     if (hasFinish()) o << "  \"finishX\": " << finishX << ",\n";
     o << "  \"killY\": " << killY << ",\n"
       << "  \"genEnabled\": " << (generator.enabled ? 1 : 0) << ",\n"
@@ -177,6 +180,7 @@ bool TerrainDesign::fromJson(const std::string& text, std::string* err) {
     TerrainDesign t;
     t.surfaces.clear();
     t.name = extractValue(text, "name");
+    t.tileset = extractValue(text, "tileset");
     t.spawnX = toDouble(extractValue(text, "spawnX"), 0.0);
     const std::string fin = extractValue(text, "finishX");
     t.finishX = fin.empty() ? NAN : toDouble(fin, NAN);

@@ -63,7 +63,7 @@ void dashedLine(Renderer& r, Vec2 a, Vec2 b, double dash, double cr, double cg, 
 double Editor::worldPerPixel() const {
     double h = _uiManager.layout().canvasH();
     if (h < 1) h = 1;
-    return (_camHalfH * 2.0) / h;
+    return (_camHalfH * 2.0) / h / designXf().scale;   // design units (drawn scaled in the 2.5D look)
 }
 
 // Handle ids: box corners 0-3, edges 4-7, rotate 8; circle radius 9, rotate 8;

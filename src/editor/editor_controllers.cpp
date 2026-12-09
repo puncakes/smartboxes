@@ -426,7 +426,7 @@ void Editor::drawSkillLabels() {
     const double cw = lm.canvasW(), ch = lm.canvasH();
     if (cw <= 0 || ch <= 0) return;
     const double halfW = _camHalfH * cw / ch;
-    const Vec2 p = chest->position + Vec2(0, 0.7);
+    const Vec2 p = _mainActorXf.apply(chest->position) + Vec2(0, 0.7);   // robots may be drawn mid-walkway
     double x = lm.canvasX() + (p.x - (_camX - halfW)) / (2 * halfW) * cw;
     double y = lm.canvasY() + (p.y - (_camY - _camHalfH)) / (2 * _camHalfH) * ch;
     if (x < lm.canvasX() || x > lm.canvasX() + cw || y < lm.canvasY() || y > lm.canvasY() + ch) return;

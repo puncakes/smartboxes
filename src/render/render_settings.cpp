@@ -96,6 +96,9 @@ std::string RenderSettings::toJson() const {
     o << "  \"jointMotorColor\": " << (jointMotorColor ? 1 : 0) << ",\n";
     o << "  \"comMarkers\": " << (comMarkers ? 1 : 0) << ",\n";
     o << "  \"skillLabels\": " << (skillLabels ? 1 : 0) << ",\n";
+    o << "  \"depthEffects\": " << (depthEffects ? 1 : 0) << ",\n";
+    o << "  \"contactShadows\": " << (contactShadows ? 1 : 0) << ",\n";
+    o << "  \"foregroundProps\": " << (foregroundProps ? 1 : 0) << ",\n";
     o << "  \"flameScale\": " << flameScale << ",\n";
     o << "  \"jointThickness\": " << jointThickness << ",\n";
     o << "  \"leftPanelFrac\": " << leftPanelFrac << ",\n";
@@ -144,6 +147,9 @@ bool RenderSettings::fromJson(const std::string& text) {
     out.jointMotorColor = flag("jointMotorColor", d.jointMotorColor);
     out.comMarkers = flag("comMarkers", d.comMarkers);
     out.skillLabels = flag("skillLabels", d.skillLabels);
+    out.depthEffects = flag("depthEffects", d.depthEffects);
+    out.contactShadows = flag("contactShadows", d.contactShadows);
+    out.foregroundProps = flag("foregroundProps", d.foregroundProps);
     out.flameScale = num("flameScale", d.flameScale);
     out.jointThickness = num("jointThickness", d.jointThickness);
     out.leftPanelFrac = num("leftPanelFrac", d.leftPanelFrac);

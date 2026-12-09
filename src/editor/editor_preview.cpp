@@ -119,21 +119,29 @@ void Editor::renderPreview(){
 
     _renderer.pushSubViewport((int)r.x, (int)r.y, (int)r.w, (int)viewH, left, right, bottom, top);
     _renderer.drawBox(Vec2(cx, cy), 0.0, halfW * 2.0, halfH * 2.0, 0.07, 0.08, 0.10, 1.0);
-    _renderer.drawTerrain(terrain, bottom, 0.22,0.25,0.30, _render.alpha(RenderLayer::Ground));
-    _renderer.drawGroundMarkers(terrain, left, right, _render.alpha(RenderLayer::GroundMarkers));
+    _renderer.setDepthView(left, right, bottom, top, _render.depthEffects);
+    _renderer.drawTerrainBackground(terrain, left, right, bottom, top, _render.alpha(RenderLayer::Ground));
+    if (robot) queueRobotShadow(*robot, 1.0);   // drawn by drawTerrain at floor depth
+    _renderer.drawTerrainBack(terrain, bottom, 0.22,0.25,0.30, _render.alpha(RenderLayer::Ground));
 
     if (robot){
         // Index only matters for the per-robot colour mode; the replay has none.
         const auto& pop = _simRunner.population();
         int index = (!replay && !pop.empty()) ? (int)(robot - pop.data()) : 0;
         bool isDead = isRobotDead(*robot);
+        _renderer.beginActors();   // mid-walkway in the 2.5D look
         drawRobotBodies(*robot, true, 1.0, 1.0, index, replay, isDead);
         if (!(_render.deadHideDetails && isDead)){
             drawRobotSimDetails(*robot);
             drawRobotOverlays(*robot, 1.0);
             drawRobotRays(*robot, 1.0);
         }
+        _renderer.endActors();
     }
+    _renderer.drawTerrainFront(terrain, bottom, _render.alpha(RenderLayer::Ground));
+    _renderer.drawGroundMarkers(terrain, left, right, _render.alpha(RenderLayer::GroundMarkers));
+    if (_render.foregroundProps)
+        _renderer.drawTerrainForeground(terrain, left, right, bottom, top, _render.alpha(RenderLayer::Ground));
     _renderer.popSubViewport();
 }
 
