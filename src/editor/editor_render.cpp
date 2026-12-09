@@ -47,6 +47,7 @@ void Editor::render(){
     _uiHoverType = SelType::None; _uiHoverId = -1;   // the properties panel re-reports it below
     _uiManager.render();
     drawDragLabel();
+    drawSkillLabels();
     _renderer.popUI();
     if (_shotCapture){
         saveScreenshot(_shotPath);
@@ -537,6 +538,7 @@ void Editor::renderWorld(){
             bool sel = _selType==SelType::Scanner && _selId==sc.id;
             drawScannerGizmo(sc, sel, sel ? 1.0 : rayA);
         }
+        if (_selType == SelType::Subsystem) drawSubsystemItems(_selId, 1.0);
         drawHoverHighlight();
         drawParentLinks();
         drawPartHandles();

@@ -118,9 +118,140 @@ std::string RobotDesign::toJsonString() const {
         if (++written<nSensors) oss << ",";
         oss << "\n";
     }
-    oss << "  ]\n";
-    oss << "}\n";
+    oss << "  ]";
+    // Controllers: written only when they differ from the classic single network,
+    // so older designs keep byte-identical files.
+    {
+        const DesignSubsystem defMain = makeMainSubsystem();
+        const DesignSubsystem& m = mainSub;
+        const bool mainDefault = m.mode == defMain.mode && m.scope == defMain.scope && m.network.empty() &&
+                                 m.master.empty() && m.skills.empty() && m.holdTime == defMain.holdTime &&
+                                 m.signalCount == 0 && m.readPeers.empty();
+        if (!mainDefault) { oss << ",\n  \"main\": "; writeSubsystemJson(oss, m, "  "); }
+        if (!subsystems.empty()) {
+            oss << ",\n  \"subsystems\": [\n";
+            for (size_t i = 0; i < subsystems.size(); ++i) {
+                oss << "    ";
+                writeSubsystemJson(oss, subsystems[i], "    ");
+                oss << (i + 1 < subsystems.size() ? ",\n" : "\n");
+            }
+            oss << "  ]";
+        }
+    }
+    oss << "\n}\n";
     return oss.str();
+}
+
+namespace {
+const char* kMemberKeys[kDesignItemKindCount] = {"ownParts", "ownJoints", "ownThrusters", "ownSensors", "ownRays", "ownScanners"};
+}
+
+bool RobotDesign::itemExists(DesignItemKind k, int id) const {
+    switch (k) {
+        case DesignItemKind::Part:      return findPart(id) != nullptr;
+        case DesignItemKind::Joint:     return findJoint(id) != nullptr;
+        case DesignItemKind::Thruster:  return findThruster(id) != nullptr;
+        case DesignItemKind::Sensor:    return findSensor(id) != nullptr;
+        case DesignItemKind::RaySensor: return findRaySensor(id) != nullptr;
+        case DesignItemKind::Scanner:   return findScanner(id) != nullptr;
+    }
+    return false;
+}
+
+// One subsystem object. Subsystem-level keys come before "skills" (and
+// "network"/"master" are always written) so first-match lookups never pick a
+// skill's value. Member ids of deleted items are dropped here.
+void RobotDesign::writeSubsystemJson(std::ostream& oss, const DesignSubsystem& s, const std::string& indent) const {
+    const bool sw = s.mode == DesignSubsystem::Mode::Switched;
+    oss << "{\"id\":" << s.id << ", \"name\":\"" << json::escape(s.name) << "\", \"mode\":\""
+        << (sw ? "switched" : "single") << "\", \"scope\":\""
+        << (s.scope == DesignSubsystem::Scope::All ? "all" : "own") << "\", \"hold\":" << s.holdTime
+        << ", \"signals\":" << s.signalCount << ", \"peers\":[";
+    for (size_t i = 0; i < s.readPeers.size(); ++i) oss << (i ? ", " : "") << s.readPeers[i];
+    oss << "], \"network\":\"" << json::escape(s.network) << "\", \"master\":\"" << json::escape(s.master) << "\"";
+    if (s.id != 0)
+        for (int k = 0; k < kDesignItemKindCount; ++k) {
+            std::vector<int> ids;
+            for (int id : s.members[k]) if (itemExists((DesignItemKind)k, id)) ids.push_back(id);
+            if (ids.empty()) continue;
+            oss << ", \"" << kMemberKeys[k] << "\":[";
+            for (size_t i = 0; i < ids.size(); ++i) oss << (i ? ", " : "") << ids[i];
+            oss << "]";
+        }
+    if (!s.skills.empty()) {
+        oss << ", \"skills\": [";
+        for (size_t i = 0; i < s.skills.size(); ++i) {
+            const DesignSkill& sk = s.skills[i];
+            oss << (i ? "," : "") << "\n" << indent << "  {\"name\":\"" << json::escape(sk.name) << "\", \"network\":\""
+                << json::escape(sk.network) << "\"";
+            if (!sk.fitnessJson.empty()) {
+                std::string obj = sk.fitnessJson;
+                while (!obj.empty() && isspace((unsigned char)obj.back())) obj.pop_back();
+                oss << ", \"skillFitness\": ";
+                for (char ch : obj) { oss << ch; if (ch == '\n') oss << indent << "  "; }
+            }
+            oss << "}";
+        }
+        oss << "\n" << indent << "]";
+    }
+    oss << "}";
+}
+
+// An embedded object as written (its closing brace indented like its key):
+// remove that indentation from every line after the first, so re-saving does
+// not keep indenting it further.
+static std::string dedentObject(const std::string& obj) {
+    const size_t lastNl = obj.rfind('\n');
+    if (lastNl == std::string::npos) return obj;
+    size_t n = 0;
+    while (lastNl + 1 + n < obj.size() && obj[lastNl + 1 + n] == ' ') ++n;
+    std::string out;
+    out.reserve(obj.size());
+    for (size_t i = 0; i < obj.size(); ++i) {
+        out += obj[i];
+        if (obj[i] != '\n') continue;
+        size_t k = 0;
+        while (k < n && i + 1 < obj.size() && obj[i + 1] == ' ') { ++i; ++k; }
+    }
+    return out;
+}
+
+static DesignSubsystem parseSubsystem(const std::string& obj, DesignSubsystem s) {
+    using json::toDouble; using json::toInt;
+    // Cut the skills array off so subsystem-level lookups cannot match inside it.
+    std::string head = obj;
+    std::vector<DesignSkill> skills;
+    json::forEachArrayObject(obj, "skills", [&](const std::string& so) {
+        DesignSkill sk;
+        sk.name = json::extractValue(so, "name");
+        sk.network = json::extractValue(so, "network");
+        sk.fitnessJson = dedentObject(json::extractObject(so, "skillFitness"));
+        skills.push_back(sk);
+    });
+    {
+        // findKey semantics: keys are written before "skills", but be safe.
+        const size_t p = head.find("\"skills\"");
+        if (p != std::string::npos) head = head.substr(0, p) + "}";
+    }
+    s.id = toInt(json::extractValue(head, "id"), s.id);
+    const std::string nm = json::extractValue(head, "name");
+    if (!nm.empty()) s.name = nm;
+    s.mode = json::extractValue(head, "mode") == "switched" ? DesignSubsystem::Mode::Switched : DesignSubsystem::Mode::Single;
+    const std::string scope = json::extractValue(head, "scope");
+    if (scope == "all") s.scope = DesignSubsystem::Scope::All;
+    else if (scope == "own") s.scope = DesignSubsystem::Scope::Own;
+    s.holdTime = std::clamp(toDouble(json::extractValue(head, "hold"), 0.3), 0.0, 60.0);
+    s.signalCount = std::clamp(toInt(json::extractValue(head, "signals"), 0), 0, 16);
+    s.readPeers.clear();
+    for (double v : json::parseNumberArray(head, "peers")) s.readPeers.push_back((int)v);
+    s.network = json::extractValue(head, "network");
+    s.master = json::extractValue(head, "master");
+    for (int k = 0; k < kDesignItemKindCount; ++k) {
+        s.members[k].clear();
+        for (double v : json::parseNumberArray(head, kMemberKeys[k])) s.members[k].push_back((int)v);
+    }
+    s.skills = std::move(skills);
+    return s;
 }
 
 using json::toDouble;
@@ -304,6 +435,40 @@ bool RobotDesign::fromJsonString(const std::string& json) {
     // Legacy: ray sensors in their own top-level array.
     parseArrayObjects("raySensors", parseRay);
 
+    // Controllers
+    {
+        const std::string m = json::extractObject(json, "main");
+        if (!m.empty()) {
+            mainSub = parseSubsystem(m, makeMainSubsystem());
+            mainSub.id = 0;
+            mainSub.name = "main";
+            for (auto& l : mainSub.members) l.clear();
+        }
+        parseArrayObjects("subsystems", [&](const std::string& obj) {
+            DesignSubsystem s;
+            s = parseSubsystem(obj, s);
+            if (s.id <= 0 || findSubsystem(s.id)) s.id = nextSubsystemId;
+            if (s.name.empty()) s.name = "sub" + std::to_string(s.id);
+            subsystems.push_back(s);
+            nextSubsystemId = std::max(nextSubsystemId, s.id + 1);
+        });
+        // An item belongs to at most one subsystem: the first one listing it.
+        for (size_t i = 0; i < subsystems.size(); ++i)
+            for (int k = 0; k < kDesignItemKindCount; ++k)
+                for (size_t j = i + 1; j < subsystems.size(); ++j) {
+                    auto& l = subsystems[j].members[k];
+                    l.erase(std::remove_if(l.begin(), l.end(), [&](int id){ return subsystems[i].owns((DesignItemKind)k, id); }), l.end());
+                }
+        auto validPeers = [&](DesignSubsystem& s) {
+            std::vector<int> keep;
+            for (int p : s.readPeers)
+                if (p != s.id && findSubsystem(p) && std::find(keep.begin(), keep.end(), p) == keep.end()) keep.push_back(p);
+            s.readPeers = keep;
+        };
+        validPeers(mainSub);
+        for (auto& s : subsystems) validPeers(s);
+    }
+
     // if no next ids set correctly and file was empty, keep 0
     return true;
 }
@@ -334,7 +499,14 @@ std::string resolveFrom(const std::string& stored, const fs::path& baseDir) {
 } // namespace
 
 bool RobotDesign::saveToFile(const std::string& path, const DesignLinks* links) const {
-    std::string text = toJsonString();
+    std::string text;
+    {
+        // Controller network paths are stored relative to the design file.
+        RobotDesign rel = *this;
+        const fs::path dir = fs::path(path).parent_path();
+        rel.forEachNetworkPath([&](std::string& p) { p = relativeTo(p, dir); });
+        text = rel.toJsonString();
+    }
     if (links && !links->empty()) {
         const fs::path dir = fs::path(path).parent_path();
         std::ostringstream extra;
@@ -354,9 +526,12 @@ bool RobotDesign::saveToFile(const std::string& path, const DesignLinks* links) 
         };
         putObject("training", links->trainingJson);
         putObject("fitness", links->fitnessJson);
-        // Insert after the last top-level value (the sensors array's closing bracket).
-        const size_t close = text.rfind(']');
-        if (close != std::string::npos) text.insert(close + 1, extra.str());
+        // Insert after the last top-level value (just before the final brace).
+        size_t close = text.rfind('}');
+        if (close != std::string::npos) {
+            while (close > 0 && isspace((unsigned char)text[close - 1])) --close;
+            text.insert(close, extra.str());
+        }
     }
     std::ofstream f(path);
     if (!f) return false;
@@ -396,6 +571,10 @@ bool RobotDesign::loadFromFile(const std::string& path, DesignLinks* links) {
         if (content.empty()) continue;
         // Basic check: must contain at least "parts"
         if (fromJsonString(content)) {
+            {
+                const fs::path dir = fs::path(p).parent_path();
+                forEachNetworkPath([&](std::string& np) { np = resolveFrom(np, dir); });
+            }
             if (links) {
                 const fs::path dir = fs::path(p).parent_path();
                 *links = DesignLinks();

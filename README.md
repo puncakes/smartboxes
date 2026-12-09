@@ -177,6 +177,53 @@ item; buttons cycle modes or toggle options, and each page ends with the network
   spawn/finish markers, Shift+click a surface to add a vertex, Del to remove. Terrain edits have
   their own undo history.
 
+## Controllers: skill libraries, masters and subsystems
+
+By default one network drives the whole robot. A design can split its control instead:
+
+- **Controllers.** The implicit *main* controller drives every item that no other controller
+  claims. *Add Controller* (Robot tab → *Controllers*) creates a *subsystem*. You assign parts,
+  joints and attachments to it with *Driven by* on each item's page; a part brings along its
+  attachments and the joint that attaches it. Each controller runs independently of main. Its
+  *Inputs* are either all robot sensors, or only its own items (plus chest orientation and height,
+  clocks, compass and energy).
+- **Single network or master + skills.** A *single* controller runs one network. A *switched*
+  controller has a library of skill networks, each trained for one task, plus a master network.
+  Every step the master scores the skills, and the highest-scoring skill drives the outputs.
+  A switch only happens once the current skill has run for *Hold* seconds. The master's inputs are
+  the controller's inputs, plus which skill is active and the time since the last switch. All of
+  a controller's skills share its input/output layout.
+- **Signals.** A controller can have extra *Signal* outputs. Another controller that enables
+  *Reads from* on it gets those signals, from the previous step, as inputs, plus the peer's active
+  skill if the peer is switched.
+- **Training.** A run evolves exactly one network, the *train target*, chosen in the Train tab
+  (or with *Train* next to any slot). Every other network is frozen and loaded from its file:
+  - A skill trains alone, without the master, using its own fitness function. While a skill is
+    the target, the Train tab edits that function.
+  - The master trains with its skills frozen.
+  - A single controller trains while everything else keeps running its saved networks.
+  - *Save best* writes the champion into the target's file. If the slot has no file yet, it creates
+    one in `<design>_networks/`.
+  - *Watch saved* plays the whole robot with the target's saved network.
+  - A slot whose file is unset or not trained yet idles. A master without a file runs the first skill.
+  - A file trained on a different layout is refused. Every network file records its `layoutHash`,
+    so this check catches items moved between controllers and changed library sizes.
+
+Headless, the same workflow uses `--train-target`. `--save-network` defaults to the target's file
+in the design:
+
+```bash
+D=examples/example_robot_skills.json     # main: master + walk/hop skills; tail: single network
+./neuralmech --headless --design $D --train-target main:skill:walk --generations 50
+./neuralmech --headless --design $D --train-target main:skill:hop  --generations 50
+./neuralmech --headless --design $D --train-target tail             --generations 30
+./neuralmech --headless --design $D --train-target main:master      --generations 50
+./neuralmech --check-design $D          # every controller's layout and the state of its files
+```
+
+Designs without controllers keep the classic single network: their layouts, files and saved
+networks are unchanged.
+
 ## Robot Editor
 
 A visual editor to design custom robot morphologies and test them with physics:
@@ -250,6 +297,8 @@ src/
     robot_design.{h,cpp}  — editable blueprint (parts, joints, thrusters, sensors, presets)
     robot_design_json.cpp — design JSON save/load
     input_layout.{h,cpp}  — network input/output channel order and names
+    controller_layout.{h,cpp} — per-controller layouts (subsystems, skills, master), train targets
+    robot_brain.{h,cpp}   — runs the controllers: frozen networks, master skill switching, signals
     robot.{h,cpp}         — robot built from a design: sensors -> network -> motors/thrusters
   terrain/                — TerrainDesign (polylines, obstacles, JSON) + seeded terrain generator
   sim/                    — population simulation loop, runner, champion replay
@@ -264,6 +313,7 @@ src/
     editor_preview.cpp    — floating best-robot preview window
     editor_terrain.cpp    — terrain edit mode
     editor_actions.cpp    — properties-panel buttons and field edits
+    editor_controllers.cpp — controllers, skill libraries and train target in the editor
     editor_handles.cpp    — canvas resize/rotate/vertex handles
     ui/                   — hand-rolled UI: panels, menus, dialogs, widgets, bitmap font
   util/                   — JSON parser/writer, PNG writer, thread pool

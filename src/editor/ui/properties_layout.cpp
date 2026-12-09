@@ -2,6 +2,9 @@
 #include "editor/editor.h"
 #include "robot/robot_design.h"
 #include "editor/ui/ui_text.h"
+#include "robot/controller_layout.h"
+#include "robot/robot_brain.h"
+#include <filesystem>
 #include <sstream>
 #include <functional>
 #include <iomanip>
@@ -19,6 +22,20 @@ using ListRow = PropertiesLayout::ListRow;
 using Header = PropertiesLayout::Header;
 using StaticText = PropertiesLayout::StaticText;
 using Line = PropertiesLayout::Line;
+
+// Controller slot spec for "act:" buttons (see Editor::setSlotFile).
+std::string slotSpec(const TrainTarget& t) {
+    const std::string s = std::to_string(t.subsystem) + ":";
+    if (t.role == TrainTarget::Role::Master) return s + "master";
+    if (t.role == TrainTarget::Role::Skill) return s + "skill:" + std::to_string(t.skill);
+    return s + "single";
+}
+// "walk.json", "not trained yet" or "no file".
+std::string slotStatus(const std::string& path) {
+    if (path.empty()) return "no file";
+    const std::string leaf = std::filesystem::path(path).filename().string();
+    return networkFileExists(path) ? leaf : leaf + " (not trained yet)";
+}
 
 // Display name of a part ("part<id>" if unnamed / missing).
 std::string partName(const RobotDesign* d, int id){
@@ -180,6 +197,13 @@ struct Builder {
     void sensorProps();
     void raySensorProps();
     void scannerProps();
+    // Controllers (subsystems / skill libraries)
+    void subsystemProps();
+    void controllersSection();
+    void controllerRow();            // "Driven by" cycle on a selected item
+    void slotRows(const TrainTarget& slot, const std::string& label, bool removable);
+    void trainTargetSection();
+    void buttonRow(const std::vector<std::pair<std::string, std::string>>& idLabels);
 };
 
 // ===========================================================================
@@ -189,6 +213,10 @@ struct Builder {
 void Builder::trainTab() {
     const SimulationRunner* runner = editor.getSimRunner();
     if (out.isSimRunning && runner) { trainStats(*runner); return; }
+    if (design && !design->classicController()) {
+        trainTargetSection();
+        curY -= lm.gapXS();
+    }
     if (section("sim", "Simulation")) {
         fullButton("strategyToggle", simParams ? std::string("Strategy: ") + strategyName(simParams->strategy) : "Strategy: NEAT");
         curY -= lm.gapS();
@@ -267,6 +295,15 @@ void Builder::trainStats(const SimulationRunner& runner) {
     int dead = 0;
     for (auto& r : runner.population()) if (editor.isRobotDead(r)) ++dead;
     line("Dead: " + std::to_string(dead) + " / " + std::to_string(runner.population().size()), lm.fontBody(), Color{0.75, 0.55, 0.52});
+    if (const auto& tpl = runner.brainTemplate(); tpl && !tpl->classic) {
+        line((runner.isPlayback() ? "Playing: " : "Training: ") + trainTargetLabel(runner.design(), runner.trainTarget()),
+             lm.fontSmall(), Color{0.9, 0.8, 0.5});
+        for (size_t i = 0; i < tpl->warnings.size() && i < 4; ++i) note(tpl->warnings[i]);
+        if (!runner.isPlayback() && runner.champion()) {
+            const std::string f = editor.slotFile(runner.trainTarget());
+            fullButton("act:saveToTarget", "Save best to " + (f.empty() ? std::string("new file") : std::filesystem::path(f).filename().string()));
+        }
+    }
     curY -= lm.gapS();
     note("Space = stop   R = reset");
     note("Save it: Simulate > Save Best Network");
@@ -362,6 +399,7 @@ void Builder::robotTab() {
     case SelType::Sensor:    sensorProps(); break;
     case SelType::RaySensor: raySensorProps(); break;
     case SelType::Scanner:   scannerProps(); break;
+    case SelType::Subsystem: subsystemProps(); break;
     }
 }
 
@@ -379,8 +417,10 @@ void Builder::robotOverview() {
     curY -= lm.gapXS();
     brainSection();
     curY -= lm.gapXS();
-    note("Inputs " + std::to_string(std::max(4, design->inputCountNeeded())) + "  /  outputs " +
-         std::to_string(std::max(1, design->outputCountNeeded())));
+    controllersSection();
+    curY -= lm.gapXS();
+    note((design->classicController() ? "Inputs " : "Robot inputs ") + std::to_string(std::max(4, design->inputCountNeeded())) +
+         "  /  outputs " + std::to_string(std::max(1, design->outputCountNeeded())));
 }
 
 // Each part with its attachments, then the joints it parents (it is body A)
@@ -448,6 +488,7 @@ void Builder::partProps() {
     addField("partName", "Name:", curY, p->name, p->id, lm.wPct(10));
     curY -= lm.gapL();
     divider();
+    controllerRow();
     label("Shape:", lm.fontSmall(), Theme::LabelText);
     static const char* kShapeName[] = {"Box", "Circle", "Capsule", "Polygon"};
     out.statics.push_back(StaticText{kShapeName[p->shape], out.px+lm.wPct(100), curY, lm.fontBody(), Color{0.9, 0.92, 0.95}});
@@ -488,6 +529,7 @@ void Builder::multiPartProps() {
     crumb("Robot > Multi-Select");
     title(n+" parts selected");
     divider();
+    controllerRow();
     label("Bulk edit:", lm.fontSmall(), Theme::SubheadText);
     curY -= lm.gapL();
     fieldRow("multiMass", "Mass:", "");
@@ -505,6 +547,7 @@ void Builder::jointProps() {
     crumb("Robot > Joint");
     title("Joint #" + std::to_string(j->id));
     divider();
+    controllerRow();
     label("Connects", lm.fontSmall(), Theme::SubheadText);
     curY -= lm.gapM();
     parentRow("A", "Parent A:", j->bodyA, j->bodyB);
@@ -579,6 +622,7 @@ void Builder::thrusterProps() {
     crumb("Robot > Thruster");
     title("Thruster #" + std::to_string(t->id));
     divider();
+    controllerRow();
     parentRow("host", "Parent:", t->body, -1);
     subhead("Offset (local)");
     curY -= lm.gapM();
@@ -614,6 +658,7 @@ void Builder::sensorProps() {
     crumb("Robot > Sensor");
     title("Sensor #" + std::to_string(s->id));
     divider();
+    controllerRow();
     parentRow("host", "Parent:", s->body, -1);
     subhead("Offset (local)");
     curY -= lm.gapM();
@@ -653,6 +698,7 @@ void Builder::raySensorProps() {
     crumb("Robot > Ray Sensor");
     title("Ray Sensor #" + std::to_string(s->id));
     divider();
+    controllerRow();
     parentRow("host", "Parent:", s->body, -1);
     fieldRow("rayOffX", "Off X:", formatFixed(s->localOffset.x,2), s->id);
     fieldRow("rayOffY", "Off Y:", formatFixed(s->localOffset.y,2), s->id);
@@ -675,6 +721,7 @@ void Builder::scannerProps() {
     if (!s) return;
     crumb("Robot > Terrain Scanner");
     title("Scanner #" + std::to_string(s->id));
+    controllerRow();
     parentRow("host", "Parent:", s->body, -1);
     fieldRow("scanOffX", "Off X:", formatFixed(s->localOffset.x,2), s->id);
     fieldRow("scanOffY", "Off Y:", formatFixed(s->localOffset.y,2), s->id);
@@ -687,6 +734,156 @@ void Builder::scannerProps() {
     ioNote(s->count, 0);
     curY -= lm.gapS();
     deleteButton("deleteScanner", "Delete Scanner");
+}
+
+// ===========================================================================
+// Controllers: subsystems, skill libraries, train target
+// ===========================================================================
+
+// Buttons sharing one row evenly.
+void Builder::buttonRow(const std::vector<std::pair<std::string, std::string>>& idLabels) {
+    if (idLabels.empty()) return;
+    const double gap = lm.wPct(4), x0 = out.px + lm.wPct(12);
+    const double w = (lm.rightPanelW() - lm.wPct(24) - gap * (idLabels.size() - 1)) / idLabels.size();
+    for (size_t i = 0; i < idLabels.size(); ++i)
+        out.buttons.push_back(Button{idLabels[i].first, idLabels[i].second,
+                                     UIRect{x0 + i * (w + gap), curY - lm.hPct(2), w, lm.hPct(14)}});
+    curY -= lm.gapL();
+}
+
+// Robot overview: the controllers, main first. Rows select one (SelType::Subsystem).
+void Builder::controllersSection() {
+    const int n = (int)design->subsystems.size() + 1;
+    if (!section("controllers", "Controllers", n)) return;
+    const double rowW = lm.rightPanelW() - lm.wPct(20);
+    for (int id : design->subsystemIds()) {
+        const DesignSubsystem& s = *design->findSubsystem(id);
+        std::string text = s.name + "  -  ";
+        if (s.mode == DesignSubsystem::Mode::Switched)
+            text += "master + " + std::to_string(s.skills.size()) + (s.skills.size() == 1 ? " skill" : " skills");
+        else
+            text += "single network";
+        out.rows.push_back(ListRow{UIRect{out.px + lm.wPct(10), curY - lm.hPct(2), rowW, lm.hPct(16)}, id, SelType::Subsystem, text});
+        curY -= lm.gapL();
+    }
+    fullButton("act:subAdd", "Add Controller");
+    if (design->classicController()) note("One network drives the whole robot.");
+}
+
+// "Driven by: <controller>" on an item's page (only once there are subsystems).
+void Builder::controllerRow() {
+    if (!design || design->subsystems.empty()) return;
+    const int sub = editor.getSelType() == SelType::None ? -1 : editor.selectionSubsystem();
+    if (sub < 0) return;
+    const DesignSubsystem* s = design->findSubsystem(sub);
+    actButton("subsystemCycle", "Driven by: " + (s ? s->name : std::string("main")));
+}
+
+// One network slot: status line, then Train / File... / Clear (/ Remove for skills).
+void Builder::slotRows(const TrainTarget& slot, const std::string& label, bool removable) {
+    const std::string spec = slotSpec(slot);
+    out.statics.push_back(StaticText{label, out.px + lm.wPct(12), curY, lm.fontSmall(), Theme::LabelText});
+    out.statics.push_back(StaticText{slotStatus(editor.slotFile(slot)), out.px + lm.wPct(100), curY, lm.fontSmall(), Theme::CaptionText});
+    curY -= lm.gapL();
+    std::vector<std::pair<std::string, std::string>> b = {
+        {"act:train:" + spec, "Train"}, {"act:slotLoad:" + spec, "File..."}, {"act:slotClear:" + spec, "Clear"}};
+    if (removable) b.push_back({"act:skillRemove:" + std::to_string(slot.skill), "Remove"});
+    buttonRow(b);
+}
+
+void Builder::subsystemProps() {
+    auto* s = design ? design->findSubsystem(editor.getSelId()) : nullptr;
+    if (!s) return;
+    const bool isMain = s->id == 0, sw = s->mode == DesignSubsystem::Mode::Switched;
+    crumb("Robot > Controller");
+    title(s->name + (isMain ? "  (main)" : ""));
+    if (!isMain) { addField("subName", "Name:", curY, s->name, s->id, lm.wPct(10)); curY -= lm.gapL(); }
+    divider();
+    if (isMain) {
+        note("Drives every item no other");
+        note("controller owns.");
+    } else {
+        int counts[kDesignItemKindCount] = {};
+        for (int k = 0; k < kDesignItemKindCount; ++k)
+            for (int id : s->members[k]) if (design->itemExists((DesignItemKind)k, id)) ++counts[k];
+        note("Owns " + std::to_string(counts[0]) + " parts, " + std::to_string(counts[1]) + " joints, " +
+             std::to_string(counts[2] + counts[3] + counts[4] + counts[5]) + " attachments.");
+        note("Assign items with 'Driven by' on");
+        note("their pages (parts bring theirs).");
+    }
+    curY -= lm.gapXS();
+    actButton("subMode", sw ? "Mode: master + skills" : "Mode: single network");
+    actButton("subScope", s->scope == DesignSubsystem::Scope::All ? "Inputs: all robot sensors" : "Inputs: own items only");
+    if (sw) fieldRow("subHold", "Hold (s):", formatFixed(s->holdTime, 2), s->id);
+    fieldRow("subSignals", "Signals:", std::to_string(s->signalCount), s->id);
+    if (!design->subsystems.empty()) {
+        subhead("Reads from");
+        curY -= lm.gapL();
+        for (int id : design->subsystemIds()) {
+            if (id == s->id) continue;
+            const DesignSubsystem& p = *design->findSubsystem(id);
+            const bool on = std::find(s->readPeers.begin(), s->readPeers.end(), id) != s->readPeers.end();
+            toggleRow("act:subPeer:" + std::to_string(id), p.name, on);
+        }
+        note("Their signals (and active skill)");
+        note("become inputs here.");
+    }
+    curY -= lm.gapS();
+
+    const ControllerLayout drv = buildControllerLayout(*design, s->id, ControllerRole::Driver);
+    subheadRule(sw ? "Master and skills" : "Network");
+    note(std::string(sw ? "Each skill: " : "Network: ") + std::to_string(drv.networkInputs()) + " in / " +
+         std::to_string(drv.networkOutputs()) + " out");
+    if (!sw) {
+        slotRows(TrainTarget{s->id, TrainTarget::Role::Single, 0}, "Network:", false);
+    } else {
+        const ControllerLayout mst = buildControllerLayout(*design, s->id, ControllerRole::Master);
+        note("Master: " + std::to_string(mst.networkInputs()) + " in / " + std::to_string(mst.networkOutputs()) +
+             " out (skill scores)");
+        if (!s->skills.empty()) slotRows(TrainTarget{s->id, TrainTarget::Role::Master, 0}, "Master:", false);
+        for (int k = 0; k < (int)s->skills.size(); ++k) {
+            curY -= lm.gapXS();
+            addField("skillName:" + std::to_string(k), "Skill " + std::to_string(k + 1) + ":", curY, s->skills[k].name, s->id,
+                     lm.wPct(12));
+            curY -= lm.gapL();
+            slotRows(TrainTarget{s->id, TrainTarget::Role::Skill, k}, "File:", true);
+        }
+        fullButton("act:skillAdd", "Add Skill");
+        if (s->skills.empty()) note("Add skills, train each, then the master.");
+    }
+    curY -= lm.gapS();
+    if (!isMain) deleteButton("act:subDelete", "Delete Controller");
+}
+
+// Train tab: which network a Run evolves, and the state of the frozen ones.
+void Builder::trainTargetSection() {
+    if (!section("target", "Train target")) return;
+    const TrainTarget& t = editor.trainTarget();
+    const DesignSubsystem* ts = design->findSubsystem(t.subsystem);
+    fullButton("act:trainTargetCycle", "Target: " + trainTargetLabel(*design, t));
+    switch (t.role) {
+        case TrainTarget::Role::Single: note("Evolves this controller's network."); break;
+        case TrainTarget::Role::Master: note("Evolves the master; skills frozen."); break;
+        case TrainTarget::Role::Skill:  note("Evolves this skill alone (no master)."); break;
+    }
+    if (t.role == TrainTarget::Role::Skill && ts && t.skill < (int)ts->skills.size())
+        note("Fitness below is skill '" + ts->skills[t.skill].name + "'s own.");
+    note("Saves to: " + slotStatus(editor.slotFile(t)));
+    // Frozen networks of the other slots.
+    for (int id : design->subsystemIds()) {
+        const DesignSubsystem& s = *design->findSubsystem(id);
+        if (s.mode == DesignSubsystem::Mode::Single) {
+            if (!(t.subsystem == id)) note(s.name + ": " + slotStatus(s.network));
+            continue;
+        }
+        if (t.subsystem == id && t.role == TrainTarget::Role::Skill) continue; // runs alone
+        if (!(t.subsystem == id && t.role == TrainTarget::Role::Master)) note(s.name + " master: " + slotStatus(s.master));
+        for (auto& sk : s.skills) note(s.name + " " + sk.name + ": " + slotStatus(sk.network));
+    }
+    curY -= lm.gapXS();
+    const bool trained = networkFileExists(editor.slotFile(t));
+    buttonRow({{"act:watchTarget", trained ? "Watch saved" : "Watch (untrained)"},
+               {"act:saveToTarget", "Save best"}});
 }
 
 } // namespace

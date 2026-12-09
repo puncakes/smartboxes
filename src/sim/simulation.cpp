@@ -28,7 +28,7 @@ bool Simulation::init(int width, int height, bool headless, const EvolutionConfi
     }
 
     _runner.startPopulation(design ? *design : RobotDesign(), _config);
-    return true;
+    return _runner.isRunning(); // false: a frozen network is missing or does not fit (see runner().lastError())
 }
 
 void Simulation::shutdown() {

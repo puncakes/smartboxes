@@ -68,14 +68,37 @@ void SimulationRunner::setTimeStep(double dt) {
 }
 
 void SimulationRunner::computeCountsFromDesign() {
+    if (_brainTpl && !_brainTpl->classic) {
+        const ControllerLayout L = trainTargetLayout(_design, _target);
+        _inputCount = L.networkInputs();
+        _outputCount = L.networkOutputs();
+        return;
+    }
     _inputCount = _design.inputCountNeeded();
     _outputCount = _design.outputCountNeeded();
     if (_inputCount < 4) _inputCount = 4;
     if (_outputCount < 1) _outputCount = 1;
 }
 
-void SimulationRunner::createPopulation() {
+bool SimulationRunner::prepareBrain() {
+    _lastError.clear();
+    std::string err;
+    auto tpl = BrainTemplate::build(_design, _target, true, &err);
+    if (!tpl) {
+        _lastError = err;
+        std::cerr << "Cannot start: " << err << "\n";
+        return false;
+    }
+    for (const auto& w : tpl->warnings) std::cout << "Note: " << w << "\n";
+    _brainTpl = tpl;
     computeCountsFromDesign();
+    if (!tpl->classic)
+        std::cout << "Training " << trainTargetLabel(_design, _target) << " (" << _inputCount << " inputs, "
+                  << _outputCount << " outputs); other networks frozen.\n";
+    return true;
+}
+
+void SimulationRunner::createPopulation() {
 
     bool seeded = false;
     if (_seed) {
@@ -142,10 +165,11 @@ double SimulationRunner::evaluateOn(PhysicsWorld& world, const INetwork& net, co
     terrain.instantiate(world);
     Robot r(_inputCount, _outputCount);
     r.setNetwork(net.clone());
+    r.setBrain(_brainTpl);
     r.buildFromDesignOffset(world, _design, terrain.spawnOffset(_design), 0, 0, terrain.finishX);
     const int steps = FitnessConfig::episodeSteps(_config.duration, _config.timeStep);
     for (int i = 0; i < steps; ++i) {
-        r.applyOutputs(r.network().compute(r.getInputs()));
+        r.think();
         r.updateScore(_config.fitness, &terrain);
         if (r.scoringStopped()) break;
         world.step();
@@ -171,6 +195,7 @@ void SimulationRunner::rebuildFromGa() {
         for (size_t i = _worldBegin[s]; i < _worldBegin[s + 1]; ++i) {
             Robot r(_inputCount, _outputCount);
             r.setNetwork(_strategy->networkAt(i).clone());
+            r.setBrain(_brainTpl);
             r.buildFromDesignOffset(*_worlds[s], _design, spawn, (int)i, (int)(i - _worldBegin[s]), _terrain.finishX);
             _population.push_back(std::move(r));
         }
@@ -183,6 +208,7 @@ void SimulationRunner::rebuildPlayback() {
     _population.clear();
     Robot r(_inputCount, _outputCount);
     r.setNetwork(_playbackNet->clone());
+    r.setBrain(_brainTpl);
     r.buildFromDesignOffset(*_worlds[0], _design, _terrain.spawnOffset(_design), 0, 0, _terrain.finishX);
     _population.push_back(std::move(r));
 }
@@ -273,6 +299,7 @@ void SimulationRunner::startPopulation(const RobotDesign& design, const Evolutio
     if (_running) stop();
     _config = cfg;
     _design = design;
+    if (!prepareBrain()) return;
     _running = true;
     _totalTime = 0.0;
     _genTime = 0.0;
@@ -302,7 +329,7 @@ void SimulationRunner::startPlayback(const RobotDesign& design, const EvolutionC
     _config = cfg;
     _config.generations = 0; // loop until stopped
     _design = design;
-    computeCountsFromDesign();
+    if (!prepareBrain()) return;
     if (net->inputCount() != _inputCount || net->outputCount() != _outputCount) {
         std::cerr << "Network has " << net->inputCount() << " inputs/" << net->outputCount()
                   << " outputs but the design needs " << _inputCount << "/" << _outputCount << "\n";
@@ -328,10 +355,28 @@ bool SimulationRunner::saveChampion(const std::string& path, std::string* err) c
         if (err) *err = "no champion yet (run at least one generation)";
         return false;
     }
+    NetworkFileInfo info = championInfo();
+    return saveNetwork(path, *_champion, info, err);
+}
+
+NetworkFileInfo SimulationRunner::championInfo() const {
     NetworkFileInfo info;
     info.fitness = _championFitness;
     info.generation = _championGen;
-    return saveNetwork(path, *_champion, info, err);
+    info.design = _design.name;
+    if (const DesignSubsystem* s = _design.findSubsystem(_target.subsystem)) {
+        info.subsystem = s->name;
+        switch (_target.role) {
+            case TrainTarget::Role::Single: info.role = "single"; break;
+            case TrainTarget::Role::Master: info.role = "master"; break;
+            case TrainTarget::Role::Skill:
+                info.role = "skill";
+                if (_target.skill >= 0 && _target.skill < (int)s->skills.size()) info.skill = s->skills[_target.skill].name;
+                break;
+        }
+        if (validTrainTarget(_design, _target)) info.layoutHash = trainTargetLayout(_design, _target).hash();
+    }
+    return info;
 }
 
 void SimulationRunner::stop() {
@@ -379,8 +424,7 @@ void SimulationRunner::stepWorlds() {
         for (size_t s = begin; s < end; ++s) {
             for (size_t i = _worldBegin[s]; i < _worldBegin[s + 1]; ++i) {
                 Robot& robot = _population[i];
-                auto outputs = robot.network().compute(robot.getInputs());
-                robot.applyOutputs(outputs);
+                robot.think();
                 robot.updateScore(fitness, &_terrain);
             }
             _worlds[s]->step();
@@ -407,6 +451,7 @@ bool SimulationRunner::step(double dt) {
 }
 
 void SimulationRunner::runGenerations(int count) {
+    if (!_running) return;
     for (int g = 0; g < count; ++g) {
         double acc = 0.0;
         while (acc < _config.duration && !allScoringStopped()) {

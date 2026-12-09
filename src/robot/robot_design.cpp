@@ -182,6 +182,9 @@ void RobotDesign::clear() {
     raySensors.clear();
     scanners.clear();
     brain = BrainConfig{};
+    mainSub = makeMainSubsystem();
+    subsystems.clear();
+    nextSubsystemId = 1;
     nextScannerId = 0;
     nextPartId = 0;
     nextJointId = 0;
@@ -696,6 +699,89 @@ int RobotDesign::pickSensor(Vec2 wp, double radius) const {
         if (std::sqrt(dx*dx+dy*dy) < radius + s.radius) return s.id;
     }
     return -1;
+}
+
+// ---------------------------------------------------------------------------
+// Subsystems
+// ---------------------------------------------------------------------------
+
+const char* designItemKindName(DesignItemKind k) {
+    switch (k) {
+        case DesignItemKind::Part:      return "part";
+        case DesignItemKind::Joint:     return "joint";
+        case DesignItemKind::Thruster:  return "thruster";
+        case DesignItemKind::Sensor:    return "sensor";
+        case DesignItemKind::RaySensor: return "ray";
+        case DesignItemKind::Scanner:   return "scanner";
+    }
+    return "?";
+}
+
+bool DesignSubsystem::owns(DesignItemKind k, int itemId) const {
+    const auto& l = list(k);
+    return std::find(l.begin(), l.end(), itemId) != l.end();
+}
+
+DesignSubsystem RobotDesign::makeMainSubsystem() {
+    DesignSubsystem m;
+    m.id = 0;
+    m.name = "main";
+    m.scope = DesignSubsystem::Scope::All;
+    return m;
+}
+
+DesignSubsystem* RobotDesign::findSubsystem(int id) {
+    if (id == 0) return &mainSub;
+    for (auto& s : subsystems) if (s.id == id) return &s;
+    return nullptr;
+}
+const DesignSubsystem* RobotDesign::findSubsystem(int id) const {
+    return const_cast<RobotDesign*>(this)->findSubsystem(id);
+}
+
+int RobotDesign::subsystemOf(DesignItemKind k, int itemId) const {
+    for (auto& s : subsystems) if (s.owns(k, itemId)) return s.id;
+    return 0;
+}
+
+void RobotDesign::assignToSubsystem(DesignItemKind k, int itemId, int subId) {
+    for (auto& s : subsystems) {
+        auto& l = s.list(k);
+        l.erase(std::remove(l.begin(), l.end(), itemId), l.end());
+    }
+    if (subId == 0) return;
+    if (DesignSubsystem* s = findSubsystem(subId)) s->list(k).push_back(itemId);
+}
+
+int RobotDesign::addSubsystem(const std::string& nm) {
+    DesignSubsystem s;
+    s.id = nextSubsystemId++;
+    s.name = nm.empty() ? "sub" + std::to_string(s.id) : nm;
+    subsystems.push_back(s);
+    return s.id;
+}
+
+bool RobotDesign::removeSubsystem(int id) {
+    auto it = std::find_if(subsystems.begin(), subsystems.end(), [id](auto& s){ return s.id == id; });
+    if (it == subsystems.end()) return false;
+    subsystems.erase(it);
+    auto dropPeer = [id](DesignSubsystem& s) {
+        s.readPeers.erase(std::remove(s.readPeers.begin(), s.readPeers.end(), id), s.readPeers.end());
+    };
+    dropPeer(mainSub);
+    for (auto& s : subsystems) dropPeer(s);
+    return true;
+}
+
+bool RobotDesign::classicController() const {
+    return subsystems.empty() && mainSub.mode == DesignSubsystem::Mode::Single &&
+           mainSub.scope == DesignSubsystem::Scope::All && mainSub.signalCount == 0 && mainSub.readPeers.empty();
+}
+
+std::vector<int> RobotDesign::subsystemIds() const {
+    std::vector<int> ids{0};
+    for (auto& s : subsystems) ids.push_back(s.id);
+    return ids;
 }
 
 } // namespace mech

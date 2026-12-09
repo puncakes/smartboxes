@@ -3,6 +3,7 @@
 #include "evolution/evolution_strategy_type.h"
 #include <memory>
 #include <string>
+#include <cstdint>
 
 namespace mech {
 
@@ -16,6 +17,11 @@ struct NetworkFileInfo {
     int generation = -1;
     int inputLayout = 0;     // robot input layout version (robot/input_layout.h); files without it are v1
     std::string design;      // informational: design file the network was trained on
+    // Controller metadata (optional; see robot/controller_layout.h).
+    std::string role;        // "single", "master" or "skill" ("" = unknown / classic)
+    std::string subsystem;   // subsystem name
+    std::string skill;       // skill name (role "skill")
+    uint32_t layoutHash = 0; // ControllerLayout::hash() of the layout it was trained on (0 = unknown)
     std::string path;        // set by loadNetwork: file it was read from
 };
 

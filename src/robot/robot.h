@@ -6,6 +6,7 @@
 #include "evolution/fitness_config.h"
 #include "robot/input_layout.h"
 #include "robot/robot_design.h"
+#include "robot/robot_brain.h"
 #include <vector>
 #include <cstdint>
 #include <memory>
@@ -35,6 +36,15 @@ public:
 
     // Fills inputs in buildInputLayout() order (padded/truncated to inputCount).
     std::vector<double> getInputs() const;
+    // The same, unpadded (exactly buildInputLayout(design).size() values).
+    std::vector<double> sensorInputs() const;
+    // One control step: sense, run the controllers (or the single classic
+    // network) and applyOutputs(). Call once per physics step.
+    void think();
+    // Controllers for designs with subsystems / skill libraries. Without one
+    // (or with a classic template) think() runs network() on getInputs().
+    void setBrain(std::shared_ptr<const BrainTemplate> tpl) { _controller.init(std::move(tpl)); }
+    const RobotBrain& controller() const { return _controller; }
     const std::vector<InputChannel>& inputLayout() const { return _layout; }
     const std::vector<OutputChannel>& outputLayout() const { return _outLayout; }
     // Drives actuators from network outputs and advances per-step robot state
@@ -89,7 +99,8 @@ public:
     Body* bodyById(uint32_t id) const;
 
 private:
-    std::unique_ptr<INetwork> _network;
+    std::unique_ptr<INetwork> _network; // the trainee (or the only network)
+    RobotBrain _controller;
     double _currentFitness = 0.0;
     FitnessStats _stats;
     bool _fallen = false;

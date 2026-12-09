@@ -519,6 +519,9 @@ void Editor::drawHoverHighlight() {
             if (auto* part = _design.findPart(s->body))
                 _renderer.drawCircleOutline(attachWorld(*part, s->localOffset), 0.1 + ring, kHovR, kHovG, kHovB, 1.0, 2.5);
         break;
+    case SelType::Subsystem:
+        drawSubsystemItems(id, 0.6);
+        break;
     default:
         break;
     }

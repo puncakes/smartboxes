@@ -57,11 +57,17 @@ struct InputChannel {
         CompassCos,
         CompassDist,    // distance to the finish / kCompassRange, clamped [0,1]
         Energy,         // energy / capacity, [0,1]
+        // --- Controller extras (only in controller layouts, never in the robot layout) ---
+        PeerSignal,     // subsystem `index` signal `sub` (previous step)
+        PeerSkill,      // subsystem `index` runs skill `sub`, 0/1
+        SkillActive,    // master: own skill `sub` is active, 0/1
+        SkillTime,      // master: time since the last switch / holdTime, clamped [0,1]
     };
     Kind kind;
     int index = 0;
     int sub = 0;       // ray number within a ray sensor
     std::string name;
+    int itemId = -1;   // id of the design item this channel reads (-1 = robot-wide)
 };
 
 // One network output, in buildOutputLayout() order.
@@ -73,10 +79,14 @@ struct OutputChannel {
         Grip,             // contact sensor `index`: grip strength / stick
         Memory,           // memory cell `index`
         ClockRate,        // clock rate multiplier in [0.5, 2]
+        // --- Controller extras (only in controller layouts) ---
+        Signal,           // own signal `index`, readable by peer subsystems
+        SkillScore,       // master: score of skill `index` (highest runs)
     };
     Kind kind;
     int index = 0;
     std::string name;
+    int itemId = -1;   // id of the design item this channel drives (-1 = robot-wide)
 };
 std::vector<OutputChannel> buildOutputLayout(const RobotDesign& design);
 

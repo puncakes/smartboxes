@@ -44,6 +44,17 @@ public:
 
     // Writes the best-ever network of the current/last run (kept after stop()).
     bool saveChampion(const std::string& path, std::string* err = nullptr) const;
+    // Metadata saveChampion writes (fitness, generation, controller role/layout).
+    NetworkFileInfo championInfo() const;
+
+    // Which network of the design evolves (designs with subsystems / skills);
+    // every other network is frozen and loaded from its file. Used by the next
+    // start; main Single (the default) is the classic single network.
+    void setTrainTarget(const TrainTarget& t) { _target = t; }
+    const TrainTarget& trainTarget() const { return _target; }
+    // Why the last start failed (missing or mismatched frozen network...).
+    const std::string& lastError() const { return _lastError; }
+    const std::shared_ptr<const BrainTemplate>& brainTemplate() const { return _brainTpl; }
 
     void stop();
     void reset(); // restart with same design/config
@@ -108,6 +119,9 @@ private:
     RobotDesign _design; // copy for reset/rebuild
     int _inputCount = 20;
     int _outputCount = 4;
+    TrainTarget _target;
+    std::shared_ptr<const BrainTemplate> _brainTpl;
+    std::string _lastError;
 
     TerrainDesign _terrain = TerrainDesign::flatDefault();
     std::unique_ptr<TerrainDesign> _pendingTerrain;
@@ -147,6 +161,7 @@ private:
     void evolvePopulation();
     void rebuildFromGa();
     void computeCountsFromDesign();
+    bool prepareBrain(); // builds _brainTpl and the trainee counts; false = cannot start
     void rebuildPlayback();
     // controllers + physics step for every world, worlds in parallel.
     void stepWorlds();

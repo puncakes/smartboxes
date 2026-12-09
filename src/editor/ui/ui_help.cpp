@@ -108,7 +108,14 @@ const char* fieldHelp(const std::string& name) {
         {"tVertX", "X of the selected ground vertex (kept between its neighbours)."},
         {"tVertY", "Y of the selected ground vertex."},
         {"tSurfFriction", "Friction of the whole selected ground surface."},
+
+        // ---- Controller (subsystem) ----
+        {"subName", "Name of this controller. Used in train targets (--train-target NAME), network files and peer input names."},
+        {"subHold", "Minimum time (s) a skill keeps running before the master may switch to another. Stops rapid flicking between skills."},
+        {"subSignals", "Extra outputs of this controller's network that other controllers can read as inputs (enable 'Reads from' on them). 0 = none."},
     };
+    if (name.rfind("skillName:", 0) == 0)
+        return "Name of this skill in the library (shown on the canvas while it runs, and used by --train-target SUB:skill:NAME).";
     auto it = kHelp.find(name);
     return it == kHelp.end() ? nullptr : it->second;
 }
@@ -124,6 +131,17 @@ const char* buttonHelp(const std::string& id) {
     if (id.rfind("act:pickParent:", 0) == 0) return "Click a part in the canvas to use it (Esc cancels).";
     if (id.rfind("act:parent:", 0) == 0) return "Use this part. The item keeps its world position and direction.";
     if (id.rfind("delete", 0) == 0) return "Remove it from the design (Del key). Deleting a part also removes everything attached to it. Undo with Ctrl+Z.";
+    // Controllers: slot buttons carry "<sub>:<role>" suffixes.
+    if (id.rfind("act:train:", 0) == 0)
+        return "Make this network the train target: the next Run evolves it while every other network of the robot stays frozen.";
+    if (id.rfind("act:slotLoad:", 0) == 0)
+        return "Use an existing network file for this slot. It must have been trained on this slot's inputs/outputs.";
+    if (id.rfind("act:slotClear:", 0) == 0)
+        return "Forget this slot's network file (the file itself is kept). An empty slot idles; an empty master runs the first skill.";
+    if (id.rfind("act:skillRemove:", 0) == 0)
+        return "Remove this skill from the library. The master's outputs change, so the master must be retrained.";
+    if (id.rfind("act:subPeer:", 0) == 0)
+        return "Read that controller's signals from the previous step (and which skill it runs, if it switches) as extra inputs. Changes this controller's inputs: retrain its networks.";
 
     static const std::unordered_map<std::string, const char*> kHelp = {
         // Robot (no selection)
@@ -131,6 +149,16 @@ const char* buttonHelp(const std::string& id) {
         {"act:clockEvolve", "Evolved: adds a network output that speeds the clocks up or down (0.5x to 2x). Fixed: clocks always run at Clock Hz."},
         {"act:goalCompass", "Adds 3 inputs: direction to the terrain's finish line (sin, cos in the chest frame) and distance to it. Points forward when there is no finish."},
         {"act:energy", "Gives the robot a battery: motors, thrusters and jumps use energy, it regenerates slowly, and actuators stop when it is empty. Adds an 'energy' input."},
+        // Controllers
+        {"act:subAdd", "Add a controller: a group of items (assigned with 'Driven by') with its own network, or its own master and skill library, independent of main."},
+        {"act:subsystemCycle", "Which controller drives this item. Click to move it to the next one. A part brings its attachments and the joint attaching it along."},
+        {"act:subMode", "Single network: one network drives this controller. Master + skills: a library of networks, each trained for one task, and a master network that picks which one runs."},
+        {"act:subScope", "All: the networks see every robot input. Own: only the inputs of this controller's items, plus chest orientation/height, clocks, compass and energy."},
+        {"act:subDelete", "Remove this controller. Its items go back to main."},
+        {"act:skillAdd", "Add an empty skill to the library. Train it (it runs alone, with its own fitness), then retrain the master."},
+        {"act:trainTargetCycle", "Network the next Run evolves: a controller's single network, its master (skills frozen), or one skill (runs alone, with its own fitness). Everything else stays frozen."},
+        {"act:watchTarget", "Play the target's saved network with every other network frozen, without evolving (e.g. watch the master switch skills)."},
+        {"act:saveToTarget", "Save the last run's best network into the slot it was trained for (creates a file next to the design if the slot has none)."},
         // Part
         {"act:shapeCycle", "Switch the part's shape: Box -> Circle -> Capsule -> Polygon. The size is converted so the part stays about as big."},
         {"act:materialCycle", "Material preset: sets friction and bounciness (Rubber grips and bounces, Ice slides, Metal is dense). Editing either value makes it Custom."},
@@ -187,6 +215,7 @@ const char* renderWidgetHelp(const std::string& id) {
         {"vel", "Draw the chest velocity as an arrow."},
         {"motor", "Colour joints by motor speed: blue = reverse, red = forward."},
         {"com", "Mark each robot's centre of mass."},
+        {"skills", "Label the leader with the skill each master-switched controller is running."},
         {"reset", "Restore all render settings to their defaults."},
     };
     auto it = kHelp.find(id);

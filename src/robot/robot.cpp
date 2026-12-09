@@ -250,7 +250,7 @@ static double strokeHalf(const DesignJoint& j) {
     return std::max(1e-3, std::max(std::fabs(j.lowerTranslation), std::fabs(j.upperTranslation)));
 }
 
-std::vector<double> Robot::getInputs() const {
+std::vector<double> Robot::sensorInputs() const {
     using K = InputChannel::Kind;
     std::vector<double> inputs;
     inputs.reserve(std::max<size_t>(inputCount, _layout.size()));
@@ -435,6 +435,11 @@ std::vector<double> Robot::getInputs() const {
         inputs.push_back(v);
     }
 
+    return inputs;
+}
+
+std::vector<double> Robot::getInputs() const {
+    std::vector<double> inputs = sensorInputs();
     if ((int)inputs.size() != inputCount) inputs.resize(inputCount, 0.0);
     return inputs;
 }
@@ -442,6 +447,15 @@ std::vector<double> Robot::getInputs() const {
 static constexpr double kMotorGain = 1.0;
 static constexpr double kThrusterGain = 1.0;
 static constexpr double kImpulseFlash = 0.1; // s the flame shows after an impulse
+
+void Robot::think() {
+    if (!_controller.active()) {
+        applyOutputs(_network->compute(getInputs()));
+        return;
+    }
+    const double dt = world ? world->timeStep : 1.0 / 60.0;
+    applyOutputs(_controller.step(sensorInputs(), dt, _network.get()));
+}
 
 void Robot::applyOutputs(const std::vector<double>& outputs) {
     using K = OutputChannel::Kind;

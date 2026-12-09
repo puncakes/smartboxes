@@ -113,7 +113,8 @@ void UIManager::confirmFileDialog(const std::string& fn, bool save){
     if (_fileDialog.purpose() == FileDialogPurpose::Fitness) {
         if (save) _editor->saveFitness(fn); else _editor->loadFitness(fn);
     } else if (_fileDialog.purpose() == FileDialogPurpose::Network) {
-        if (save) _editor->saveNetwork(fn); else _editor->loadNetwork(fn);
+        if (!_networkSlot.empty()) { _editor->setSlotFile(_networkSlot, fn, save); _networkSlot.clear(); }
+        else if (save) _editor->saveNetwork(fn); else _editor->loadNetwork(fn);
     } else if (_fileDialog.purpose() == FileDialogPurpose::Terrain) {
         if (save) _editor->saveTerrain(fn); else _editor->loadTerrain(fn);
     } else {

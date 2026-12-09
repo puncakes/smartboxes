@@ -99,6 +99,7 @@ RenderPanelLayout RenderPanelLayout::build(const LayoutMetrics& lm, const Render
         checkbox("vel", "Velocity vectors", s.velocityVectors);
         checkbox("motor", "Joint motor color", s.jointMotorColor);
         checkbox("com", "Center of mass", s.comMarkers);
+        checkbox("skills", "Active skill", s.skillLabels);
         y -= lm.gapXS();
     }
     if (header(Scale, "Scale")) {

@@ -38,8 +38,13 @@ public:
     void showLoadDialog();
     void showFitnessSaveDialog() { _fileDialog.show(true, FileDialogPurpose::Fitness); }
     void showFitnessLoadDialog() { _fileDialog.show(false, FileDialogPurpose::Fitness); }
-    void showNetworkSaveDialog() { _openMenu = OpenMenu::None; _fileDialog.show(true, FileDialogPurpose::Network); }
-    void showNetworkLoadDialog() { _openMenu = OpenMenu::None; _fileDialog.show(false, FileDialogPurpose::Network); }
+    void showNetworkSaveDialog() { _openMenu = OpenMenu::None; _networkSlot.clear(); _fileDialog.show(true, FileDialogPurpose::Network); }
+    void showNetworkLoadDialog() { _openMenu = OpenMenu::None; _networkSlot.clear(); _fileDialog.show(false, FileDialogPurpose::Network); }
+    // Network file for a controller slot ("<sub>:single" / ":master" / ":skill:<k>", see
+    // Editor::setSlotFile): pick one to use, or save the run's champion into it.
+    void showNetworkSlotDialog(const std::string& slot, bool save) {
+        _openMenu = OpenMenu::None; applyEditBuffer(); _networkSlot = slot; _fileDialog.show(save, FileDialogPurpose::Network);
+    }
     void showTerrainSaveDialog() { _openMenu = OpenMenu::None; _fileDialog.show(true, FileDialogPurpose::Terrain); }
     void showTerrainLoadDialog() { _openMenu = OpenMenu::None; _fileDialog.show(false, FileDialogPurpose::Terrain); }
     void showFitnessEditor() { _openMenu = OpenMenu::None; applyEditBuffer(); _fitnessEditor.show(); }
@@ -94,6 +99,7 @@ private:
 
     OpenMenu _openMenu = OpenMenu::None;
     FileDialog _fileDialog;
+    std::string _networkSlot; // controller slot the open network dialog is for ("" = seed / champion)
     ConfirmDialog _confirmDialog;
     FitnessEditor _fitnessEditor;
 

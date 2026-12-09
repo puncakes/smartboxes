@@ -95,6 +95,7 @@ std::string RenderSettings::toJson() const {
     o << "  \"velocityVectors\": " << (velocityVectors ? 1 : 0) << ",\n";
     o << "  \"jointMotorColor\": " << (jointMotorColor ? 1 : 0) << ",\n";
     o << "  \"comMarkers\": " << (comMarkers ? 1 : 0) << ",\n";
+    o << "  \"skillLabels\": " << (skillLabels ? 1 : 0) << ",\n";
     o << "  \"flameScale\": " << flameScale << ",\n";
     o << "  \"jointThickness\": " << jointThickness << ",\n";
     o << "  \"leftPanelFrac\": " << leftPanelFrac << ",\n";
@@ -142,6 +143,7 @@ bool RenderSettings::fromJson(const std::string& text) {
     out.velocityVectors = flag("velocityVectors", d.velocityVectors);
     out.jointMotorColor = flag("jointMotorColor", d.jointMotorColor);
     out.comMarkers = flag("comMarkers", d.comMarkers);
+    out.skillLabels = flag("skillLabels", d.skillLabels);
     out.flameScale = num("flameScale", d.flameScale);
     out.jointThickness = num("jointThickness", d.jointThickness);
     out.leftPanelFrac = num("leftPanelFrac", d.leftPanelFrac);

@@ -106,7 +106,8 @@ struct LayoutMetrics {
 // ---------------------------------------------------------------------------
 // Editor domain types (shared between Editor and UI)
 // ---------------------------------------------------------------------------
-enum class SelType { None, Part, Joint, Thruster, Sensor, RaySensor, Scanner, MultiPart };
+// Subsystem: a controller (id = subsystem id, 0 = main), selected from the Robot tab.
+enum class SelType { None, Part, Joint, Thruster, Sensor, RaySensor, Scanner, MultiPart, Subsystem };
 enum class Tool { Select, AddBox, AddCircle, AddJoint, AddThruster, AddSensor, AddRaySensor,
                   AddCapsule, AddPolygon, AddPiston, AddWheel, AddScanner, AddJumpPad, PlacePreset };
 enum class OpenMenu { None, File, Edit, Simulate, View, Terrain, Add };

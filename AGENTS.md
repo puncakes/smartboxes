@@ -23,8 +23,9 @@ cmake -S . -B build && cmake --build build -j
 - `src/physics/` is a thin **Box2D 3.x wrapper** (also static terrain chains, ray casts, ground-contact counting).
 - **New .cpp files must be added to `SOURCES` in `CMakeLists.txt`** (no globbing).
 - No test suite; verify by building and running (headless mode is the quickest smoke test).
-  Visual check without interacting: `./build/neuralmech --design X --terrain-gen stairs --screenshot out.png [--screenshot-run --screenshot-frames 300]`; `--screenshot-select ID[:HANDLE:DX:DY]` pre-selects a part (and simulates dragging a resize/rotate/vertex handle; ids in `editor_handles.cpp`); `tID[:DX:DY]` does the same for a thruster's rotate handle, `jID[:DX:DY]` for a piston/wheel axis handle; `xID`/`yID`/`sID` select a contact sensor / ray sensor / scanner.
-  `--check-design F` prints a design's input/output channels and its re-saved JSON (round-trip checks).
+  Visual check without interacting: `./build/neuralmech --design X --terrain-gen stairs --screenshot out.png [--screenshot-run --screenshot-frames 300]`; `--screenshot-select ID[:HANDLE:DX:DY]` pre-selects a part (and simulates dragging a resize/rotate/vertex handle; ids in `editor_handles.cpp`); `tID[:DX:DY]` does the same for a thruster's rotate handle, `jID[:DX:DY]` for a piston/wheel axis handle; `xID`/`yID`/`sID` select a contact sensor / ray sensor / scanner, `cID` a controller (0 = main).
+  `--check-design F` prints a design's input/output channels (plus every controller's layout and file status) and its re-saved JSON (round-trip checks).
+  `--train-target SUB[:master|:skill:NAME]` picks the network headless training evolves (example: `examples/example_robot_skills.json`).
   `--screenshot-tab robot|train|terrain|render` and `--screenshot-menu file|edit|simulate|view|terrain` show a right-panel tab / open a top menu.
   `--screenshot-tooltip NAME` shows the tooltip of that properties field or button id as if hovered; a trailing `:open` on `--screenshot-select` opens the parent chooser.
 - UI colours: use the named `Theme::` colours (`Color` in `editor/ui/ui_types.h`) and the `Color` / `UIRect` overloads of `drawUIRect` / `drawUIRectOutline` / `drawUILine` / `drawText` (`ui_text.h`); `ui::mousePos()` gives the cursor in UI space. Top-menu items are `{label, action}` entries in `MenuBar::items()` (`ui_menu_bar.cpp`).
@@ -36,7 +37,7 @@ cmake -S . -B build && cmake --build build -j
 | `main.cpp` | CLI parsing, mode selection (real-time / headless / editor) |
 | `mech_math.*` | Vec2/Mat3/Mat4/Rng |
 | `physics/` | Body/Joint/Thruster over Box2D; `ownerId != -1` robots don't collide with each other |
-| `robot/` | `robot_design` (the editable blueprint: parts/joints/sensors, presets; JSON in `robot_design_json.cpp`) and the Robot built from it; sensors → network → motors/thrusters. `input_layout.*` is the single source of network input **and output** count/order/names (`buildInputLayout`, `buildOutputLayout`) |
+| `robot/` | `robot_design` (the editable blueprint: parts/joints/sensors, presets; JSON in `robot_design_json.cpp`) and the Robot built from it; sensors → network → motors/thrusters. `input_layout.*` is the single source of the robot's input **and output** count/order/names (`buildInputLayout`, `buildOutputLayout`). `controller_layout.*`: per-controller layouts (index maps into those + controller extras) and `TrainTarget`; `robot_brain.*`: `BrainTemplate` (frozen networks, loaded once per run) + per-robot `RobotBrain` (master skill switching, signals) |
 | `terrain/` | `TerrainDesign` (polylines, obstacles, spawn/finish/killY, JSON) and seeded `terrain_generator` |
 | `sim/` | Population sim loop, runner, best-genome replay |
 | `evolution/` | Strategy abstraction: `IEvolutionStrategy`, `INetwork`, `strategy_factory`, `EvoStrategyType` (NEAT, OpenAI-ES), `fitness_config` |
@@ -44,12 +45,12 @@ cmake -S . -B build && cmake --build build -j
 | `evolution/openai_es/` | OpenAI-ES strategy with `mlp_network` |
 | `render/renderer.*` | Immediate-mode GL drawing helpers (unified draw helpers live here) |
 | `render/render_settings.*` | GL-free `RenderSettings` (per-layer visible/opacity, population/color modes, overlays), JSON persisted to `render_settings.json` |
-| `editor/` | Editor app split by concern: `editor` (lifecycle, selection, file I/O, undo, run loop), `editor_input`, `editor_render`, `editor_preview` (best-robot window), `editor_terrain` (terrain edit mode), `editor_handles` (canvas handles), `editor_actions` (properties-panel `act:` buttons and numeric field edits) |
+| `editor/` | Editor app split by concern: `editor` (lifecycle, selection, file I/O, undo, run loop), `editor_input`, `editor_render`, `editor_preview` (best-robot window), `editor_terrain` (terrain edit mode), `editor_handles` (canvas handles), `editor_actions` (properties-panel `act:` buttons and numeric field edits), `editor_controllers` (subsystems, skill libraries, train target, slot files, per-skill fitness) |
 | `editor/ui/` | Side-panel widths/collapse live in `LayoutMetrics` (from `RenderSettings`, set by `UIManager`): always use `leftPanelW()` / `rightPanelW()` / `canvas*()`, never fixed fractions. Hand-rolled UI: bitmap font (`ui_text`), widgets, menu bar, toolbar, properties/library panels, render panel (Render tab of the right panel), file dialog, fitness editor, status bar; `*_layout` files compute geometry |
 | `evolution/network_io.*` | Save/load a single network (NEAT genome or ES MLP) as `neuralmech-network` JSON |
 | `util/mini_json.*` | Self-written JSON parser/writer |
 
-Example JSON files in `examples/`: `robot.json` / `example_robot.json` / `example_robot_vision.json` / `example_robot_advanced.json` (robot designs; the last uses every part/sensor/actuator type), `fitness_*.json` (fitness configs), `terrain_*.json` (terrains).
+Example JSON files in `examples/`: `robot.json` / `example_robot.json` / `example_robot_vision.json` / `example_robot_advanced.json` (robot designs; the last uses every part/sensor/actuator type), `example_robot_skills.json` (main = master + walk/hop skills, plus an independent tail controller; networks go to `examples/skills/` once trained), `fitness_*.json` (fitness configs), `terrain_*.json` (terrains).
 
 ## Conventions
 - Namespace `mech`, `#pragma once`, snake_case filenames, PascalCase types, camelCase methods.
@@ -63,6 +64,17 @@ Example JSON files in `examples/`: `robot.json` / `example_robot.json` / `exampl
   when enabled, so designs without them keep the exact old layout (no version bump needed). If the
   meaning of existing inputs changes, bump `kInputLayoutVersion` (saved networks record it and
   mismatches are rejected).
+- Controllers (`RobotDesign::mainSub` + `subsystems`): main (id 0) owns every item no subsystem
+  lists; each controller is a single network or a master + skill library. `classicController()`
+  designs (no subsystems, main single, scope All) take the original one-network path everywhere
+  (`Robot::think()` → `network().compute(getInputs())`), so their layouts/files never change.
+  Otherwise `Robot::network()` is the **trainee** (the `TrainTarget`: one slot evolves, all others
+  are frozen files in the shared `BrainTemplate`); call `Robot::setBrain()` after `setNetwork()`
+  wherever robots are built, and drive them with `Robot::think()`. Controller layouts are index
+  maps into the robot layouts; their `hash()` (kinds + item ids, not names) is saved as
+  `layoutHash` in network files and checked on load. Network paths live in the design (resolved on
+  load, written relative by `saveToFile`); embedded objects inside `subsystems` use keys that never
+  collide with top-level ones (`skillFitness`, `own*`), since `mini_json` lookups are first-match.
 - Per-step robot state (clock, energy, cooldowns, grips, joint breaking) advances in
   `Robot::applyOutputs()`, which every loop calls once per step; `ChampionReplay` never calls
   `updateScore()`.

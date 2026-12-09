@@ -5,6 +5,8 @@
 #include "terrain/terrain.h"
 #include "terrain/terrain_generator.h"
 #include "robot/input_layout.h"
+#include "robot/controller_layout.h"
+#include "robot/robot_brain.h"
 #include <iostream>
 #include <algorithm>
 #include <cstdio>
@@ -14,11 +16,50 @@ using namespace mech;
 // Design the editor opens when no --design is given (if the file exists).
 static const char* kDefaultEditorDesign = "examples/example_robot.json";
 
+// --check-design: every controller's layouts and the state of its network files.
+static void printControllers(const RobotDesign& d) {
+    auto fileState = [](const std::string& path, const ControllerLayout& L) -> std::string {
+        if (path.empty()) return "(no file)";
+        if (!networkFileExists(path)) return path + "  (not trained yet)";
+        std::string err;
+        if (!loadControllerNetwork(path, L, &err)) return path + "  INVALID: " + err;
+        return path + "  ok";
+    };
+    auto printLayout = [](const char* what, const ControllerLayout& L) {
+        char hex[16];
+        std::snprintf(hex, sizeof hex, "%08x", (unsigned)L.hash());
+        std::cerr << "  " << what << ": " << L.inputCount() << " inputs, " << L.outputCount() << " outputs (network "
+                  << L.networkInputs() << "/" << L.networkOutputs() << "), layout " << hex << "\n";
+        for (auto& n : L.inNames) std::cerr << "    in  " << n << "\n";
+        for (auto& n : L.outNames) std::cerr << "    out " << n << "\n";
+    };
+    for (int id : d.subsystemIds()) {
+        const DesignSubsystem& s = *d.findSubsystem(id);
+        const bool sw = s.mode == DesignSubsystem::Mode::Switched;
+        std::cerr << "controller " << s.name << " (id " << id << ", " << (sw ? "switched" : "single") << ", scope "
+                  << (s.scope == DesignSubsystem::Scope::All ? "all" : "own") << ")\n";
+        const ControllerLayout drv = buildControllerLayout(d, id, ControllerRole::Driver);
+        printLayout(sw ? "skills" : "network", drv);
+        if (!sw) {
+            std::cerr << "  file " << fileState(s.network, drv) << "\n";
+            continue;
+        }
+        const ControllerLayout mst = buildControllerLayout(d, id, ControllerRole::Master);
+        printLayout("master", mst);
+        std::cerr << "  master file " << fileState(s.master, mst) << "\n";
+        for (auto& sk : s.skills) std::cerr << "  skill '" << sk.name << "' " << fileState(sk.network, drv) << "\n";
+    }
+    std::cerr << "train targets:";
+    for (auto& t : allTrainTargets(d)) std::cerr << " " << trainTargetLabel(d, t);
+    std::cerr << "\n";
+}
+
 int main(int argc, char** argv) {
     bool headless = false;
     int generations = 100, width = 1000, height = 700;
     std::string strategyArg;  // empty: the design's training strategy, else NEAT
-    std::string designPath, loadNetworkPath, saveNetworkPath;
+    std::string designPath, loadNetworkPath, saveNetworkPath, trainTargetSpec;
+    bool loadNetworkFromLink = false;
     std::string terrainPath, terrainGenSpec, fitnessPath, saveTerrainPath, screenshotPath;
     int screenshotFrames = 60;
     bool screenshotRun = false;
@@ -70,6 +111,7 @@ int main(int argc, char** argv) {
         else if (arg == "--design" && i + 1 < argc) designPath = argv[++i];
         else if (arg == "--load-network" && i + 1 < argc) loadNetworkPath = argv[++i];
         else if (arg == "--save-network" && i + 1 < argc) saveNetworkPath = argv[++i];
+        else if (arg == "--train-target" && i + 1 < argc) trainTargetSpec = argv[++i];
         else if (arg == "--threads" && i + 1 < argc) ThreadPool::setSharedThreadCount(std::stoi(argv[++i]));
         else if (arg == "--terrain" && i + 1 < argc) terrainPath = argv[++i];
         else if (arg == "--terrain-gen" && i + 1 < argc) terrainGenSpec = argv[++i];
@@ -106,6 +148,7 @@ int main(int argc, char** argv) {
             for (auto& c : in) std::cerr << "  in  " << c.name << "\n";
             std::cerr << "outputs " << out.size() << " (network " << std::max(1, d.outputCountNeeded()) << ")\n";
             for (auto& c : out) std::cerr << "  out " << c.name << "\n";
+            if (!d.classicController()) printControllers(d);
             std::cout << d.toJsonString();
             return 0;
         }
@@ -123,6 +166,10 @@ int main(int argc, char** argv) {
                       << "  --design FILE    Robot design JSON (default: built-in walker)\n"
                       << "  --load-network F Seed --headless training from a saved network JSON\n"
                       << "  --save-network F Save the best network to F after --headless training\n"
+                      << "                   (default with --train-target: the target's file in the design)\n"
+                      << "  --train-target T Network to evolve in a design with subsystems/skills; others\n"
+                      << "                   stay frozen: SUB (single network), SUB:master, SUB:skill:NAME\n"
+                      << "                   (SUB = main or a subsystem name; default main)\n"
                       << "  --terrain FILE   Terrain JSON (neuralmech-terrain); default: flat 40 m ground\n"
                       << "  --terrain-gen S  Generate terrain, e.g. hills,seed=3,difficulty=0.4,length=40\n"
                       << "                   types: flat hills stairs gaps rubble slope mixed\n"
@@ -138,7 +185,8 @@ int main(int argc, char** argv) {
                       << "  --screenshot-run Start a run before taking the screenshot\n"
                       << "  --screenshot-select ID[:H:DX:DY]  Select part ID (and drag handle H by DX,DY); tID[:DX:DY] = thruster;\n"
                       << "                   jID[:DX:DY] = piston/wheel joint (drags its axis handle);\n"
-                      << "                   xID / yID / sID = contact sensor / ray sensor / scanner\n"
+                      << "                   xID / yID / sID = contact sensor / ray sensor / scanner;\n"
+                      << "                   cID = controller (0 = main)\n"
                       << "  --screenshot-tooltip NAME  Show a properties field/button tooltip (e.g. jointMaxSpeed, act:jointType)\n"
                       << "  --screenshot-tab T   Show right-panel tab T: robot | train | terrain | render\n"
                       << "  --screenshot-menu M  Open top menu M: file | edit | simulate | view | terrain\n"
@@ -174,7 +222,10 @@ int main(int argc, char** argv) {
                 if (headlessConfig.fitness.fromJson(links.fitnessJson)) std::cout << "Using the design's fitness function\n";
                 else std::cerr << "Design's fitness function has an unknown term type, ignored\n";
             }
-            use(loadNetworkPath, links.network, "network");
+            if (loadNetworkPath.empty()) {
+                use(loadNetworkPath, links.network, "network");
+                loadNetworkFromLink = !loadNetworkPath.empty();
+            }
             if (terrainPath.empty() && terrainGenSpec.empty()) {
                 use(terrainPath, links.terrain, "terrain");
                 if (terrainPath.empty() && links.terrain.empty() && !links.terrainGen.empty()) {
@@ -254,6 +305,38 @@ int main(int argc, char** argv) {
             designPtr = &design;
         }
         Simulation sim;
+        const RobotDesign& d = designPtr ? *designPtr : RobotDesign();
+        // Which network evolves (designs with subsystems / skill libraries).
+        TrainTarget target = sanitizeTrainTarget(d, TrainTarget{});
+        if (!trainTargetSpec.empty()) {
+            std::string err;
+            if (!parseTrainTarget(d, trainTargetSpec, target, &err)) {
+                std::cerr << "--train-target: " << err << "\n";
+                return 1;
+            }
+        }
+        sim.runner().setTrainTarget(target);
+        const ControllerLayout targetLayout = trainTargetLayout(d, target);
+        const bool controllerTarget = !d.classicController();
+        if (controllerTarget) {
+            const DesignSubsystem& sub = *d.findSubsystem(target.subsystem);
+            std::cout << "Train target: " << trainTargetLabel(d, target) << "\n";
+            // A skill trains with its own fitness unless --fitness was given.
+            if (target.role == TrainTarget::Role::Skill && fitnessPath.empty()) {
+                const std::string& fj = sub.skills[target.skill].fitnessJson;
+                if (!fj.empty()) {
+                    if (headlessConfig.fitness.fromJson(fj)) std::cout << "Using the skill's fitness function\n";
+                    else std::cerr << "Skill's fitness function has an unknown term type, ignored\n";
+                }
+            }
+            // Default output: the target's own file in the design.
+            if (saveNetworkPath.empty()) {
+                saveNetworkPath = target.role == TrainTarget::Role::Skill    ? sub.skills[target.skill].network
+                                : target.role == TrainTarget::Role::Master   ? sub.master
+                                                                             : sub.network;
+                if (!saveNetworkPath.empty()) std::cout << "Will save the result to " << saveNetworkPath << "\n";
+            }
+        }
         if (!loadNetworkPath.empty()) {
             std::string err;
             NetworkFileInfo info;
@@ -262,20 +345,26 @@ int main(int argc, char** argv) {
                 std::cerr << "Failed to load network: " << err << "\n";
                 return 1;
             }
-            const RobotDesign& d = designPtr ? *designPtr : RobotDesign();
-            int needIn = std::max(4, d.inputCountNeeded());
-            int needOut = std::max(1, d.outputCountNeeded());
+            const int needIn = targetLayout.networkInputs();
+            const int needOut = targetLayout.networkOutputs();
             if (info.inputs != needIn || info.outputs != needOut) {
                 std::cerr << "Network " << loadNetworkPath << " has " << info.inputs << " inputs/"
-                          << info.outputs << " outputs, but the design needs " << needIn << "/" << needOut << "\n";
-                return 1;
+                          << info.outputs << " outputs, but " << (controllerTarget ? trainTargetLabel(d, target) : std::string("the design"))
+                          << " needs " << needIn << "/" << needOut << "\n";
+                // A stale link (e.g. from before subsystems were added) is not fatal.
+                if (!loadNetworkFromLink) return 1;
+                std::cerr << "Ignoring the linked network.\n";
+                net.reset();
             }
-            headlessConfig.strategy = info.strategy; // seeding switches strategy to the file's
-            sim.runner().setSeedNetwork(std::move(net), info);
+            if (net) {
+                headlessConfig.strategy = info.strategy; // seeding switches strategy to the file's
+                sim.runner().setSeedNetwork(std::move(net), info);
+            }
         }
         sim.runner().setTerrain(terrain);
         if (!sim.init(width, height, headless, &headlessConfig, designPtr)) {
-            std::cerr << "Failed to initialize simulation\n";
+            std::cerr << "Failed to initialize simulation"
+                      << (sim.runner().lastError().empty() ? "" : ": " + sim.runner().lastError()) << "\n";
             return 1;
         }
         if (headlessConfig.env.procedural)
@@ -334,7 +423,9 @@ int main(int argc, char** argv) {
             screenshotSelect.resize(screenshotSelect.size() - 5);
         }
         const char k = screenshotSelect[0];
-        if ((k == 'x' || k == 'y' || k == 's') && std::sscanf(screenshotSelect.c_str() + 1, "%d", &id) == 1) {
+        if (k == 'c' && std::sscanf(screenshotSelect.c_str() + 1, "%d", &id) == 1) {
+            editor.debugSelect(SelType::Subsystem, id);   // controller (0 = main)
+        } else if ((k == 'x' || k == 'y' || k == 's') && std::sscanf(screenshotSelect.c_str() + 1, "%d", &id) == 1) {
             editor.debugSelect(k == 'x' ? SelType::Sensor : k == 'y' ? SelType::RaySensor : SelType::Scanner, id);
         } else if (screenshotSelect[0] == 'j') {   // joint: jID[:DX:DY] drags its axis handle
             const int n = std::sscanf(screenshotSelect.c_str() + 1, "%d:%lf:%lf", &id, &dx, &dy);

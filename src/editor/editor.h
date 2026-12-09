@@ -151,6 +151,21 @@ public:
     void designAction(const std::string& name);
     bool designActionOn(const std::string& name) const;
 
+    // Controllers: subsystems, skill libraries, master networks (editor_controllers.cpp).
+    // The train target is the one network a Run evolves; every other network
+    // of the design is frozen. While a skill is the target, the fitness
+    // function shown/edited is that skill's own (the design's is kept aside).
+    const TrainTarget& trainTarget() const { return _trainTarget; }
+    void setTrainTarget(const TrainTarget& t);
+    // Network file of a controller slot ("" if unset).
+    std::string slotFile(const TrainTarget& slot) const;
+    // Pick (load) a file for a slot, or save the run's champion into it (save = true).
+    void setSlotFile(const std::string& slotSpec, const std::string& path, bool save);
+    // Subsystem owning the current selection (-1: nothing assignable selected).
+    int selectionSubsystem() const;
+    // The design's own fitness function (not a skill's being edited).
+    const FitnessConfig& designFitness() const;
+
     // Best-robot preview window
     void togglePreview() { _previewVisible = !_previewVisible; }
     void resetPreviewWindow() { _render.previewW = _render.previewH = -1; _renderDirty = true; }
@@ -328,6 +343,24 @@ private:
 
     // Simulation params
     SimParams _simParams;
+
+    // Controllers (editor_controllers.cpp)
+    TrainTarget _trainTarget;
+    FitnessConfig _designFitness;   // the design's fitness while _skillFitnessActive
+    bool _skillFitnessActive = false; // _simParams.fitness is the target skill's
+    std::string _skillFitnessLoaded;  // its JSON when activated (store only real edits)
+    bool controllerAction(const std::string& a);        // true if handled
+    bool controllerActionOn(const std::string& a, bool& on) const;
+    void applyEditForSubsystem(const std::string& f, const std::string& value);
+    void storeSkillFitness();       // _simParams.fitness -> the target skill (if one)
+    void deactivateSkillFitness(bool store); // back to the design's fitness
+    void resetTrainTarget();        // after loading / new design
+    void refreshTrainTarget();      // after undo/redo or structure edits
+    void assignSelectionToSubsystem(int subId);
+    void saveChampionToTarget();
+    void watchTarget();             // play the target's saved network with the rest frozen
+    void drawSubsystemItems(int subId, double alpha);   // canvas tint of a subsystem's items
+    void drawSkillLabels();         // UI pass: active skills above the leader
 
     // Undo history and unsaved-changes tracking
     enum class PendingAction { None, Quit, New, Load };

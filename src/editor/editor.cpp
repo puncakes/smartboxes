@@ -232,8 +232,10 @@ void Editor::newDesign(){
     _uiManager.setDesignUntitled();
     _simParams.gravityY = _design.gravity.y;
     resetHistory();
+    resetTrainTarget();
 }
 void Editor::saveDesign(const std::string& filename){
+    storeSkillFitness();   // a skill's fitness being edited belongs to the design
     const DesignLinks links = currentLinks();
     if (_design.saveToFile(filename, &links)){
         std::cout<<"Saved design to "<<filename<<"\n";
@@ -255,6 +257,7 @@ void Editor::loadDesign(const std::string& filename, bool untitled, bool applyLi
     if (untitled) _uiManager.setDesignUntitled();
     else _uiManager.setDesignFilename(filename);
     select(SelType::None,-1);
+    deactivateSkillFitness(false);  // the previous design's skill fitness is not this one's
     _simParams.gravityY = _design.gravity.y;
     resetHistory();
     // The embedded fitness function and training parameters are part of the design: always applied.
@@ -273,6 +276,7 @@ void Editor::loadDesign(const std::string& filename, bool untitled, bool applyLi
             std::cout<<"Loaded training parameters from design\n";
         }
     }
+    resetTrainTarget();
     if (!applyLinks) return;
 
     auto exists = [](const std::string& f){
@@ -299,7 +303,7 @@ void Editor::loadDesign(const std::string& filename, bool untitled, bool applyLi
 DesignLinks Editor::currentLinks() const {
     DesignLinks l;
     l.network = _networkFile;
-    l.fitnessJson = _simParams.fitness.toJson();
+    l.fitnessJson = designFitness().toJson();
     EvolutionConfig cfg = _simParams.toEvolutionConfig();
     cfg.population = _simParams.population;
     cfg.env.procedural = _terrainRandomize;
@@ -377,6 +381,7 @@ void Editor::restoreSnapshot(const std::string& json){
     _design.fromJsonString(json);
     _history.replaceCurrent(_design.toJsonString());
     _simParams.gravityY = _design.gravity.y;
+    refreshTrainTarget();
     _dirty = (_history.current() != _savedJson);
     _jointFirstBody = -1;
     // Drop selections that no longer exist.
@@ -395,6 +400,7 @@ void Editor::restoreSnapshot(const std::string& json){
         case SelType::Sensor:   exists = _design.findSensor(_selId) != nullptr; break;
         case SelType::RaySensor: exists = _design.findRaySensor(_selId) != nullptr; break;
         case SelType::Scanner:  exists = _design.findScanner(_selId) != nullptr; break;
+        case SelType::Subsystem: exists = _design.findSubsystem(_selId) != nullptr; break;
         default: break;
     }
     if (!exists) select(SelType::None,-1);
@@ -451,11 +457,16 @@ void Editor::loadNetwork(const std::string& filename){
     NetworkFileInfo info;
     auto net = mech::loadNetwork(filename, &info, &err);
     if (!net){ std::cerr<<"Failed to load network: "<<err<<"\n"; return; }
-    int needIn = std::max(4, _design.inputCountNeeded());
-    int needOut = std::max(1, _design.outputCountNeeded());
+    // Designs with controllers: the network seeds / plays the train target.
+    const bool classic = _design.classicController();
+    const ControllerLayout L = trainTargetLayout(_design, _trainTarget);
+    int needIn = classic ? std::max(4, _design.inputCountNeeded()) : L.networkInputs();
+    int needOut = classic ? std::max(1, _design.outputCountNeeded()) : L.networkOutputs();
     if (info.inputs != needIn || info.outputs != needOut){
+        const std::string who = classic ? std::string("this design") : trainTargetLabel(_design, _trainTarget);
         std::cerr<<"Network "<<filename<<" has "<<info.inputs<<" inputs/"<<info.outputs
-                 <<" outputs, but this design needs "<<needIn<<"/"<<needOut<<" (sensors/motors differ)\n";
+                 <<" outputs, but "<<who<<" needs "<<needIn<<"/"<<needOut<<" (sensors/motors differ)\n";
+        showToast("Network does not fit " + who);
         return;
     }
     _simRunner.setSeedNetwork(std::move(net), info);
@@ -470,7 +481,9 @@ void Editor::watchNetwork(){
     EvolutionConfig cfg = _simParams.toEvolutionConfig();
     cfg.gravity = Vec2(0, _simParams.gravityY);
     _simRunner.setTerrain(_terrain);
+    _simRunner.setTrainTarget(_trainTarget);
     _simRunner.startPlayback(_design, cfg, _simRunner.seedNetwork()->clone());
+    if (!_simRunner.isRunning() && !_simRunner.lastError().empty()) showToast(_simRunner.lastError());
 }
 void Editor::clearNetwork(){
     if (!_simRunner.hasSeedNetwork()) return;
@@ -502,8 +515,11 @@ void Editor::startSimulation(){
         cfg.env.gen = _terrain.generator;
         cfg.env.seed = _terrain.generator.seed;
     }
+    storeSkillFitness();
     _simRunner.setTerrain(_terrain);
+    _simRunner.setTrainTarget(_trainTarget);
     _simRunner.startPopulation(_design, cfg);
+    if (!_simRunner.isRunning() && !_simRunner.lastError().empty()) showToast(_simRunner.lastError());
 }
 void Editor::stopSimulation(){ _simRunner.stop(); }
 void Editor::resetSimulation(){ _simRunner.reset(); }

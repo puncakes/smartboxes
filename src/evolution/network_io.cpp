@@ -7,6 +7,9 @@
 #include <sstream>
 #include <limits>
 #include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <cstdlib>
 
 namespace mech {
 
@@ -142,6 +145,15 @@ bool saveNetwork(const std::string& path, const INetwork& net, const NetworkFile
       << "  \"fitness\": " << meta.fitness << ",\n"
       << "  \"generation\": " << meta.generation << ",\n"
       << "  \"design\": \"" << json::escape(meta.design) << "\",\n";
+    if (!meta.role.empty())
+        o << "  \"role\": \"" << json::escape(meta.role) << "\",\n"
+          << "  \"subsystem\": \"" << json::escape(meta.subsystem) << "\",\n";
+    if (!meta.skill.empty()) o << "  \"skill\": \"" << json::escape(meta.skill) << "\",\n";
+    if (meta.layoutHash) {
+        char hex[16];
+        std::snprintf(hex, sizeof hex, "%08x", (unsigned)meta.layoutHash);
+        o << "  \"layoutHash\": \"" << hex << "\",\n";
+    }
     if (neat) {
         writeNeat(o, neat->genome());
     } else {
@@ -152,6 +164,12 @@ bool saveNetwork(const std::string& path, const INetwork& net, const NetworkFile
     }
     o << "}\n";
 
+    {
+        // Skill libraries live in sub-folders: create them on first save.
+        std::error_code ec;
+        const std::filesystem::path dir = std::filesystem::path(path).parent_path();
+        if (!dir.empty()) std::filesystem::create_directories(dir, ec);
+    }
     std::ofstream f(path);
     if (!f) { setErr(err, "cannot open " + path + " for writing"); return false; }
     f << o.str();
@@ -192,6 +210,13 @@ std::unique_ptr<INetwork> loadNetwork(const std::string& path, NetworkFileInfo* 
     meta.generation = json::toInt(json::extractValue(text, "generation"), -1);
     meta.design = json::extractValue(text, "design");
     meta.inputLayout = json::toInt(json::extractValue(text, "inputLayout"), 1);
+    meta.role = json::extractValue(text, "role");
+    meta.subsystem = json::extractValue(text, "subsystem");
+    meta.skill = json::extractValue(text, "skill");
+    {
+        const std::string h = json::extractValue(text, "layoutHash");
+        if (!h.empty()) meta.layoutHash = (uint32_t)std::strtoul(h.c_str(), nullptr, 16);
+    }
     meta.path = usedPath;
     if (meta.inputLayout != kInputLayoutVersion) {
         setErr(err, path + " was trained with input layout v" + std::to_string(meta.inputLayout) +

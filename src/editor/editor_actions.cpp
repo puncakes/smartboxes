@@ -168,7 +168,10 @@ void Editor::setParent(const std::string& slot, int partId){
 }
 
 void Editor::designAction(const std::string& a){
+    // Allowed while running (the Train tab shows it with the stats).
+    if (a == "saveToTarget") { saveChampionToTarget(); return; }
     if (_simRunner.isRunning()) return;
+    if (controllerAction(a)) return;   // subsystems, skills, train target (editor_controllers.cpp)
     // Parent editing: "parentOpen:<slot>", "parent:<slot>:<id>", "pickParent:<slot>", "swapAB".
     if (a.rfind("parentOpen:", 0) == 0) {
         const std::string slot = a.substr(11);
@@ -249,6 +252,7 @@ void Editor::designAction(const std::string& a){
 }
 
 bool Editor::designActionOn(const std::string& a) const {
+    if (bool on = false; controllerActionOn(a, on)) return on;
     if (a.rfind("parentOpen:", 0) == 0) return _parentChooser == a.substr(11);
     if (a.rfind("pickParent:", 0) == 0) return _pickParentSlot == a.substr(11);
     if (a.rfind("parent:", 0) == 0) {
@@ -433,6 +437,11 @@ void Editor::commitPropertyEdit(const std::string& fieldName, const std::string&
     if (fieldName=="partName"){
         std::string name = trimmed(value);
         if (auto* p=_design.findPart(partId); p && !name.empty()) p->name = name;
+        return;
+    }
+    // Selected controller (subsystem) page: name, skill names, hold time, signals.
+    if (fieldName=="subName" || fieldName=="subHold" || fieldName=="subSignals" || fieldName.rfind("skillName:", 0) == 0){
+        applyEditForSubsystem(fieldName, value);
         return;
     }
     double d=0;

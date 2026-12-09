@@ -3,6 +3,7 @@
 #include <vector>
 #include <string>
 #include <cstdint>
+#include <iosfwd>
 
 namespace mech {
 
@@ -192,6 +193,46 @@ struct BrainConfig {
     double thrusterEnergy = 1.0;    // J per N*s of thrust
 };
 
+// ---- Controllers: subsystems, skill libraries, master networks ----
+// Kinds of design items a subsystem can own.
+enum class DesignItemKind { Part, Joint, Thruster, Sensor, RaySensor, Scanner };
+constexpr int kDesignItemKindCount = 6;
+
+// One entry of a skill library: a network trained on its subsystem's layout.
+struct DesignSkill {
+    std::string name;
+    std::string network;     // neuralmech-network file (resolved path; stored relative)
+    std::string fitnessJson; // optional embedded FitnessConfig used to train this skill
+};
+
+// A group of design items with its own controller. The implicit main
+// subsystem (id 0) owns every item no other subsystem claims.
+//   Single:   one network drives the subsystem's outputs.
+//   Switched: a master network scores the skills; the best one (held for at
+//             least holdTime seconds) drives the outputs.
+struct DesignSubsystem {
+    enum class Mode { Single, Switched };
+    // All: every robot input. Own: inputs of owned items plus the robot-wide
+    // ones (chest orientation/height, clocks, compass, energy).
+    enum class Scope { All, Own };
+    int id = 0;
+    std::string name;
+    std::vector<int> members[kDesignItemKindCount]; // item ids by DesignItemKind (unused for main)
+    Scope scope = Scope::Own;
+    Mode mode = Mode::Single;
+    std::string network;  // Single: frozen network used when this subsystem is not being trained
+    std::string master;   // Switched: master network
+    std::vector<DesignSkill> skills;
+    double holdTime = 0.3;
+    int signalCount = 0;            // extra outputs other subsystems can read
+    std::vector<int> readPeers;     // subsystem ids whose signals / active skill are inputs here
+
+    std::vector<int>& list(DesignItemKind k) { return members[(int)k]; }
+    const std::vector<int>& list(DesignItemKind k) const { return members[(int)k]; }
+    bool owns(DesignItemKind k, int id) const;
+};
+const char* designItemKindName(DesignItemKind k);
+
 // What was last used with a design, written by saveToFile (not part of
 // toJsonString, so it never affects undo or the dirty check): the fitness
 // config embedded as a "fitness" object, plus optional "link*" file keys.
@@ -222,6 +263,11 @@ public:
     std::vector<DesignRaySensor> raySensors;
     std::vector<DesignScanner> scanners;
     BrainConfig brain;
+    // Controller of the main subsystem (id 0, owns everything unclaimed) and
+    // the extra subsystems (ids >= 1). Defaults = the classic single network.
+    DesignSubsystem mainSub = makeMainSubsystem();
+    std::vector<DesignSubsystem> subsystems;
+    int nextSubsystemId = 1;
 
     int nextPartId = 0;
     int nextJointId = 0;
@@ -305,6 +351,31 @@ public:
     enum class Preset { Tail, WheelPair, PistonLeg, SpringFoot };
     int insertPreset(Preset p, int hostId, Vec2 at);
 
+    // Subsystems. Id 0 is main. subsystemOf() returns the owning subsystem id
+    // (0 if unclaimed); assignToSubsystem() moves an item (0 = back to main).
+    static DesignSubsystem makeMainSubsystem();
+    DesignSubsystem* findSubsystem(int id);
+    const DesignSubsystem* findSubsystem(int id) const;
+    int subsystemOf(DesignItemKind k, int itemId) const;
+    void assignToSubsystem(DesignItemKind k, int itemId, int subId);
+    int addSubsystem(const std::string& name = "");
+    bool removeSubsystem(int id); // its items go back to main
+    // True when there are no extra subsystems and main is a plain Single
+    // network: the robot runs exactly the classic one-network path.
+    bool classicController() const;
+    // Subsystem ids in evaluation order: main first, then subsystems.
+    std::vector<int> subsystemIds() const;
+    bool itemExists(DesignItemKind k, int id) const;
+    // Every network file the controllers reference (for path rewriting).
+    template <class F> void forEachNetworkPath(F&& f) {
+        auto one = [&](DesignSubsystem& s) {
+            f(s.network); f(s.master);
+            for (auto& sk : s.skills) f(sk.network);
+        };
+        one(mainSub);
+        for (auto& s : subsystems) one(s);
+    }
+
     // Helpers
     int inputCountNeeded() const; // size of buildInputLayout(*this) (robot/input_layout.h)
     int outputCountNeeded() const;
@@ -324,6 +395,7 @@ public:
 
 private:
     void recomputeLocalAnchors(DesignJoint& j);
+    void writeSubsystemJson(std::ostream& os, const DesignSubsystem& s, const std::string& indent) const;
 };
 
 } // namespace mech

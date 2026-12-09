@@ -36,6 +36,8 @@ set(SOURCES
   src/evolution/neat/kmeans_speciation.cpp
   src/evolution/neat/genetic_algorithm.cpp
   src/robot/robot.cpp
+  src/robot/robot_brain.cpp
+  src/robot/controller_layout.cpp
   src/robot/input_layout.cpp
   src/terrain/terrain.cpp
   src/terrain/terrain_generator.cpp
@@ -50,6 +52,7 @@ set(SOURCES
   src/editor/editor.cpp
   src/editor/editor_handles.cpp
   src/editor/editor_actions.cpp
+  src/editor/editor_controllers.cpp
   src/editor/editor_input.cpp
   src/editor/editor_render.cpp
   src/editor/editor_preview.cpp

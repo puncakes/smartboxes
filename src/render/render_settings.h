@@ -49,6 +49,7 @@ struct RenderSettings {
     bool velocityVectors = false;
     bool jointMotorColor = false;
     bool comMarkers = false;
+    bool skillLabels = true;        // active skill of switched controllers above the leader
 
     // Scales
     double flameScale = 1.0;
