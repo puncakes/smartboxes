@@ -2,6 +2,7 @@
 #include "editor/ui/ui_widgets.h"
 #include "editor/ui/ui_text.h"
 #include "editor/editor.h"
+#include "editor/commands/actions.h"
 #include "render/renderer.h"
 #include <GLFW/glfw3.h>
 
@@ -68,7 +69,7 @@ std::vector<MenuBar::Item> MenuBar::items(OpenMenu menu, bool simRunning) {
                 {"Gravity Low", [](Editor& e) { e.setGravity(Vec2(0, -3.0)); }},
                 {"Fitness Function...", [](Editor& e) { e.ui().showFitnessEditor(); }},
                 {"Skills & Sessions [K]", [](Editor& e) { e.slots().openSkillTrainer(); }},
-                {"Test Drive / Stop (hotkeys)", [](Editor& e) { e.designAction("testDrive"); }},
+                {"Test Drive / Stop (hotkeys)", [](Editor& e) { runAction(e, "act:testDrive"); }},
                 sep,
                 {"Save Best Network...", [](Editor& e) { e.ui().showNetworkSaveDialog(); }},
                 {"Load Network...", [](Editor& e) { e.ui().showNetworkLoadDialog(); }},

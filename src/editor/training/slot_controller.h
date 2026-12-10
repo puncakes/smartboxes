@@ -18,7 +18,6 @@ class Renderer;
 class SimulationRunner;
 class UIManager;
 struct Selection;
-struct SimParams;
 
 // Everything about which network trains and with what. A design's controllers (main + subsystems)
 // each have slots: a single network, or a master plus skills (a slot is named by a TrainTarget).
@@ -31,9 +30,9 @@ struct SimParams;
 class SlotController {
 public:
     SlotController(Editor& editor, RobotDesign& design, SimulationRunner& runner, UIManager& ui, Renderer& renderer,
-                   Selection& selection, SimParams& simParams)
+                   Selection& selection, EvolutionConfig& training)
         : _ed(editor), _design(design), _simRunner(runner), _uiManager(ui), _renderer(renderer), _sel(selection),
-          _simParams(simParams) {}
+          _training(training) {}
 
     // Controllers: subsystems, skill libraries, master networks (slot_controller.cpp).
     // The train target is the one network a Run evolves; every other network
@@ -126,7 +125,7 @@ public:
     bool controllerAction(const std::string& a);  // "act:" buttons of the controller panels; true if handled
     bool controllerActionOn(const std::string& a, bool& on) const;
     void applyEditForSubsystem(const std::string& f, const std::string& value);
-    void storeSkillFitness();  // _simParams.fitness -> the target skill (if one)
+    void storeSkillFitness();  // _training.fitness -> the target skill (if one)
     void deactivateSkillFitness(bool store);  // back to the design's fitness
     void resetTrainTarget();  // after loading / new design
     void refreshTrainTarget();  // after undo/redo or structure edits
@@ -149,11 +148,11 @@ private:
     UIManager& _uiManager;
     Renderer& _renderer;
     Selection& _sel;
-    SimParams& _simParams;
+    EvolutionConfig& _training;  // the Train tab's parameters and the fitness being edited
 
     TrainTarget _trainTarget;
     FitnessConfig _designFitness;  // the design's fitness while _skillFitnessActive
-    bool _skillFitnessActive = false;  // _simParams.fitness is the target skill's
+    bool _skillFitnessActive = false;  // _training.fitness is the target skill's
     std::string _skillFitnessLoaded;  // its JSON when activated (store only real edits)
     SessionManager _sessions;
     int _skillsSub = 0;  // Skills & Sessions window controller

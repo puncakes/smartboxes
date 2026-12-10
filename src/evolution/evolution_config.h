@@ -69,6 +69,13 @@ struct EvolutionConfig {
 // env.procedural) as a JSON object; saved inside robot designs. Fitness and
 // terrain are stored separately, and so is gravity unless `withGravity` (a
 // network slot's own settings). FromJson keeps fields missing from `json`.
+// Copies the training parameters (strategy, population, timing, generations, NEAT / ES settings)
+// and nothing else: gravity, fitness and env are left alone.
+void copyTrainingParams(const EvolutionConfig& from, EvolutionConfig& to);
+// True when the strategy needs an even population (ES with mirrored sampling) and it is odd.
+inline bool needsEvenPopulation(const EvolutionConfig& c) {
+    return c.strategy == EvoStrategyType::OpenAI_ES && c.es.mirroredSampling && c.population % 2 == 1;
+}
 std::string trainingParamsToJson(const EvolutionConfig& c, bool withGravity = false);
 bool trainingParamsFromJson(const std::string& json, EvolutionConfig& c);
 

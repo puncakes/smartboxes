@@ -1,6 +1,7 @@
 // Terrain edit mode (vertex/obstacle/spawn/finish editing) and terrain generate/load/save.
 #include "editor/terrain/terrain_editor.h"
 #include "editor/editor.h"
+#include "editor/commands/property_fields.h"
 #include "terrain/terrain_generator.h"
 #include "render/tileset.h"
 #include <iostream>
@@ -198,48 +199,40 @@ void TerrainEditor::deleteSelected() {
     }
     selectItem(Sel::None);
 }
+// Terrain tab number fields: spawn / finish / kill line, and the selected obstacle or vertex.
 void TerrainEditor::applyFieldEdit(const std::string& f, double d) {
-    if (f == "tSpawnX") {
-        _terrain.spawnX = d;
-        return;
-    }
-    if (f == "tFinishX") {
-        _terrain.finishX = d;
-        handEdited();
-        return;
-    }
-    if (f == "tKillY") {
-        _terrain.killY = d;
+    if (setField(_terrain, f, d)) {
+        if (f == "tFinishX") handEdited();
         return;
     }
     if (_selType == Sel::Obstacle && _selA >= 0 && _selA < (int)_terrain.obstacles.size()) {
-        auto& o = _terrain.obstacles[_selA];
-        if (f == "tObsX")
-            o.pos.x = d;
-        else if (f == "tObsY")
-            o.pos.y = d;
-        else if (f == "tObsW")
-            o.w = std::clamp(d, 0.02, 50.0);
-        else if (f == "tObsH")
-            o.h = std::clamp(d, 0.02, 50.0);
-        else if (f == "tObsAngle")
-            o.angle = d * M_PI / 180.0;
-        else if (f == "tObsFriction")
-            o.friction = std::clamp(d, 0.0, 2.0);
+        setField(_terrain.obstacles[_selA], f, d);
         handEdited();
     } else if (_selType == Sel::Vertex && _selA >= 0 && _selA < (int)_terrain.surfaces.size()) {
         auto& s = _terrain.surfaces[_selA];
         if (_selB < 0 || _selB >= (int)s.points.size()) return;
         if (f == "tVertX") {
+            // A vertex stays between its neighbours.
             double lo = _selB > 0 ? s.points[_selB - 1].x : -1e9;
             double hi = _selB + 1 < (int)s.points.size() ? s.points[_selB + 1].x : 1e9;
             s.points[_selB].x = std::clamp(d, lo, hi);
         } else if (f == "tVertY")
             s.points[_selB].y = d;
-        else if (f == "tSurfFriction")
-            s.friction = std::clamp(d, 0.0, 2.0);
+        else
+            setField(s, f, d);
         handEdited();
     }
+}
+
+// Generator fields (seed, difficulty, length) regenerate the terrain. True if `f` is one of them.
+bool TerrainEditor::applyGeneratorField(const std::string& f, double d) {
+    if (!fieldTable<GeneratorParams>().find(f)) return false;
+    if (!_terrain.generator.enabled) return true;
+    GeneratorParams gp = _terrain.generator;
+    setField(gp, f, d);
+    _terrain = generateTerrain(gp);
+    changed();
+    return true;
 }
 void TerrainEditor::drawOverlay() {
     const double r = pickRadius() * 0.5;

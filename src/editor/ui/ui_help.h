@@ -5,8 +5,7 @@ namespace mech {
 
 // Tooltip texts for the editor UI. Each returns nullptr when there is no help.
 
-// Properties-panel text field, by field name (e.g. "jointMaxSpeed").
-const char* fieldHelp(const std::string& fieldName);
+// (Field tooltips are part of the field tables: fieldHelp() in editor/commands/property_fields.h.)
 // Properties-panel button, by button id (e.g. "act:jointControl", "deletePart").
 const char* buttonHelp(const std::string& buttonId);
 // Render-tab widget, by widget id (e.g. "vis:3", "popMode").

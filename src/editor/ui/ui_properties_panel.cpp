@@ -1,6 +1,8 @@
 #include "editor/ui/ui_properties_panel.h"
 #include "editor/ui/library_layout.h"
 #include "editor/ui/ui_help.h"
+#include "editor/commands/property_fields.h"
+#include "editor/commands/actions.h"
 #include "editor/ui/ui_widgets.h"
 #include "editor/ui/ui_text.h"
 #include "render/renderer.h"
@@ -96,40 +98,7 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
 
     // Draw buttons
     for (auto& b : lyt.buttons) {
-        bool highlighted = false;
-        if (b.id.rfind("act:", 0) == 0) {
-            highlighted = editor.designActionOn(b.id.substr(4));
-        } else if (b.id == "jointMotorToggle") {
-            auto* j = editor.design().findJoint(editor.selection().id);
-            highlighted = j ? j->motorEnabled : false;
-        } else if (b.id == "jointLimitToggle") {
-            auto* j = editor.design().findJoint(editor.selection().id);
-            highlighted = j ? j->limitEnabled : false;
-        } else if (b.id == "selfCollisionToggle") {
-            highlighted = editor.design().selfCollision;
-        } else if (b.id == "terrainRandomToggle") {
-            highlighted = editor.terrainEditor().randomize();
-        } else if (b.id == "rayWorldToggle") {
-            auto* rs = editor.design().findRaySensor(editor.selection().id);
-            highlighted = rs ? rs->worldAligned : false;
-        } else if (b.id == "terrainEditToggle") {
-            highlighted = editor.terrainEditor().editMode();
-        } else if (b.id == "strategyToggle") {
-            auto* sp = &editor.simParams();
-            highlighted = sp && sp->strategy == EvoStrategyType::OpenAI_ES;
-        } else if (b.id == "elitismToggle") {
-            auto* sp = &editor.simParams();
-            highlighted = sp ? sp->elitism : false;
-        } else if (b.id == "esMirroredToggle") {
-            auto* sp = &editor.simParams();
-            highlighted = sp ? sp->esMirrored : false;
-        } else if (b.id == "esAdamToggle") {
-            auto* sp = &editor.simParams();
-            highlighted = sp ? sp->esUseAdam : false;
-        } else if (b.id == "esRankNormToggle") {
-            auto* sp = &editor.simParams();
-            highlighted = sp ? sp->esRankNorm : false;
-        }
+        const bool highlighted = actionIsOn(editor, b.id);
         ui::drawButton(renderer, b.rect, b.label, highlighted, layout.uiScale, layout.winH);
     }
 
@@ -195,12 +164,8 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button, int action, 
             return true;
         }
     }
-    // While a run is shown only run-related buttons work (sessions, Skills & Sessions, save best).
+    // While a run is shown only run-related buttons work (actionAllowedWhileRunning).
     const bool running = editor.isSimRunning();
-    auto runButton = [](const std::string& id) {
-        return id.rfind("act:ses:", 0) == 0 || id == "act:skills" || id == "act:saveToTarget" ||
-               id.rfind("act:test", 0) == 0;  // the test panel edits keys while driving
-    };
 
     for (auto& f : lyt.fields) {
         if (running) break;
@@ -219,84 +184,8 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button, int action, 
             return true;
         }
     }
-    for (auto& b : lyt.buttons) {
-        if (running && !runButton(b.id)) continue;
-        if (b.rect.contains(mx, uiY)) {
-            if (b.id.rfind("act:", 0) == 0) {
-                editor.designAction(b.id.substr(4));
-                return true;
-            } else if (b.id == "strategyToggle") {
-                auto* sp = &editor.simParams();
-                if (sp)
-                    sp->strategy =
-                        (sp->strategy == EvoStrategyType::NEAT ? EvoStrategyType::OpenAI_ES : EvoStrategyType::NEAT);
-                return true;
-            } else if (b.id == "elitismToggle") {
-                auto* sp = &editor.simParams();
-                if (sp) sp->elitism = !sp->elitism;
-                return true;
-            } else if (b.id == "esMirroredToggle") {
-                auto* sp = &editor.simParams();
-                if (sp) sp->esMirrored = !sp->esMirrored;
-                return true;
-            } else if (b.id == "esAdamToggle") {
-                auto* sp = &editor.simParams();
-                if (sp) sp->esUseAdam = !sp->esUseAdam;
-                return true;
-            } else if (b.id == "esRankNormToggle") {
-                auto* sp = &editor.simParams();
-                if (sp) sp->esRankNorm = !sp->esRankNorm;
-                return true;
-            } else if (b.id == "jointLimitToggle") {
-                auto* j = editor.design().findJoint(editor.selection().id);
-                if (j) j->limitEnabled = !j->limitEnabled;
-                return true;
-            } else if (b.id == "selfCollisionToggle") {
-                if (auto* d = &editor.design()) d->selfCollision = !d->selfCollision;
-                return true;
-            } else if (b.id == "rayWorldToggle") {
-                auto* s = editor.design().findRaySensor(editor.selection().id);
-                if (s) s->worldAligned = !s->worldAligned;
-                return true;
-            } else if (b.id == "terrainTypeCycle") {
-                const TerrainDesign& t = editor.terrain();
-                int cur = t.generator.enabled ? (int)t.generator.type : (int)TerrainGenType::Flat;
-                editor.terrainEditor().setType((TerrainGenType)((cur + 1) % kTerrainGenTypeCount));
-                return true;
-            } else if (b.id == "openFitness") {
-                editor.ui().showFitnessEditor();
-                return true;
-            } else if (b.id == "clearSeed") {
-                editor.clearNetwork();
-                return true;
-            } else if (b.id == "terrainEditToggle") {
-                editor.terrainEditor().toggleEditMode();
-                return true;
-            } else if (b.id == "addObstacle") {
-                editor.terrainEditor().addObstacle();
-                return true;
-            } else if (b.id == "addFinish") {
-                editor.terrainEditor().addFinish();
-                return true;
-            } else if (b.id == "terrainRandomToggle") {
-                editor.terrainEditor().toggleRandomize();
-                return true;
-            } else if (b.id == "terrainNewSeed") {
-                editor.terrainEditor().newSeed();
-                return true;
-            } else if (b.id == "toggleShape") {
-                editor.togglePartShape(editor.selection().id);
-                return true;
-            } else if (b.id == "jointMotorToggle") {
-                auto* j = editor.design().findJoint(editor.selection().id);
-                if (j) j->motorEnabled = !j->motorEnabled;
-                return true;
-            } else if (b.id.rfind("delete", 0) == 0) {
-                editor.deleteSelected();
-                return true;
-            }
-        }
-    }
+    for (auto& b : lyt.buttons)
+        if (b.rect.contains(mx, uiY) && runAction(editor, b.id)) return true;
     // Click in right panel but not on interactive element still consumes
     return true;
 }

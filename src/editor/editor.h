@@ -57,8 +57,11 @@ public:
     const SimulationRunner& runner() const { return _simRunner; }
     UIManager& ui() { return _uiManager; }
     const UIManager& ui() const { return _uiManager; }
-    SimParams& simParams() { return _simParams; }  // the Train tab's parameters
-    const SimParams& simParams() const { return _simParams; }
+    // The Train tab's parameters, the design's gravity and the fitness function being edited.
+    // Stored as entered; baseRunConfig() is what a run actually uses. `env` is not used here (the
+    // course comes from the terrain editor and the slot).
+    EvolutionConfig& training() { return _training; }
+    const EvolutionConfig& training() const { return _training; }
     // Render tab settings (persisted to render_settings.json).
     RenderSettings& renderSettings() { return _render; }
     const RenderSettings& renderSettings() const { return _render; }
@@ -135,10 +138,10 @@ public:
     bool isSimRunning() const { return _simRunner.isRunning(); }
     bool isTestDriving() const { return _testDrive.isDriving(); }
     void setGravity(Vec2 g);
-    // The Train tab's parameters and gravity as a run configuration (fitness = the one being edited).
+    // training() as a run uses it: ES with mirrored sampling gets an even population.
     EvolutionConfig baseRunConfig() const {
-        EvolutionConfig cfg = _simParams.toEvolutionConfig();
-        cfg.gravity = Vec2(0, _simParams.gravityY);
+        EvolutionConfig cfg = _training;
+        if (needsEvenPopulation(cfg)) cfg.population++;
         return cfg;
     }
     // Robot the views follow: the generation's best so far (of `runner`, default the main run).
@@ -153,13 +156,10 @@ public:
     }
     void mirrorTerrain();  // Terrain > Mirror: flips the editor's terrain
 
-    // ---- Properties panel (editor_actions.cpp) ----
+    // ---- Properties panel (commands/property_edit.cpp) ----
     void beginEditField(const std::string& fieldName, const std::string& currentValue, int partId,
                         bool selectAll = true);
     void commitPropertyEdit(const std::string& fieldName, const std::string& value, int partId);
-    // "act:<name>" buttons, and whether one shows as on.
-    void designAction(const std::string& name);
-    bool designActionOn(const std::string& name) const;
     void togglePartShape(int partId);  // cycles Box -> Circle -> Capsule -> Polygon
 
     // ---- Canvas view ----
@@ -207,7 +207,7 @@ private:
     SimulationRunner _simRunner;  // main window's run (a viewed session's runner is swapped in)
     UIManager _uiManager;
     RenderSettings _render;
-    SimParams _simParams;
+    EvolutionConfig _training;
     EditorCamera _cam;
     Selection _sel;
 
@@ -270,15 +270,11 @@ private:
     void restoreSnapshot(const std::string& json);
     void runPending();
 
-    // Numeric property fields (editor_actions.cpp)
-    void applyEditForPart(DesignPart* p, const std::string& f, double d);
-    void applyEditForJoint(DesignJoint* j, const std::string& f, double d);
-    void applyEditForThruster(DesignThruster* t, const std::string& f, double d);
-    void applyEditForSensor(DesignSensor* s, const std::string& f, double d);
-    void applyEditForRaySensor(DesignRaySensor* s, const std::string& f, double d);
-    void applyEditForScanner(DesignScanner* s, const std::string& f, double d);
-    void applyEditForBrain(const std::string& f, double d);
-    void applyEditForGlobal(const std::string& f, double d);
+    // What must follow a field edit (commands/property_edit.cpp)
+    void afterPartEdit(const DesignPart& p, const std::string& field);
+    void afterJointEdit(DesignJoint& j, const std::string& field);
+    void afterThrusterEdit(DesignThruster& t, const std::string& field);
+    void applyMultiPartEdit(const std::string& field, double v);
 
     // The frame (editor_render.cpp)
     void render();

@@ -11,7 +11,7 @@
 namespace mech {
 
 Editor::Editor()
-    : _slots(*this, _doc.design, _simRunner, _uiManager, _renderer, _sel, _simParams),
+    : _slots(*this, _doc.design, _simRunner, _uiManager, _renderer, _sel, _training),
       _terrainEditor(*this, _renderer, _simRunner, _uiManager, _cam),
       _tools(*this, _doc.design, _renderer, _uiManager, _sel), _painter(_renderer, _render, _doc.design),
       _manip(*this, _doc.design, _renderer, _uiManager, _sel, _cam),
@@ -75,8 +75,9 @@ bool Editor::init(int width, int height, const char* title) {
 
     _cam.reset();
 
-    _simParams.gravityY = _doc.design.gravity.y;
-    _simParams.timeStep = 1.0 / 60.0;
+    _training.gravity = Vec2(0, _doc.design.gravity.y);
+    _training.timeStep = 1.0 / 60.0;
+    _training.generations = 30;  // the editor's default (0 = no limit)
 
     _uiManager.setRenderer(&_renderer);
     _uiManager.setEditor(this);
@@ -161,6 +162,18 @@ Vec2 Editor::canvasToUi(Vec2 c) const {
 
 Vec2 Editor::designToUi(Vec2 p) const {
     return canvasToUi(designXf().apply(p));
+}
+
+void Editor::selectPartIds(const std::vector<int>& ids) {
+    if (ids.empty()) return;
+    if (ids.size() == 1) {
+        select(SelType::Part, ids[0]);
+        return;
+    }
+    select(SelType::None, -1);
+    _sel.multiIds = ids;
+    _sel.type = SelType::MultiPart;
+    _sel.id = -1;
 }
 
 void Editor::select(SelType t, int id) {
@@ -264,7 +277,7 @@ void Editor::newDesign() {
     _uiManager.setDesignUntitled();
     _doc.fileOnDisk.clear();
     _slots.markMainChampionSaved();
-    _simParams.gravityY = _doc.design.gravity.y;
+    _training.gravity = Vec2(0, _doc.design.gravity.y);
     _doc.resetHistory();
     _slots.resetTrainTarget();
 }
@@ -299,23 +312,22 @@ void Editor::loadDesign(const std::string& filename, bool untitled, bool applyLi
     _slots.markMainChampionSaved();  // the last design's champion is not this one's
     select(SelType::None, -1);
     _slots.deactivateSkillFitness(false);  // the previous design's skill fitness is not this one's
-    _simParams.gravityY = _doc.design.gravity.y;
+    _training.gravity = Vec2(0, _doc.design.gravity.y);
     _doc.resetHistory();
     // The embedded fitness function and training parameters are part of the design: always applied.
     if (!links.fitnessJson.empty()) {
         FitnessConfig fc;
         if (fc.fromJson(links.fitnessJson)) {
-            _simParams.fitness = fc;
+            _training.fitness = fc;
             std::cout << "Loaded fitness function from design\n";
         } else
             std::cerr << "Design's fitness function has an unknown term type, kept the current one\n";
     }
     if (!links.trainingJson.empty()) {
-        EvolutionConfig cfg = _simParams.toEvolutionConfig();
-        cfg.population = _simParams.population;  // undo the ES even-population bump
+        EvolutionConfig cfg = _training;
         cfg.env.procedural = _terrainEditor.randomize();
         if (trainingParamsFromJson(links.trainingJson, cfg)) {
-            _simParams.setTraining(cfg);
+            copyTrainingParams(cfg, _training);
             _terrainEditor.setRandomize(cfg.env.procedural);
             std::cout << "Loaded training parameters from design\n";
         }
@@ -348,8 +360,7 @@ DesignLinks Editor::currentLinks() const {
     DesignLinks l;
     l.network = _networkFile;
     l.fitnessJson = _slots.designFitness().toJson();
-    EvolutionConfig cfg = _simParams.toEvolutionConfig();
-    cfg.population = _simParams.population;
+    EvolutionConfig cfg = _training;
     cfg.env.procedural = _terrainEditor.randomize();
     l.trainingJson = trainingParamsToJson(cfg);
     l.terrain = _terrainEditor.filename();
@@ -430,7 +441,7 @@ void Editor::runPending() {
 
 void Editor::restoreSnapshot(const std::string& json) {
     _doc.restore(json);
-    _simParams.gravityY = _doc.design.gravity.y;
+    _training.gravity = Vec2(0, _doc.design.gravity.y);
     _slots.refreshTrainTarget();
     _tools.jointFirstBody = -1;
     // Drop selections that no longer exist.
@@ -489,13 +500,13 @@ std::string Editor::displayFilename() const {
 }
 
 void Editor::saveFitness(const std::string& filename) {
-    if (_simParams.fitness.saveToFile(filename))
+    if (_training.fitness.saveToFile(filename))
         std::cout << "Saved fitness function to " << filename << "\n";
     else
         std::cerr << "Failed to save fitness function " << filename << "\n";
 }
 void Editor::loadFitness(const std::string& filename) {
-    if (_simParams.fitness.loadFromFile(filename)) {
+    if (_training.fitness.loadFromFile(filename)) {
         _uiManager.setDialogPath(FileDialogPurpose::Fitness, filename);
         std::cout << "Loaded fitness function from " << filename << "\n";
     } else
@@ -573,7 +584,7 @@ void Editor::mirrorTerrain() {
 
 void Editor::setGravity(Vec2 g) {
     _doc.design.gravity = g;
-    _simParams.gravityY = g.y;
+    _training.gravity = Vec2(0, g.y);
     if (_simRunner.isRunning()) _simRunner.setGravity(g);
 }
 void Editor::resetCamera() {
@@ -640,6 +651,24 @@ void Editor::run() {
         _shot.beforeFrame(*this);
         render();
     }
+}
+
+// ---------------------------------------------------------------------------
+// Status message and cursor
+// ---------------------------------------------------------------------------
+
+void Editor::showToast(const std::string& msg) {
+    _toast = msg;
+    _toastTime = glfwGetTime();
+}
+std::string Editor::toast() const {
+    return glfwGetTime() - _toastTime < 2.5 ? _toast : std::string();
+}
+
+Vec2 Editor::screenToWorldCursor() {
+    double mx, my;
+    glfwGetCursorPos(_renderer.window(), &mx, &my);
+    return screenToWorld(mx, my);
 }
 
 }  // namespace mech

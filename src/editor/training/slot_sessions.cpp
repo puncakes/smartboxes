@@ -30,7 +30,7 @@ std::string sessionLabel(const RobotDesign& d, const TrainTarget& t, bool watch)
 
 FitnessConfig SlotController::slotFitness(const TrainTarget& slot) const {
     // The skill being edited in the Train tab: its latest edits.
-    if (_skillFitnessActive && slot == _trainTarget) return _simParams.fitness;
+    if (_skillFitnessActive && slot == _trainTarget) return _training.fitness;
     if (const DesignSkill* sk = skillOf(_design, slot); sk && !sk->fitnessJson.empty()) {
         FitnessConfig f;
         if (f.fromJson(sk->fitnessJson)) return f;
@@ -103,15 +103,12 @@ TerrainDesign SlotController::slotTerrain(const TrainTarget& slot, std::string* 
 }
 
 EvolutionConfig SlotController::slotConfig(const TrainTarget& slot) const {
-    EvolutionConfig c = _simParams.toEvolutionConfig();
-    c.gravity = Vec2(0, _simParams.gravityY);
+    EvolutionConfig c = _training;
     c.env.procedural = _ed.terrainEditor().randomize();
+    // The slot's own training parameters override the Train tab's.
     const SlotSetup* st = slotSetupRef(_design, slot);
-    if (st && !st->trainingJson.empty()) {
-        c.population = _simParams.population;  // undo the ES even bump before overriding
-        trainingParamsFromJson(st->trainingJson, c);
-        if (c.strategy == EvoStrategyType::OpenAI_ES && c.es.mirroredSampling && c.population % 2 == 1) c.population++;
-    }
+    if (st && !st->trainingJson.empty()) trainingParamsFromJson(st->trainingJson, c);
+    if (needsEvenPopulation(c)) c.population++;
     c.fitness = slotFitness(slot);
     // "New seed each generation" needs a generated course: the slot's own, else the design's.
     const bool wantRandom = c.env.procedural;
@@ -492,9 +489,7 @@ void SlotController::setSlotOwnTraining(const TrainTarget& slot, bool on) {
     }
     if (!st->trainingJson.empty()) return;
     // Starts as a copy of the design's current settings.
-    EvolutionConfig c = _simParams.toEvolutionConfig();
-    c.population = _simParams.population;  // stored without the ES even bump
-    c.gravity = Vec2(0, _simParams.gravityY);
+    EvolutionConfig c = _training;  // as entered (without the ES even bump)
     c.env.procedural = _ed.terrainEditor().randomize();
     st->trainingJson = trainingParamsToJson(c, true);
 }
@@ -503,9 +498,7 @@ void SlotController::editSlotTraining(const TrainTarget& slot, const std::functi
     SlotSetup* st = slotSetupRef(_design, slot);
     if (!st) return;
     if (st->trainingJson.empty()) setSlotOwnTraining(slot, true);
-    EvolutionConfig c = _simParams.toEvolutionConfig();
-    c.population = _simParams.population;
-    c.gravity = Vec2(0, _simParams.gravityY);
+    EvolutionConfig c = _training;
     c.env.procedural = _ed.terrainEditor().randomize();
     trainingParamsFromJson(st->trainingJson, c);
     edit(c);

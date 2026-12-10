@@ -10,7 +10,7 @@ namespace mech {
 class Renderer;
 class Editor;
 
-// Modal editor for the weighted-sum fitness function (SimParams::fitness).
+// Modal editor for the weighted-sum fitness function (Editor::training().fitness).
 // Geometry is produced by build() and shared by render + hit testing.
 class FitnessEditor {
 public:

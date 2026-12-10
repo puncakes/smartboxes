@@ -65,7 +65,9 @@ set(SOURCES
   src/editor/editor.cpp
   src/editor/canvas/part_manipulator.cpp
   src/editor/canvas/part_snap.cpp
-  src/editor/editor_actions.cpp
+  src/editor/commands/property_edit.cpp
+  src/editor/commands/property_fields.cpp
+  src/editor/commands/actions.cpp
   src/editor/debug/screenshot_driver.cpp
   src/editor/canvas/canvas_tools.cpp
   src/editor/training/slot_controller.cpp
@@ -84,6 +86,11 @@ set(SOURCES
   src/editor/ui/ui_confirm_dialog.cpp
   src/editor/ui/library_layout.cpp
   src/editor/ui/properties_layout.cpp
+  src/editor/ui/properties_train_tab.cpp
+  src/editor/ui/properties_terrain_tab.cpp
+  src/editor/ui/properties_robot_tab.cpp
+  src/editor/ui/properties_controllers.cpp
+  src/editor/ui/test_panel_layout.cpp
   src/editor/ui/ui_menu_bar.cpp
   src/editor/ui/ui_library_panel.cpp
   src/editor/ui/ui_status_bar.cpp
@@ -99,6 +106,7 @@ set(SOURCES
   src/evolution/network_io.cpp
   src/editor/ui/ui_fitness_editor.cpp
   src/editor/ui/ui_skill_trainer.cpp
+  src/editor/ui/ui_skill_trainer_layout.cpp
   src/editor/ui/render_panel_layout.cpp
   src/editor/ui/ui_render_panel.cpp
 )

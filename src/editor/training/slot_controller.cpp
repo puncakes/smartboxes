@@ -36,7 +36,7 @@ Color subsystemColor(int index) {
 // ---------------------------------------------------------------------------
 
 const FitnessConfig& SlotController::designFitness() const {
-    return _skillFitnessActive ? _designFitness : _simParams.fitness;
+    return _skillFitnessActive ? _designFitness : _training.fitness;
 }
 
 // Writes the fitness being edited back into the target skill (only if it changed,
@@ -45,7 +45,7 @@ void SlotController::storeSkillFitness() {
     if (!_skillFitnessActive) return;
     DesignSubsystem* s = _design.findSubsystem(_trainTarget.subsystem);
     if (!s || _trainTarget.role != TrainTarget::Role::Skill || _trainTarget.skill >= (int)s->skills.size()) return;
-    const std::string now = _simParams.fitness.toJson();
+    const std::string now = _training.fitness.toJson();
     if (now != _skillFitnessLoaded) {
         s->skills[_trainTarget.skill].fitnessJson = now;
         _skillFitnessLoaded = now;
@@ -55,7 +55,7 @@ void SlotController::storeSkillFitness() {
 void SlotController::deactivateSkillFitness(bool store) {
     if (!_skillFitnessActive) return;
     if (store) storeSkillFitness();
-    _simParams.fitness = _designFitness;
+    _training.fitness = _designFitness;
     _skillFitnessActive = false;
 }
 
@@ -65,14 +65,14 @@ void SlotController::setTrainTarget(const TrainTarget& t) {
     if (_trainTarget.role != TrainTarget::Role::Skill) return;
     const DesignSubsystem* s = _design.findSubsystem(_trainTarget.subsystem);
     if (!s || _trainTarget.skill >= (int)s->skills.size()) return;
-    _designFitness = _simParams.fitness;
+    _designFitness = _training.fitness;
     FitnessConfig f = _designFitness;
     const std::string& fj = s->skills[_trainTarget.skill].fitnessJson;
     if (!fj.empty() && !f.fromJson(fj)) {
         f = _designFitness;
         _ed.showToast("Skill fitness has an unknown term type; using the design's");
     }
-    _simParams.fitness = f;
+    _training.fitness = f;
     _skillFitnessLoaded = f.toJson();
     _skillFitnessActive = true;
 }
@@ -166,8 +166,7 @@ void SlotController::watchTarget() {
         return;
     }
     _uiManager.applyEditBuffer();
-    EvolutionConfig cfg = _simParams.toEvolutionConfig();
-    cfg.gravity = Vec2(0, _simParams.gravityY);
+    EvolutionConfig cfg = _ed.baseRunConfig();
     _simRunner.setTerrain(_ed.terrainEditor().terrain());
     _simRunner.setTrainTarget(_trainTarget);
     if (!fitMainRunToWorldBudget(cfg)) return;

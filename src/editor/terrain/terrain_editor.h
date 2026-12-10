@@ -41,6 +41,7 @@ public:
     void setRandomize(bool on) { _randomize = on; }
     void toggleRandomize() { _randomize = !_randomize; }
     void applyFieldEdit(const std::string& field, double value);  // Terrain tab number fields
+    bool applyGeneratorField(const std::string& field, double value);  // seed / difficulty / length
 
     // ---- Edit mode ----
     enum class Sel { None, Vertex, Obstacle, Spawn, Finish };

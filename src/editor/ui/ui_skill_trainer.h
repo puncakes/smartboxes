@@ -1,4 +1,5 @@
 #pragma once
+#include "robot/controller_layout.h"
 #include "editor/ui/ui_types.h"
 #include "editor/ui/text_edit.h"
 #include <string>
@@ -66,6 +67,15 @@ private:
     };
     Geometry build(const LayoutMetrics& lm, Editor& editor);
     void buildNetworkDetails(Geometry& g, const LayoutMetrics& lm, Editor& editor, const std::string& spec);
+    // buildNetworkDetails sections, top to bottom (ui_skill_trainer_layout.cpp).
+    struct DetailsColumn;
+    void detailsIntro(DetailsColumn& c, Editor& editor, const TrainTarget& t);
+    void detailsSavedNetwork(DetailsColumn& c, Editor& editor, const TrainTarget& t);
+    void detailsGoal(DetailsColumn& c, Editor& editor, const TrainTarget& t);
+    void detailsCourse(DetailsColumn& c, Editor& editor, const TrainTarget& t);
+    void detailsTrainingSettings(DetailsColumn& c, Editor& editor, const TrainTarget& t);
+    void detailsTrain(DetailsColumn& c, Editor& editor, const TrainTarget& t);
+    void detailsSessions(DetailsColumn& c, Editor& editor, const TrainTarget& t);
     void buildSessionDetails(Geometry& g, const LayoutMetrics& lm, Editor& editor, int id);
     const Widget* hit(const Geometry& g, double mx, double uiY) const;
     void activate(Editor& editor, const Widget& w);

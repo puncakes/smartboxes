@@ -56,4 +56,14 @@ bool trainingParamsFromJson(const std::string& text, EvolutionConfig& c) {
     return true;
 }
 
+void copyTrainingParams(const EvolutionConfig& from, EvolutionConfig& to) {
+    to.strategy = from.strategy;
+    to.population = from.population;
+    to.duration = from.duration;
+    to.timeStep = from.timeStep;
+    to.generations = from.generations;
+    to.neat = from.neat;
+    to.es = from.es;
+}
+
 }  // namespace mech
