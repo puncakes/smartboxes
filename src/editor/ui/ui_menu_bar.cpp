@@ -56,6 +56,7 @@ std::vector<MenuBar::Item> MenuBar::items(OpenMenu menu, bool simRunning) {
         {"Gravity Low",          [](Editor& e){ e.setGravity(Vec2(0,-3.0)); }},
         {"Fitness Function...",  [](Editor& e){ e.showFitnessEditor(); }},
         {"Skills & Sessions [K]", [](Editor& e){ e.openSkillTrainer(); }},
+        {"Test Drive / Stop (hotkeys)", [](Editor& e){ e.designAction("testDrive"); }},
         sep,
         {"Save Best Network...", [](Editor& e){ e.showNetworkSaveDialog(); }},
         {"Load Network...",      [](Editor& e){ e.showNetworkLoadDialog(); }},

@@ -90,7 +90,8 @@ void Editor::updatePreviewDrag(double mx, double uiY){
 
 void Editor::renderPreview(){
     _previewDrawn = false;
-    if (!_previewVisible || !_simRunner.isRunning()) { _previewCamValid = false; return; }
+    // A test drive has one robot, already in the main view.
+    if (!_previewVisible || !_simRunner.isRunning() || _simRunner.isTest()) { _previewCamValid = false; return; }
     const bool replay = (_previewMode == PreviewMode::Replay);
     const Robot* robot = replay ? _replay.robot() : liveLeader();
 

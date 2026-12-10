@@ -80,10 +80,10 @@ void SimulationRunner::computeCountsFromDesign() {
     if (_outputCount < 1) _outputCount = 1;
 }
 
-bool SimulationRunner::prepareBrain() {
+bool SimulationRunner::prepareBrain(bool test) {
     _lastError.clear();
     std::string err;
-    auto tpl = BrainTemplate::build(_design, _target, true, &err);
+    auto tpl = test ? BrainTemplate::buildTest(_design, &err) : BrainTemplate::build(_design, _target, true, &err);
     if (!tpl) {
         _lastError = err;
         std::cerr << "Cannot start: " << err << "\n";
@@ -207,10 +207,47 @@ void SimulationRunner::rebuildPlayback() {
     _worldBegin = {0, 1};
     _population.clear();
     Robot r(_inputCount, _outputCount);
-    r.setNetwork(_playbackNet->clone());
+    if (_playbackNet) r.setNetwork(_playbackNet->clone());   // test drive: no trainee
     r.setBrain(_brainTpl);
     r.buildFromDesignOffset(*_worlds[0], _design, _terrain.spawnOffset(_design), 0, 0, _terrain.finishX);
     _population.push_back(std::move(r));
+    if (_test) _population[0].controller().setOverrides(_overrides);
+}
+
+void SimulationRunner::startTest(const RobotDesign& design, const EvolutionConfig& cfg) {
+    if (_running) stop();
+    _config = cfg;
+    _config.generations = 0;
+    _design = design;
+    if (!prepareBrain(true)) return;
+    _playbackNet.reset();
+    _playback = true;
+    _test = true;
+    _overrides.clear();
+    _running = true;
+    _totalTime = 0.0;
+    _robotSteps = 0;
+    _genTime = 0.0;
+    _generation = 0;
+    _history.clear();
+    rebuildPlayback();
+    log() << "Test drive started (hotkeys pick the networks).\n";
+}
+
+bool SimulationRunner::refreshTest(const RobotDesign& design) {
+    if (!_running || !_test) return false;
+    const RobotDesign prev = _design;
+    _design = design;
+    if (!prepareBrain(true)) { _design = prev; return false; }   // _brainTpl is only replaced on success
+    _overrides.clear();   // indices into the old alternates
+    if (!_population.empty()) _population[0].setBrain(_brainTpl);
+    return true;
+}
+
+void SimulationRunner::setManualOverrides(const std::vector<RobotBrain::Override>& o) {
+    if (o == _overrides) return;
+    _overrides = o;
+    if (_test && !_population.empty()) _population[0].controller().setOverrides(_overrides);
 }
 
 void SimulationRunner::evolvePopulation() {
@@ -400,6 +437,8 @@ void SimulationRunner::stop() {
     }
     _strategy.reset();
     _playback = false;
+    _test = false;
+    _overrides.clear();
     _playbackNet.reset();
     ++_championVersion;
     _genTime = 0.0;
@@ -410,6 +449,12 @@ void SimulationRunner::reset() {
     if (!_running) return;
     EvolutionConfig savedCfg = _config;
     RobotDesign savedDesign = _design;
+    if (_test) {
+        // Respawn only: the template (and its loaded files) and the keys stay.
+        _totalTime = _genTime = 0.0;
+        rebuildPlayback();
+        return;
+    }
     if (_playback) {
         auto net = _playbackNet->clone();
         stop();
@@ -460,6 +505,7 @@ bool SimulationRunner::step(double dt) {
 
     _totalTime += dt;
     _genTime += dt;
+    if (_test) { stepWorlds(); return true; }   // no episode end: drive until stopped / reset
     if (_genTime < _config.duration && !allScoringStopped()) {
         stepWorlds();
     } else {

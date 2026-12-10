@@ -139,6 +139,20 @@ const char* buttonHelp(const std::string& id) {
     // Controllers: slot buttons carry "<sub>:<role>" suffixes.
     if (id.rfind("act:train:", 0) == 0)
         return "Make this network the train target: the next Run evolves it while every other network of the robot stays frozen.";
+    if (id == "act:testDrive")
+        return "Drive the robot by hand: every saved network runs frozen and hotkeys pick which skill or network file drives each controller. The keys, and what drives a controller when no key is active, are set in the test panel while driving. Esc releases latched keys, then stops; R respawns.";
+    if (id == "act:testRespawn") return "Put the robot back at the spawn point. Keys and defaults are kept.";
+    if (id.rfind("act:testKeySet:", 0) == 0)
+        return "Hotkey of this skill / network. Click, then press a letter, digit, arrow, F-key or keypad digit; Esc cancels, Del removes the key. Lit while its key drives the controller.";
+    if (id.rfind("act:testKeyFile:", 0) == 0)
+        return "Add another network file trained for this controller (same inputs/outputs), then press the key that switches to it.";
+    if (id.rfind("act:testKeyHold:", 0) == 0)
+        return "Hold: the key drives only while it is down, then the controller returns to its 'No key' driver. Latch: it stays until the key is pressed again (or another latch key of the controller).";
+    if (id.rfind("act:testKeyDel:", 0) == 0) return "Remove this test key.";
+    if (id.rfind("act:testDefaultOpen:", 0) == 0)
+        return "What drives this controller while none of its keys is active: its master / own network, one skill, a network file, or nothing (idle, outputs stay at 0).";
+    if (id.rfind("act:testDefault:", 0) == 0)
+        return "Use this as the controller's driver while no key is active. None leaves it idle until a key is pressed.";
     if (id.rfind("act:slotLoad:", 0) == 0)
         return "Use an existing network file for this slot. It must have been trained on this slot's inputs/outputs.";
     if (id.rfind("act:slotClear:", 0) == 0)
@@ -279,6 +293,8 @@ const char* skillTrainerHelp(const std::string& id) {
         {"play", "Play the saved network in a background session (no training), with every other network frozen. Select the session to watch it."},
         {"remove", "Remove this skill from the controller. Its network file stays on disk. Undo with Ctrl+Z."},
         {"removeConfirm", "Click again to remove the skill."},
+        {"resetNet", "Start this network over: its file is renamed to .bak and the next training starts from random networks."},
+        {"resetNetConfirm", "Click again to reset. The old network is kept as a .bak file next to it."},
         {"viewLive", "Show the best robot of the generation being simulated right now."},
         {"viewReplay", "Replay the best robot found so far, from the start of its run."},
         {"pause", "Pause or resume this session. A paused session keeps its population."},

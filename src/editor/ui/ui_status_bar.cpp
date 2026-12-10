@@ -13,7 +13,8 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
     double y=layout.hPct(6);
     std::string mode;
     const SimulationRunner* runner = editor.getSimRunner();
-    if (editor.isSimRunning()) mode = runner->isPlayback() ? "PLAYBACK" : "SIMULATING";
+    if (editor.capturingTestKey()) mode = "PRESS A KEY - Esc cancels, Del removes";
+    else if (editor.isSimRunning()) mode = runner->isTest() ? "TEST DRIVE" : runner->isPlayback() ? "PLAYBACK" : "SIMULATING";
     else if (editor.terrainEditMode()) mode = "TERRAIN";
     else if (!editor.pickParentSlot().empty()) {
         const std::string& s = editor.pickParentSlot();

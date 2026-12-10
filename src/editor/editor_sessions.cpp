@@ -375,6 +375,29 @@ TrainTarget Editor::addSkill() {
     return TrainTarget{sub->id, TrainTarget::Role::Skill, (int)sub->skills.size() - 1};
 }
 
+void Editor::resetSlotNetwork(const TrainTarget& slot) {
+    const std::string path = slotFile(slot);
+    if (path.empty() || !networkFileExists(path)) { showToast("Nothing to reset: no trained network"); return; }
+    if (TrainingSession* s = sessionForSlot(slot)) {
+        const auto st = s->snapshot().state;
+        if (st == SessionSnapshot::State::Starting || st == SessionSnapshot::State::Running ||
+            st == SessionSnapshot::State::Paused) {
+            showToast("Stop its training session first (it would save over the reset)");
+            return;
+        }
+    }
+    // Moved aside, not deleted: the slot keeps its path, so the next training
+    // starts from random networks and saves there again.
+    const std::string bak = path + ".bak";
+    std::error_code ec;
+    std::filesystem::remove(bak, ec);
+    std::filesystem::rename(path, bak, ec);
+    if (ec) { showToast("Reset failed: " + ec.message()); return; }
+    _fileInfoCache.erase(path);
+    showToast("Reset " + trainTargetLabel(_design, slot) + ": next training starts from scratch (old network kept as " +
+              std::filesystem::path(bak).filename().string() + ")");
+}
+
 void Editor::removeSkill(const TrainTarget& slot) {
     if (_simRunner.isRunning() || slot.role != TrainTarget::Role::Skill) return;
     DesignSubsystem* sub = _design.findSubsystem(slot.subsystem);
@@ -382,6 +405,7 @@ void Editor::removeSkill(const TrainTarget& slot) {
     deactivateSkillFitness(true);
     const std::string name = sub->skills[slot.skill].name;
     sub->skills.erase(sub->skills.begin() + slot.skill);
+    _design.testSkillRemoved(sub->id, name);
     if (_trainTarget.subsystem == sub->id && _trainTarget.role == TrainTarget::Role::Skill) {
         if (_trainTarget.skill == slot.skill) _trainTarget = TrainTarget{sub->id, TrainTarget::Role::Master, -1};
         else if (_trainTarget.skill > slot.skill) --_trainTarget.skill;
@@ -397,6 +421,7 @@ bool Editor::renameSkill(const TrainTarget& slot, const std::string& name) {
     const DesignSubsystem* sub = _design.findSubsystem(slot.subsystem);
     for (int k = 0; k < (int)sub->skills.size(); ++k)
         if (k != slot.skill && sub->skills[k].name == n) { showToast("Another skill is already called " + n); return false; }
+    _design.testSkillRenamed(slot.subsystem, sk->name, n);
     sk->name = n;
     return true;
 }

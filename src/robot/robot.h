@@ -45,6 +45,7 @@ public:
     // (or with a classic template) think() runs network() on getInputs().
     void setBrain(std::shared_ptr<const BrainTemplate> tpl) { _controller.init(std::move(tpl)); }
     const RobotBrain& controller() const { return _controller; }
+    RobotBrain& controller() { return _controller; }
     const std::vector<InputChannel>& inputLayout() const { return _layout; }
     const std::vector<OutputChannel>& outputLayout() const { return _outLayout; }
     // Drives actuators from network outputs and advances per-step robot state

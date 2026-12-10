@@ -7,6 +7,7 @@
 #include "robot/input_layout.h"
 #include "robot/controller_layout.h"
 #include "robot/robot_brain.h"
+#include "util/key_names.h"
 #include <iostream>
 #include <algorithm>
 #include <chrono>
@@ -50,6 +51,33 @@ static void printControllers(const RobotDesign& d) {
         printLayout("master", mst);
         std::cerr << "  master file " << fileState(s.master, mst) << "\n";
         for (auto& sk : s.skills) std::cerr << "  skill '" << sk.name << "' " << fileState(sk.network, drv) << "\n";
+    }
+    for (const TestKey& k : d.testKeys) {
+        const DesignSubsystem* s = d.findSubsystem(k.subsystem);
+        std::cerr << "test key " << keyName(k.key) << " -> " << (s ? s->name : "?") << " "
+                  << (k.isAuto() ? std::string("auto") : k.skill.empty() ? "file " + k.network : "skill '" + k.skill + "'")
+                  << (k.hold ? " (hold)" : " (latch)");
+        if (!k.skill.empty() && s && std::none_of(s->skills.begin(), s->skills.end(), [&](const DesignSkill& sk) { return sk.name == k.skill; }))
+            std::cerr << "  UNKNOWN SKILL";
+        if (k.skill.empty() && !k.network.empty() && s) {
+            const ControllerLayout drv = buildControllerLayout(d, k.subsystem, ControllerRole::Driver);
+            std::cerr << "  " << fileState(k.network, drv);
+        }
+        std::cerr << "\n";
+    }
+    for (const TestDefault& td : d.testDefaults) {
+        const DesignSubsystem* s = d.findSubsystem(td.subsystem);
+        std::cerr << "test default " << (s ? s->name : "?") << " -> ";
+        if (td.kind == TestDefault::Kind::None) std::cerr << "none (idle)";
+        else if (td.kind == TestDefault::Kind::Skill) {
+            std::cerr << "skill '" << td.skill << "'";
+            if (s && std::none_of(s->skills.begin(), s->skills.end(), [&](const DesignSkill& sk) { return sk.name == td.skill; }))
+                std::cerr << "  UNKNOWN SKILL";
+        } else if (s) {
+            std::cerr << "file " << td.network << "  "
+                      << fileState(td.network, buildControllerLayout(d, td.subsystem, ControllerRole::Driver));
+        }
+        std::cerr << "\n";
     }
     std::cerr << "train targets:";
     for (auto& t : allTrainTargets(d)) std::cerr << " " << trainTargetLabel(d, t);
@@ -148,7 +176,7 @@ int main(int argc, char** argv) {
     bool screenshotRun = false;
     std::string screenshotSelect, screenshotTooltip, screenshotTab, screenshotMenu;
     int screenshotSessions = 0, screenshotView = 0;
-    std::string screenshotSkills;
+    std::string screenshotSkills, screenshotTest;
     bool terrainRandom = false;
     bool slotTerrainFlip = false;   // --train-target slot runs its course mirrored
     int benchSessionCount = 0;      // --bench-sessions
@@ -235,6 +263,7 @@ int main(int argc, char** argv) {
         else if (arg == "--screenshot-sessions" && i + 1 < argc) screenshotSessions = std::atoi(argv[++i]);
         else if (arg == "--screenshot-view" && i + 1 < argc) screenshotView = std::atoi(argv[++i]);
         else if (arg == "--screenshot-skills" && i + 1 < argc) screenshotSkills = argv[++i];
+        else if (arg == "--screenshot-test" && i + 1 < argc) screenshotTest = argv[++i];
         else if (arg == "--screenshot-tab" && i + 1 < argc) screenshotTab = argv[++i];
         else if (arg == "--screenshot-menu" && i + 1 < argc) screenshotMenu = argv[++i];
         else if (arg == "--duration" && i + 1 < argc) headlessConfig.duration = std::max(0.5, std::stod(argv[++i]));
@@ -304,6 +333,7 @@ int main(int argc, char** argv) {
                       << "  --screenshot-view K  View session K in the main window (halfway through)\n"
                       << "  --screenshot-skills SEL  Open the Skills & Sessions window; SEL = a slot (main:skill:walk), sK (session K) or -\n"
                       << "  --screenshot-menu M  Open top menu M: file | edit | simulate | view | terrain\n"
+                      << "  --screenshot-test K1,K2  Start a test drive and press those test keys at evenly spaced frames\n"
                       << "  --check-design F Print the design's network inputs/outputs (stderr) and its\n"
                       << "                   re-saved JSON (stdout), then exit\n"
                       << "  --fitness FILE   Fitness config JSON for --headless (default: max height x10)\n"
@@ -561,6 +591,12 @@ int main(int argc, char** argv) {
     editor.debugSessions = screenshotSessions;
     editor.debugViewSession = screenshotView;
     editor.debugSkills = screenshotSkills;
+    for (size_t p = 0; p < screenshotTest.size();) {
+        size_t c = screenshotTest.find(',', p);
+        if (c == std::string::npos) c = screenshotTest.size();
+        if (int k = parseKeyName(screenshotTest.substr(p, c - p))) editor.debugTestKeys.push_back(k);
+        p = c + 1;
+    }
     if (!screenshotSelect.empty()) {
         int id = -1, h = -1; double dx = 0, dy = 0;
         // Test aid: a trailing ":open" opens the parent chooser of the selection.

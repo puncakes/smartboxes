@@ -27,6 +27,7 @@ set(SOURCES
   src/main.cpp
   src/mech_math.cpp
   src/util/mini_json.cpp
+  src/util/key_names.cpp
   src/util/thread_pool.cpp
   src/util/png_writer.cpp
   src/util/png_decode.cpp
@@ -55,6 +56,7 @@ set(SOURCES
   src/editor/editor_handles.cpp
   src/editor/editor_actions.cpp
   src/editor/editor_controllers.cpp
+  src/editor/editor_test_drive.cpp
   src/editor/training_session.cpp
   src/editor/editor_sessions.cpp
   src/editor/editor_input.cpp

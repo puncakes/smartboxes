@@ -14,6 +14,7 @@ void Editor::onMouseButton(int button, int action, int mods){
 
     // Preview window drag ends wherever the mouse is released (even over a panel).
     if (_previewDragging && button==GLFW_MOUSE_BUTTON_LEFT && action==GLFW_RELEASE){ _previewDragging = false; return; }
+    if (action==GLFW_PRESS) cancelTestKeyCapture();   // a click anywhere ends "press a key"
     if (_uiManager.onMouseButton(button,action,mods,mx,my)) return;
     if (button==GLFW_MOUSE_BUTTON_LEFT && action==GLFW_PRESS && handlePreviewClick(mx, _winH - my)) return;
 
@@ -413,7 +414,9 @@ void Editor::onScroll(double xoff, double yoff){
 void Editor::onKey(int key, int scancode, int action, int mods){
     (void)scancode;
     if (action!=GLFW_PRESS && action!=GLFW_REPEAT) return;
+    if (onTestKeyCapture(key, action)) return;   // binding a test key: the next key is it
     if (_uiManager.onKey(key,scancode,action,mods)) return;
+    if (testDriveKey(key, action)) return;       // test drive: bound keys drive the robot
 
     const bool cmd = (mods & (GLFW_MOD_CONTROL|GLFW_MOD_SUPER)) != 0;
     if (cmd && key==GLFW_KEY_Z){ if (mods & GLFW_MOD_SHIFT) redo(); else undo(); return; }

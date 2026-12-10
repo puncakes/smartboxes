@@ -34,6 +34,9 @@ struct BrainTemplate {
         bool traineeMaster = false;
         int traineeSkill = -1;     // this skill runs alone, without the master
         std::vector<int> peerCtrl; // controller index for each of the subsystem's readPeers
+        // Test drive: other networks a hotkey can swap in (driver layout).
+        std::vector<std::shared_ptr<const INetwork>> alternates;
+        std::vector<std::string> alternatePaths;
     };
     std::vector<Ctrl> ctrls;
     TrainTarget target;
@@ -48,6 +51,13 @@ struct BrainTemplate {
                                                 bool withTrainee, std::string* err);
     // Classic template (no subsystems, main single network).
     static std::shared_ptr<BrainTemplate> classicTemplate();
+    // Test drive: every network frozen (no trainee), plus the network files of
+    // the design's test keys loaded as alternates. A file that does not load
+    // only warns (its key does nothing).
+    static std::shared_ptr<BrainTemplate> buildTest(const RobotDesign& design, std::string* err);
+    // Controller index of a subsystem (-1 if none); alternate index of a path (-1 if not loaded).
+    int ctrlIndex(int subsystemId) const;
+    int alternateIndex(int ctrl, const std::string& path) const;
 };
 
 // A controller network file that exists (a set path without one = "not trained yet").
@@ -69,10 +79,26 @@ public:
     // Active skill of a subsystem's controller (-1 if not switched / unknown).
     int activeSkill(int subsystemId) const;
 
+    // Test drive: manual control per controller (indexed like tpl()->ctrls).
+    // alt >= 0 runs that alternate network (the master is skipped); skill >= 0
+    // forces that skill of a switched controller; idle = nothing drives it
+    // (outputs 0). None set = the networks decide. Never set while training.
+    struct Override {
+        int skill = -1;
+        int alt = -1;
+        bool idle = false;
+        bool operator==(const Override& o) const { return skill == o.skill && alt == o.alt && idle == o.idle; }
+    };
+    void setOverrides(const std::vector<Override>& o);
+    // Override in effect on a subsystem's controller (default = none).
+    Override overrideOf(int subsystemId) const;
+
 private:
     struct Rt {
         std::unique_ptr<INetwork> single, master;
         std::vector<std::unique_ptr<INetwork>> skills;
+        std::vector<std::unique_ptr<INetwork>> alts;
+        Override ovr;
         int active = 0;
         double since = 0.0;
         std::vector<double> signals;

@@ -1,6 +1,7 @@
 #include "robot/robot_brain.h"
 #include "robot/robot_design.h"
 #include "evolution/network_io.h"
+#include "util/key_names.h"
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
@@ -116,6 +117,47 @@ std::shared_ptr<BrainTemplate> BrainTemplate::build(const RobotDesign& design, c
     return t;
 }
 
+std::shared_ptr<BrainTemplate> BrainTemplate::buildTest(const RobotDesign& design, std::string* err) {
+    // Nothing is evolved: the target only has to be a valid slot.
+    TrainTarget target;
+    target.subsystem = 0;
+    target.role = design.mainSub.mode == DesignSubsystem::Mode::Switched ? TrainTarget::Role::Master
+                                                                         : TrainTarget::Role::Single;
+    auto t = build(design, target, false, err);
+    if (!t) return nullptr;
+    // Network files the keys / defaults swap in.
+    auto alternate = [&](int subsystem, const std::string& path, const std::string& what) {
+        const int ci = t->ctrlIndex(subsystem);
+        if (ci < 0 || path.empty() || t->alternateIndex(ci, path) >= 0) return;
+        Ctrl& c = t->ctrls[ci];
+        std::string e;
+        auto net = networkFileExists(path) ? loadControllerNetwork(path, c.driver, &e) : nullptr;
+        if (!net) {
+            t->warnings.push_back(what + ": " + (e.empty() ? path + " not found" : e));
+            return;
+        }
+        c.alternates.push_back(std::shared_ptr<const INetwork>(std::move(net)));
+        c.alternatePaths.push_back(path);
+    };
+    for (const TestKey& k : design.testKeys)
+        if (k.skill.empty()) alternate(k.subsystem, k.network, "test key " + keyName(k.key));
+    for (const TestDefault& d : design.testDefaults)
+        if (d.kind == TestDefault::Kind::Network) alternate(d.subsystem, d.network, "test default");
+    return t;
+}
+
+int BrainTemplate::ctrlIndex(int subsystemId) const {
+    for (size_t i = 0; i < ctrls.size(); ++i) if (ctrls[i].subsystem == subsystemId) return (int)i;
+    return -1;
+}
+
+int BrainTemplate::alternateIndex(int ctrl, const std::string& path) const {
+    if (ctrl < 0 || ctrl >= (int)ctrls.size()) return -1;
+    const auto& p = ctrls[ctrl].alternatePaths;
+    for (size_t i = 0; i < p.size(); ++i) if (p[i] == path) return (int)i;
+    return -1;
+}
+
 // ---------------------------------------------------------------------------
 // Runtime
 // ---------------------------------------------------------------------------
@@ -133,6 +175,7 @@ void RobotBrain::init(std::shared_ptr<const BrainTemplate> tpl) {
         r.skills.resize(c.skills.size());
         for (size_t k = 0; k < c.skills.size(); ++k)
             if (c.skills[k]) r.skills[k] = c.skills[k]->clone();
+        for (const auto& a : c.alternates) r.alts.push_back(a->clone());
         r.active = c.traineeSkill >= 0 ? c.traineeSkill : 0;
         r.since = c.holdTime; // the master may pick immediately
         r.signals.assign(std::max(0, c.signalCount), 0.0);
@@ -146,6 +189,22 @@ int RobotBrain::activeSkill(int subsystemId) const {
     for (size_t i = 0; i < _rt.size(); ++i)
         if (_tpl->ctrls[i].subsystem == subsystemId) return _tpl->ctrls[i].switched ? _rt[i].active : -1;
     return -1;
+}
+
+void RobotBrain::setOverrides(const std::vector<Override>& o) {
+    for (size_t i = 0; i < _rt.size(); ++i) {
+        Override v = i < o.size() ? o[i] : Override{};
+        const auto& c = _tpl->ctrls[i];
+        if (v.alt >= (int)_rt[i].alts.size()) v.alt = -1;
+        if (!c.switched || c.traineeSkill >= 0 || v.skill >= (int)c.skills.size()) v.skill = -1;
+        _rt[i].ovr = v;
+    }
+}
+
+RobotBrain::Override RobotBrain::overrideOf(int subsystemId) const {
+    if (!active()) return Override{};
+    const int i = _tpl->ctrlIndex(subsystemId);
+    return i >= 0 ? _rt[i].ovr : Override{};
 }
 
 std::vector<double> RobotBrain::step(const std::vector<double>& fullIn, double dt, INetwork* trainee) {
@@ -190,7 +249,15 @@ std::vector<double> RobotBrain::step(const std::vector<double>& fullIn, double d
         const auto& c = T.ctrls[i];
         Rt& r = _rt[i];
         INetwork* drv = nullptr;
-        if (!c.switched) {
+        if (r.ovr.idle) {
+            // Test drive: nothing drives this controller.
+        } else if (r.ovr.alt >= 0) {
+            drv = r.alts[r.ovr.alt].get();   // test drive: another file drives this controller
+        } else if (r.ovr.skill >= 0) {
+            // Test drive: the key picks the skill instead of the master.
+            if (r.ovr.skill != r.active) { r.active = r.ovr.skill; r.since = 0.0; }
+            drv = r.skills[r.active].get();
+        } else if (!c.switched) {
             drv = c.traineeSingle ? trainee : r.single.get();
         } else if (c.traineeSkill >= 0) {
             drv = trainee;

@@ -44,6 +44,14 @@
   "subsystems": [
     {"id":1, "name":"tail", "mode":"single", "scope":"own", "hold":0.3, "signals":1, "peers":[0], "network":"skills/tail.json", "master":"", "ownParts":[5], "ownJoints":[5]}
   ],
+  "testKeys": [
+    {"tkKey":"1", "tkSub":0, "tkSkill":"walk", "tkHold":0},
+    {"tkKey":"2", "tkSub":0, "tkSkill":"hop", "tkHold":1},
+    {"tkKey":"T", "tkSub":1, "tkAuto":1, "tkHold":0}
+  ],
+  "testDefaults": [
+    {"tdSub":1, "tdKind":"none"}
+  ],
   "fitness": {
     "version": 1,
     "stopOnFall": 0,

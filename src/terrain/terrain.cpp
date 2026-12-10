@@ -153,7 +153,7 @@ std::string TerrainDesign::toJson() const {
       << "  \"version\": " << kVersion << ",\n"
       << "  \"name\": \"" << json::escape(name) << "\",\n"
       << "  \"spawnX\": " << spawnX << ",\n";
-    if (!tileset.empty()) o << "  \"tileset\": \"" << json::escape(tileset) << "\",\n";
+    o << "  \"tileset\": \"" << (tileset.empty() ? std::string("none") : json::escape(tileset)) << "\",\n";
     if (hasFinish()) o << "  \"finishX\": " << finishX << ",\n";
     o << "  \"killY\": " << killY << ",\n"
       << "  \"genEnabled\": " << (generator.enabled ? 1 : 0) << ",\n"
@@ -192,7 +192,8 @@ bool TerrainDesign::fromJson(const std::string& text, std::string* err) {
     TerrainDesign t;
     t.surfaces.clear();
     t.name = extractValue(text, "name");
-    t.tileset = extractValue(text, "tileset");
+    const std::string ts = extractValue(text, "tileset");
+    t.tileset = ts.empty() ? std::string(kDefaultTileset) : ts == "none" ? std::string() : ts;
     t.spawnX = toDouble(extractValue(text, "spawnX"), 0.0);
     const std::string fin = extractValue(text, "finishX");
     t.finishX = fin.empty() ? NAN : toDouble(fin, NAN);

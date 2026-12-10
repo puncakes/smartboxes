@@ -558,7 +558,9 @@ int Editor::getEditPartId() const { return _uiManager.getEditPartId(); }
 void Editor::run(){
     double last = glfwGetTime();
     int frame = 0;
-    if (!_shotPath.empty() && _shotAutoRun) startSimulation();
+    if (!debugTestKeys.empty()) startTestDrive();
+    else if (!_shotPath.empty() && _shotAutoRun) startSimulation();
+    size_t debugKeyNext = 0;
     if (debugSessions > 0) {
         int n = 0;
         for (const TrainTarget& t : allTrainTargets(_design)) {
@@ -582,6 +584,13 @@ void Editor::run(){
         }
         // View a session once it has run a few generations (screenshots).
         if (debugViewPending && frame > _shotFrames / 2) { viewSession(debugViewSession); debugViewPending = false; }
+        // Test-drive key presses, evenly spaced over the screenshot frames.
+        if (debugKeyNext < debugTestKeys.size() &&
+            frame >= (int)((debugKeyNext + 1) * _shotFrames / (debugTestKeys.size() + 1))) {
+            const int key = debugTestKeys[debugKeyNext++];
+            _debugDown.push_back(key);
+            testDriveKey(key, GLFW_PRESS);
+        }
         render();
         double now = glfwGetTime(); double dt = now - last;
         if (dt < 0.016) {}

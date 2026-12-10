@@ -113,6 +113,7 @@ std::string Editor::slotFile(const TrainTarget& slot) const {
 }
 
 void Editor::setSlotFile(const std::string& spec, const std::string& path, bool save) {
+    if (testDriveSlotFile(spec, path)) return;   // files picked from the test panel
     TrainTarget slot;
     if (!parseSlotSpec(spec, slot)) return;
     DesignSubsystem* s = _design.findSubsystem(slot.subsystem);
@@ -310,7 +311,9 @@ bool Editor::controllerAction(const std::string& a) {
         const int k = std::atoi(a.c_str() + 12);
         if (k < 0 || k >= (int)sel->skills.size()) return true;
         deactivateSkillFitness(true);
+        const std::string name = sel->skills[k].name;
         sel->skills.erase(sel->skills.begin() + k);
+        _design.testSkillRemoved(sel->id, name);
         // Keep the target on the same skill if it moved down.
         if (_trainTarget.subsystem == sel->id && _trainTarget.role == TrainTarget::Role::Skill && _trainTarget.skill > k)
             --_trainTarget.skill;
@@ -352,7 +355,7 @@ void Editor::applyEditForSubsystem(const std::string& f, const std::string& valu
     if (f.rfind("skillName:", 0) == 0) {
         const int k = std::atoi(f.c_str() + 10);
         const std::string n = trimmed(value);
-        if (k >= 0 && k < (int)s->skills.size() && !n.empty()) s->skills[k].name = n;
+        if (k >= 0 && k < (int)s->skills.size()) renameSkill(TrainTarget{s->id, TrainTarget::Role::Skill, k}, n);
         return;
     }
     double d = 0;

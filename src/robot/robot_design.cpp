@@ -185,6 +185,8 @@ void RobotDesign::clear() {
     mainSub = makeMainSubsystem();
     subsystems.clear();
     nextSubsystemId = 1;
+    testKeys.clear();
+    testDefaults.clear();
     nextScannerId = 0;
     nextPartId = 0;
     nextJointId = 0;
@@ -765,12 +767,43 @@ bool RobotDesign::removeSubsystem(int id) {
     auto it = std::find_if(subsystems.begin(), subsystems.end(), [id](auto& s){ return s.id == id; });
     if (it == subsystems.end()) return false;
     subsystems.erase(it);
+    testKeys.erase(std::remove_if(testKeys.begin(), testKeys.end(), [id](const TestKey& k){ return k.subsystem == id; }),
+                   testKeys.end());
+    testDefaults.erase(std::remove_if(testDefaults.begin(), testDefaults.end(),
+                                      [id](const TestDefault& d){ return d.subsystem == id; }), testDefaults.end());
     auto dropPeer = [id](DesignSubsystem& s) {
         s.readPeers.erase(std::remove(s.readPeers.begin(), s.readPeers.end(), id), s.readPeers.end());
     };
     dropPeer(mainSub);
     for (auto& s : subsystems) dropPeer(s);
     return true;
+}
+
+const TestDefault* RobotDesign::testDefaultFor(int subsystem) const {
+    for (const TestDefault& d : testDefaults) if (d.subsystem == subsystem) return &d;
+    return nullptr;
+}
+
+void RobotDesign::setTestDefault(const TestDefault& d) {
+    testDefaults.erase(std::remove_if(testDefaults.begin(), testDefaults.end(),
+                                      [&](const TestDefault& o){ return o.subsystem == d.subsystem; }), testDefaults.end());
+    if (d.kind != TestDefault::Kind::Auto) testDefaults.push_back(d);
+}
+
+void RobotDesign::testSkillRenamed(int subsystem, const std::string& from, const std::string& to) {
+    if (from.empty() || from == to) return;
+    for (TestKey& k : testKeys) if (k.subsystem == subsystem && k.skill == from) k.skill = to;
+    for (TestDefault& d : testDefaults)
+        if (d.subsystem == subsystem && d.kind == TestDefault::Kind::Skill && d.skill == from) d.skill = to;
+}
+
+void RobotDesign::testSkillRemoved(int subsystem, const std::string& name) {
+    if (name.empty()) return;
+    testKeys.erase(std::remove_if(testKeys.begin(), testKeys.end(), [&](const TestKey& k){
+                       return k.subsystem == subsystem && k.skill == name; }), testKeys.end());
+    testDefaults.erase(std::remove_if(testDefaults.begin(), testDefaults.end(), [&](const TestDefault& d){
+                           return d.subsystem == subsystem && d.kind == TestDefault::Kind::Skill && d.skill == name; }),
+                       testDefaults.end());
 }
 
 bool RobotDesign::classicController() const {

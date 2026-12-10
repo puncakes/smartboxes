@@ -175,7 +175,8 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button,int action,in
     // While a run is shown only run-related buttons work (sessions, Skills & Sessions, save best).
     const bool running = editor.isSimRunning();
     auto runButton = [](const std::string& id) {
-        return id.rfind("act:ses:", 0) == 0 || id == "act:skills" || id == "act:saveToTarget";
+        return id.rfind("act:ses:", 0) == 0 || id == "act:skills" || id == "act:saveToTarget" ||
+               id.rfind("act:test", 0) == 0;   // the test panel edits keys while driving
     };
 
     for (auto& f : lyt.fields) {

@@ -58,6 +58,7 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
   - `--screenshot-sessions N` (train first N skills in background sessions, auto-save on),
     `--screenshot-view K` (show session K), `--screenshot-skills SEL` (Skills & Sessions window with
     slot `main:skill:walk` or session `s1` selected; `-` = default)
+  - `--screenshot-test K1,K2` (start a test drive, press those test keys at evenly spaced frames)
 
 ## Layout (`src/`)
 | Path | Purpose |
@@ -71,9 +72,9 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
 | `evolution/` | `IEvolutionStrategy` / `INetwork`, `strategy_factory`, `EvoStrategyType`, `fitness_config`, `evolution_config`, `network_io` (one network as `neuralmech-network` JSON) |
 | `evolution/neat/`, `evolution/openai_es/` | NEAT (genome, k-means speciation, GA) and OpenAI-ES (`mlp_network`) |
 | `render/` | `renderer` (immediate-mode GL helpers), `tileset` (terrain textures, 2.5D), `render_settings` (GL-free, persisted to `render_settings.json`) |
-| `editor/` | `editor` (lifecycle, selection, file I/O, undo, run loop), `editor_input`, `editor_render`, `editor_preview` (best-robot window), `editor_terrain`, `editor_handles`, `editor_actions` (`act:` buttons, numeric field edits), `editor_controllers` (subsystems, skills, train target, slot files), `training_session` (`SessionManager`, one thread per session), `editor_sessions` (Skills & Sessions commands) |
+| `editor/` | `editor` (lifecycle, selection, file I/O, undo, run loop), `editor_input`, `editor_render`, `editor_preview` (best-robot window), `editor_terrain`, `editor_handles`, `editor_actions` (`act:` buttons, numeric field edits), `editor_controllers` (subsystems, skills, train target, slot files), `training_session` (`SessionManager`, one thread per session), `editor_sessions` (Skills & Sessions commands), `editor_test_drive` (manual control and its panel: test keys + defaults → `RobotBrain::Override`) |
 | `editor/ui/` | Hand-rolled UI: bitmap font (`ui_text`), widgets, menu bar, panels, file dialog, fitness editor, Skills & Sessions window (`ui_skill_trainer`, K), status bar; `*_layout` files compute geometry |
-| `util/` | `mini_json` (JSON parser/writer), `png_decode` (PNG reader), `thread_pool` |
+| `util/` | `mini_json` (JSON parser/writer), `png_decode` (PNG reader), `thread_pool`, `key_names` (GLFW-free key names for test keys) |
 
 `examples/` (copied next to the binary, like `gfx/`): robot designs (`example_robot_advanced.json`
 uses every part/sensor/actuator type; `example_robot_skills.json` = main master + walk/hop skills
@@ -134,6 +135,12 @@ plus a tail controller, networks in `examples/skills/`), `fitness_*.json`, `terr
 **Simulation**
 - Per-step robot state (clock, energy, cooldowns, grips, joint breaking) advances in
   `Robot::applyOutputs()`, called once per step by every loop. `ChampionReplay` never calls `updateScore()`.
+- Test drive (`SimulationRunner::startTest` / `refreshTest`, `BrainTemplate::buildTest`): every network frozen.
+  `RobotDesign::testKeys` (JSON `testKeys`, `tk*` keys; target = skill by name, network file, or `tkAuto` = master /
+  own network) and `testDefaults` (JSON `testDefaults`, `td*` keys; driver per controller while no key is active:
+  auto, skill, file or none = idle) map to per-controller `RobotBrain::Override`s. Both are edited only from the
+  test panel (`Builder::testPanel`, replaces the right panel while driving; `act:test*` in `editor_test_drive.cpp`).
+  Only test drives call `setOverrides`; training never does, so its results are unchanged.
 - `world->joints` entries are never removed (robots hold indices): use `PhysicsWorld::breakJoint()` /
   `reviveJoint()`.
 - Loaded NEAT genomes must go through `NEATGenome::claimFreshInnovations()` before joining a population.
@@ -145,7 +152,7 @@ plus a tail controller, networks in `examples/skills/`), `fitness_*.json`, `terr
 
 **Rendering** (OpenGL immediate mode)
 - Tilesets: `gfx/<name>_tileset.png` (made by `tools/gen_underground_tileset.py`), chosen by a terrain's
-  optional `"tileset"` key; world-projected UVs + edge strips. Missing file → flat colours.
+  `"tileset"` key (missing = `TerrainDesign::kDefaultTileset`, so 2.5D is the default; `"none"` = flat); world-projected UVs + edge strips. Missing file → flat colours.
 - 2.5D depth is render-only: the physics line is the walkway's front edge; `Renderer::setDepthView()`
   sets the vanishing point per view. Draw order: `queueContactShadow` → `drawTerrainBack` → robots
   inside `beginActors()`/`endActors()` → `drawTerrainFront` + ground markers → `drawTerrainForeground`.

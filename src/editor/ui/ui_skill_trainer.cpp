@@ -277,6 +277,12 @@ void SkillTrainer::buildNetworkDetails(Geometry& g, const LayoutMetrics& lm, Edi
     heading("SAVED NETWORK");
     const std::string file = editor.slotFile(t);
     if (const NetworkFileInfo* info = editor.slotFileInfo(file)) {
+        {
+            const bool armed = _armed == "resetNet" + spec;
+            const std::string r = armed ? "Click again to reset" : "Reset network";
+            Widget& rw = widget("resetNet", Kind::Button, UIRect{x + w - btnW(r), y - lm.hPct(6), btnW(r), btnH}, r, armed, !locked);
+            if (armed) rw.labelColor = kBad;
+        }
         text(x, y, fs, fileName(file), kGood);
         y -= lm.hPct(18);
         text(x, y, ft, "Fitness " + num(info->fitness) + (info->generation >= 0 ? " at generation " + std::to_string(info->generation) : ""),
@@ -609,7 +615,7 @@ void SkillTrainer::render(Renderer& r, const LayoutMetrics& lm, Editor& editor) 
     const double fs = lm.fontSmall();
     for (auto& w : g.widgets) {
         const bool hov = w.rect.contains(mx, uiY) && w.enabled;
-        if (hov) hovered = (w.id == "remove" && w.on) ? "removeConfirm" : (w.id == "closeSession" && w.on) ? "closeConfirm" : w.id;
+        if (hov) hovered = (w.id == "remove" && w.on) ? "removeConfirm" : (w.id == "resetNet" && w.on) ? "resetNetConfirm" : (w.id == "closeSession" && w.on) ? "closeConfirm" : w.id;
         const Color dimmed{0.42, 0.43, 0.48};
         switch (w.kind) {
             case Kind::Row: {
@@ -738,6 +744,11 @@ void SkillTrainer::activate(Editor& editor, const Widget& w) {
         if (w.id == "trainOwn") { editor.setSlotOwnTraining(t, true); return; }
         if (w.id == "trainStrategy") { editor.cycleSlotStrategy(t); return; }
         if (w.id == "trainRandom") { editor.toggleSlotTerrainRandomize(t); return; }
+        if (w.id == "resetNet") {
+            if (!wasArmed) { _armed = armKey; return; }
+            editor.resetSlotNetwork(t);
+            return;
+        }
         if (w.id == "train" || w.id == "play") {
             if (TrainingSession* s = editor.startSession(t, w.id == "play")) {
                 _sel = "s:" + std::to_string(s->id());

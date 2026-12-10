@@ -10,6 +10,7 @@ namespace mech {
 
 void Editor::render(){
     if (_renderDirty){ _render.save(RenderSettings::kDefaultFile); _renderDirty = false; }
+    updateTestDrive();   // hotkeys -> manual overrides, before stepping
     if (_simRunner.isRunning()) {
         TrainingSession* viewed = _sessions.focused();
         if (viewed && viewed->speed() == TrainingSession::Speed::Fast && !viewed->paused()) {
@@ -59,6 +60,7 @@ void Editor::render(){
     _uiManager.render();
     drawDragLabel();
     drawSkillLabels();
+
     drawSessionBanner();
     _renderer.popUI();
     if (_shotCapture){

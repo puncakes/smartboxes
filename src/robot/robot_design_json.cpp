@@ -1,6 +1,7 @@
 // RobotDesign JSON serialization (toJsonString / fromJsonString / file I/O).
 #include "robot/robot_design.h"
 #include "util/mini_json.h"
+#include "util/key_names.h"
 #include <functional>
 #include <fstream>
 #include <sstream>
@@ -137,6 +138,32 @@ std::string RobotDesign::toJsonString() const {
             }
             oss << "  ]";
         }
+    }
+    // Test-drive hotkeys ("tk*" keys: never collide with top-level/subsystem lookups).
+    if (!testKeys.empty()) {
+        oss << ",\n  \"testKeys\": [\n";
+        for (size_t i = 0; i < testKeys.size(); ++i) {
+            const TestKey& k = testKeys[i];
+            oss << "    {\"tkKey\":\"" << json::escape(keyName(k.key)) << "\", \"tkSub\":" << k.subsystem;
+            if (!k.skill.empty()) oss << ", \"tkSkill\":\"" << json::escape(k.skill) << "\"";
+            else if (!k.network.empty()) oss << ", \"tkNet\":\"" << json::escape(k.network) << "\"";
+            else oss << ", \"tkAuto\":1";
+            oss << ", \"tkHold\":" << (k.hold ? 1 : 0) << "}" << (i + 1 < testKeys.size() ? ",\n" : "\n");
+        }
+        oss << "  ]";
+    }
+    // Test-drive defaults ("td*" keys), one per controller that is not Auto.
+    if (!testDefaults.empty()) {
+        oss << ",\n  \"testDefaults\": [\n";
+        for (size_t i = 0; i < testDefaults.size(); ++i) {
+            const TestDefault& d = testDefaults[i];
+            oss << "    {\"tdSub\":" << d.subsystem << ", \"tdKind\":\""
+                << (d.kind == TestDefault::Kind::Skill ? "skill" : d.kind == TestDefault::Kind::Network ? "net" : "none") << "\"";
+            if (d.kind == TestDefault::Kind::Skill) oss << ", \"tdSkill\":\"" << json::escape(d.skill) << "\"";
+            if (d.kind == TestDefault::Kind::Network) oss << ", \"tdNet\":\"" << json::escape(d.network) << "\"";
+            oss << "}" << (i + 1 < testDefaults.size() ? ",\n" : "\n");
+        }
+        oss << "  ]";
     }
     oss << "\n}\n";
     return oss.str();
@@ -493,6 +520,35 @@ bool RobotDesign::fromJsonString(const std::string& json) {
         validPeers(mainSub);
         for (auto& s : subsystems) validPeers(s);
     }
+
+    // Test-drive hotkeys: bindings to a missing controller, an unknown key or
+    // a key already bound are dropped.
+    parseArrayObjects("testKeys", [&](const std::string& obj) {
+        TestKey k;
+        k.key = parseKeyName(json::extractValue(obj, "tkKey"));
+        k.subsystem = toInt(json::extractValue(obj, "tkSub"), 0);
+        k.skill = json::extractValue(obj, "tkSkill");
+        k.network = json::extractValue(obj, "tkNet");
+        k.hold = toInt(json::extractValue(obj, "tkHold"), 0) != 0;
+        const bool isAuto = toInt(json::extractValue(obj, "tkAuto"), 0) != 0;
+        if (isAuto) { k.skill.clear(); k.network.clear(); }
+        if (k.key <= 0 || !findSubsystem(k.subsystem) || (k.isAuto() && !isAuto)) return;
+        for (const auto& o : testKeys) if (o.key == k.key) return;
+        testKeys.push_back(k);
+    });
+    parseArrayObjects("testDefaults", [&](const std::string& obj) {
+        TestDefault d;
+        d.subsystem = toInt(json::extractValue(obj, "tdSub"), 0);
+        const std::string kind = json::extractValue(obj, "tdKind");
+        if (kind == "skill") { d.kind = TestDefault::Kind::Skill; d.skill = json::extractValue(obj, "tdSkill"); }
+        else if (kind == "net") { d.kind = TestDefault::Kind::Network; d.network = json::extractValue(obj, "tdNet"); }
+        else if (kind == "none") d.kind = TestDefault::Kind::None;
+        else return;
+        if (!findSubsystem(d.subsystem) || testDefaultFor(d.subsystem)) return;
+        if ((d.kind == TestDefault::Kind::Skill && d.skill.empty()) ||
+            (d.kind == TestDefault::Kind::Network && d.network.empty())) return;
+        testDefaults.push_back(d);
+    });
 
     // if no next ids set correctly and file was empty, keep 0
     return true;

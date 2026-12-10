@@ -455,7 +455,8 @@ void UIManager::render(){
     _menuBar.render(*_renderer, lm, _openMenu);
     {
         bool sim = _editor->isSimRunning();
-        std::string title = sim ? "SIMULATING  -  [Space] to stop  |  [R] reset" : "EDITOR  -  Click & drag to design";
+        std::string title = _editor->isTestDriving() ? "TEST DRIVE  -  [Esc] to stop  |  [R] respawn"
+                          : sim ? "SIMULATING  -  [Space] to stop  |  [R] reset" : "EDITOR  -  Click & drag to design";
         double fs = lm.fontTiny();
         double tw=measureText(title, fs);
         double ty = lm.winH - lm.topBarH() + (lm.topBarH() - 7*fs)*0.5;

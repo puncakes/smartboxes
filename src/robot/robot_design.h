@@ -271,6 +271,33 @@ inline void refreshJointLocals(DesignJoint& j, const DesignPart* a, const Design
     j.hasLocalAnchors = true;
 }
 
+// Test-drive hotkey: while testing, the key forces a skill of a switched
+// controller (overriding its master), drives a controller with another
+// network file of the same layout, or (skill and network both empty = "auto")
+// hands it back to its master / own network. Hold = only while the key is
+// down; latch = until another latch key of that controller (or the same key again).
+struct TestKey {
+    int key = 0;              // GLFW key code (see util/key_names.h); 0 = unbound target
+    int subsystem = 0;        // controller
+    std::string skill;        // set: force this skill (by name)
+    std::string network;      // else set: run this file (resolved path; stored relative)
+    bool hold = false;
+    bool isAuto() const { return skill.empty() && network.empty(); }
+    bool sameTarget(const TestKey& o) const {
+        return subsystem == o.subsystem && skill == o.skill && network == o.network;
+    }
+};
+
+// Test drive: what drives a controller while none of its keys is active.
+// No entry = Auto (the master decides / the controller's own network).
+struct TestDefault {
+    enum class Kind { Auto, Skill, Network, None };
+    int subsystem = 0;
+    Kind kind = Kind::Auto;
+    std::string skill;        // Kind::Skill (by name)
+    std::string network;      // Kind::Network (resolved path; stored relative)
+};
+
 class RobotDesign {
 public:
     std::vector<DesignPart> parts;
@@ -285,6 +312,13 @@ public:
     DesignSubsystem mainSub = makeMainSubsystem();
     std::vector<DesignSubsystem> subsystems;
     int nextSubsystemId = 1;
+    std::vector<TestKey> testKeys;   // test-drive hotkeys (one binding per key)
+    std::vector<TestDefault> testDefaults;   // per controller; Auto entries are not kept
+    const TestDefault* testDefaultFor(int subsystem) const;
+    void setTestDefault(const TestDefault& d);   // Kind::Auto removes the entry
+    // Keep test keys / defaults in step with a controller's skills.
+    void testSkillRenamed(int subsystem, const std::string& from, const std::string& to);
+    void testSkillRemoved(int subsystem, const std::string& name);
 
     int nextPartId = 0;
     int nextJointId = 0;
@@ -391,6 +425,8 @@ public:
         };
         one(mainSub);
         for (auto& s : subsystems) one(s);
+        for (auto& tk : testKeys) f(tk.network);
+        for (auto& td : testDefaults) f(td.network);
     }
 
     // Helpers

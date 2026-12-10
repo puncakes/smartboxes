@@ -171,6 +171,7 @@ void Editor::designAction(const std::string& a){
     // Allowed while running (the Train tab shows it with the stats).
     if (a == "saveToTarget") { saveChampionToTarget(); return; }
     if (sessionAction(a)) return;      // Train-tab session buttons (editor_sessions.cpp)
+    if (testDriveAction(a)) return;    // test drive and its panel (editor_test_drive.cpp), also while driving
     if (_simRunner.isRunning()) return;
     if (controllerAction(a)) return;   // subsystems, skills, train target (editor_controllers.cpp)
     // Parent editing: "parentOpen:<slot>", "parent:<slot>:<id>", "pickParent:<slot>", "swapAB".
@@ -253,7 +254,7 @@ void Editor::designAction(const std::string& a){
 }
 
 bool Editor::designActionOn(const std::string& a) const {
-    if (bool on = false; controllerActionOn(a, on)) return on;
+    if (bool on = false; testDriveActionOn(a, on) || controllerActionOn(a, on)) return on;
     if (a.rfind("parentOpen:", 0) == 0) return _parentChooser == a.substr(11);
     if (a.rfind("pickParent:", 0) == 0) return _pickParentSlot == a.substr(11);
     if (a.rfind("parent:", 0) == 0) {

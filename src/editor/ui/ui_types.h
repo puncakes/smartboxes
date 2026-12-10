@@ -216,6 +216,7 @@ namespace Theme {
     constexpr Color CaptionText{0.6, 0.62, 0.68};     // column headers, captions
     constexpr Color MutedText{0.55, 0.56, 0.62};      // notes, status info
     constexpr Color HintText{0.5, 0.51, 0.57};        // empty-state hints
+    constexpr Color ActiveText{0.55, 0.92, 0.55};     // in effect right now (test keys)
 }
 
 } // namespace mech

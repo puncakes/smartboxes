@@ -58,6 +58,17 @@ public:
                        std::unique_ptr<INetwork> net);
     bool isPlayback() const { return _playback; }
 
+    // Test drive: one robot, every network frozen (BrainTemplate::buildTest),
+    // driven by manual overrides (hotkeys). Never loops or evolves; reset()
+    // respawns. isPlayback() is true as well.
+    void startTest(const RobotDesign& design, const EvolutionConfig& cfg);
+    bool isTest() const { return _test; }
+    // Test drive: reload the networks after the design's test keys / defaults
+    // changed, without respawning the robot. False (lastError) keeps the old ones.
+    bool refreshTest(const RobotDesign& design);
+    // Per controller (indexed like brainTemplate()->ctrls); applied at once and after respawns.
+    void setManualOverrides(const std::vector<RobotBrain::Override>& o);
+
     // Saved network used to seed the next startPopulation() (kept across
     // stop/reset until cleared). The strategy is switched to match the file.
     void setSeedNetwork(std::unique_ptr<INetwork> net, const NetworkFileInfo& info);
@@ -177,6 +188,8 @@ private:
     NetworkFileInfo _seedInfo;
     std::unique_ptr<INetwork> _playbackNet;
     bool _playback = false;
+    bool _test = false;
+    std::vector<RobotBrain::Override> _overrides;
 
     std::unique_ptr<INetwork> _champion;
     double _championFitness = -1e100;
@@ -196,7 +209,7 @@ private:
     void evolvePopulation();
     void rebuildFromGa();
     void computeCountsFromDesign();
-    bool prepareBrain(); // builds _brainTpl and the trainee counts; false = cannot start
+    bool prepareBrain(bool test = false); // builds _brainTpl and the trainee counts; false = cannot start
     void rebuildPlayback();
     // controllers + physics step for every world, worlds in parallel (each world
     // runs `steps` steps in a row inside one parallel pass).

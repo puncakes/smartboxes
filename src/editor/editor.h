@@ -60,6 +60,9 @@ public:
     // view session K in the main window.
     int debugSessions = 0, debugViewSession = 0;
     std::string debugSkills;   // --screenshot-skills: open the Skills & Sessions window
+    // --screenshot-test K1,K2,..: start a test drive and press the keys at evenly
+    // spaced frames (a pressed hold key stays down).
+    std::vector<int> debugTestKeys;
     void debugShowTab(RightTab t) { _uiManager.showTab(t); }          // --screenshot-tab
     void debugOpenMenu(OpenMenu m) { _uiManager.setOpenMenu(m); }     // --screenshot-menu
     void debugOpenParentChooser() { _parentChooser = _selType == SelType::Joint ? "A" : "host"; } // suffix ":open"
@@ -197,6 +200,9 @@ public:
     std::vector<TrainTarget> controllerSlots(int subId) const;   // master + skills, or the single network
     TrainTarget addSkill();                         // to the window's controller; returns the new slot
     void removeSkill(const TrainTarget& slot);
+    // Moves the slot's network file to <file>.bak (the path stays set), so the
+    // next training starts from random networks.
+    void resetSlotNetwork(const TrainTarget& slot);
     bool renameSkill(const TrainTarget& slot, const std::string& name);
     // A slot's course (SlotSetup: a skill's, or its subsystem's for the single /
     // master network). Flipping mirrors this slot's course only.
@@ -239,6 +245,26 @@ public:
     const NetworkFileInfo* slotFileInfo(const std::string& path) const;
     // Terrain > Mirror: flips the editor's terrain.
     void mirrorTerrain();
+
+    // Test drive (editor_test_drive.cpp): the design runs with every network
+    // frozen while hotkeys (RobotDesign::testKeys) pick which skill / network
+    // file drives each controller; RobotDesign::testDefaults drives it otherwise.
+    // Keys and defaults are edited from the test panel while driving.
+    void startTestDrive();
+    bool isTestDriving() const { return _simRunner.isRunning() && _simRunner.isTest(); }
+    // What a controller's keys can pick, in panel order: row 0 = auto (master
+    // decides / own network), then its skills, then its network files.
+    // target.key is 0 while the row has no key.
+    struct TestRow { std::string label; TestKey target; };
+    std::vector<TestRow> testRows(int subsystem) const;
+    std::string testKeyLabel(const TestKey& k) const;        // "main: walk"
+    std::string testDefaultLabel(int subsystem) const;       // "Master decides", "walk", "None (idle)"
+    std::string testDriverLabel(int subsystem, bool* byKey) const;   // who drives it right now
+    int testDefaultChooser() const { return _testDefaultOpen; }      // controller whose list is open (-1)
+    bool capturingTestKey() const { return _testCapture.active; }
+    bool capturingTestKeyFor(const TestKey& target) const;
+    void cancelTestKeyCapture();
+    bool testKeyActive(const TestKey& k) const;   // driving right now
 
     // Best-robot preview window
     void togglePreview() { _previewVisible = !_previewVisible; }
@@ -443,6 +469,25 @@ private:
     void assignSelectionToSubsystem(int subId);
     void saveChampionToTarget();
     void watchTarget();             // play the target's saved network with the rest frozen
+    // Test drive state (editor_test_drive.cpp)
+    struct TestCapture { bool active = false; TestKey key; };
+    TestCapture _testCapture;        // waiting for the key to bind (key.key = 0)
+    TestCapture _testCapturePrev;    // capture cancelled by the current mouse click
+    int _testDefaultOpen = -1;       // controller whose default list is open
+    std::map<int, int> _testLatched; // controller (subsystem id) -> latched key
+    std::vector<int> _testHeld;      // hold keys down, in press order
+    std::vector<int> _debugDown;     // --screenshot-test: keys pressed by the test aid (stay down)
+    bool testFileUsable(int subsystem, const std::string& path);   // toasts why not
+    bool testDriveSlotFile(const std::string& spec, const std::string& path);   // file dialog result
+    void finishTestKeyCapture(int key);
+    void removeTestKey(int key);
+    void dropStaleTestKeys();
+    void refreshTestDrive();        // reload the running test's networks
+    bool onTestKeyCapture(int key, int action);   // onKey hooks; true = consumed
+    bool testDriveKey(int key, int action);
+    bool testDriveAction(const std::string& a);   // "act:test*"
+    bool testDriveActionOn(const std::string& a, bool& on) const;
+    void updateTestDrive();         // per frame: defaults + keys -> manual overrides
     void drawSubsystemItems(int subId, double alpha);   // canvas tint of a subsystem's items
     void drawSkillLabels();         // UI pass: active skills above the leader
 
