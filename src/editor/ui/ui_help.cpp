@@ -17,7 +17,7 @@ const char* fieldHelp(const std::string& name) {
 
         // ---- Part ----
         {"partName", "Display name of the part, used in lists and network input names. F2 renames the selected part."},
-        {"partPosX", "Horizontal position of the part's centre (m). Attached joints and sensors move with it."},
+        {"partPosX", "Horizontal position of the part's centre (m). Attached joints and sensors move with it. Dragging snaps the part's edges/centre to other parts and rounds the gap to its neighbour (step depends on zoom); hold Alt to drag freely."},
         {"partPosY", "Vertical position of the part's centre (m), relative to the ground the robot spawns on."},
         {"partAngle", "Rotation of the part in radians (counter-clockwise). Drag the round handle above the part to rotate it with the mouse."},
         {"partMass", "Mass in kg. Heavier parts need stronger motors to move. 'Auto' sets it from the area and the material density."},
@@ -31,7 +31,7 @@ const char* fieldHelp(const std::string& name) {
         {"multiFriction", "Sets the friction of every selected part at once."},
 
         // ---- Joint ----
-        {"jointAx", "World X of the joint anchor (the pivot point for hinges). You can also drag the anchor in the canvas."},
+        {"jointAx", "World X of the joint anchor (the pivot point for hinges). You can also drag the anchor in the canvas; it snaps to part edges/centres and rounded offsets from them (hold Alt to drag freely)."},
         {"jointAy", "World Y of the joint anchor."},
         {"jointMaxForce", "Strength of the motor: maximum torque (hinge, wheel, N*m) or force (piston, N) it can apply. Too low and the limb can't lift itself."},
         {"jointMaxSpeed", "Fastest the motor may turn (rad/s) or slide (m/s, piston). Speed mode: network output 1 = this speed. Servo: the cap while moving to the target."},
@@ -46,7 +46,7 @@ const char* fieldHelp(const std::string& name) {
         {"jointBreakForce", "The joint snaps if its reaction force exceeds this many newtons. 0 = unbreakable. Use with the 'Joints Broken' fitness term."},
 
         // ---- Thruster ----
-        {"thrusterOffX", "Thruster position along the parent part's local X axis (m)."},
+        {"thrusterOffX", "Thruster position along the parent part's local X axis (m). Dragging it snaps to part edges/centres and rounded insets from them (hold Alt to drag freely)."},
         {"thrusterOffY", "Thruster position along the parent part's local Y axis (m)."},
         {"thrusterDirX", "Nozzle direction X in the parent part's frame. Thrust pushes the opposite way. Normalized automatically; you can also drag the rotate handle."},
         {"thrusterDirY", "Nozzle direction Y in the parent part's frame (e.g. -1 = nozzle down, pushes up)."},
@@ -249,13 +249,16 @@ const char* fitnessButtonHelp(const std::string& key) {
         {"enable", "Include this term in the fitness. Unchecked terms are kept but ignored."},
         {"remove", "Remove this term from the fitness."},
         {"stopOnFall", "Once a robot falls (chest below the fall height), freeze its score. Fallen robots stop earning or losing points, and a generation ends early once all have fallen."},
+        {"scoreDelay", "Seconds at the start of each episode that are not scored, so the robot can settle after spawning. "
+                       "Start position, angle and height are measured when the delay ends (use with Height Gain for jumping). "
+                       "The delay is part of the episode duration. 0 = score from the first step."},
         {"save", "Save this fitness setup to a JSON file (use it with --fitness for headless training)."},
         {"load", "Load a fitness setup from a JSON file."},
         {"reset", "Go back to the default fitness: Max Height x 10."},
         {"close", "Close the editor. Changes apply on the next Run."},
         {"preset:Walk 1m/s", "Walk steadily at about 1 m/s while staying upright; penalizes falling, wobble, bouncing and thruster use."},
         {"preset:Efficient", "Go far while using as little motor effort and thrust as possible; penalizes falling."},
-        {"preset:Jump", "Get the chest as high as possible while staying upright; penalizes thruster use."},
+        {"preset:Jump", "Lift the chest as far as possible above its settled height (0.5 s score delay) while staying upright; penalizes thruster use."},
         {"preset:Terrain", "Cross the course to the finish line: progress, finish bonus, survival, with penalties for getting stuck, falling and dragging the chest."},
         {"preset:Default", "The original objective: Max Height x 10."},
     };

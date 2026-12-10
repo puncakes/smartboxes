@@ -261,6 +261,7 @@ void Builder::trainTab() {
         if (simParams) {
             std::string f = simParams->fitness.formula();
             if (simParams->fitness.stopScoringOnFall) f += "  [stop on fall]";
+            if (simParams->fitness.scoreDelay > 0.0) f += "  [delay " + formatFixed(simParams->fitness.scoreDelay) + "s]";
             // Wrap the formula over a few lines at term boundaries.
             const double maxW = lm.rightPanelW() - lm.wPct(24);
             std::string line;

@@ -245,15 +245,22 @@ void Editor::handleMarqueeEnd(){ setSelectionFromMarquee(_selectStartScreen, _se
 void Editor::newDesign(){
     _design.buildDefault(); select(SelType::None,-1);
     _uiManager.setDesignUntitled();
+    _designFileOnDisk.clear();
+    _mainSavedVersion = _simRunner.championVersion();
     _simParams.gravityY = _design.gravity.y;
     resetHistory();
     resetTrainTarget();
 }
 void Editor::saveDesign(const std::string& filename){
     storeSkillFitness();   // a skill's fitness being edited belongs to the design
+    // The skills' networks belong to the design too: keep them next to it and
+    // write any trained champion not saved yet (before the paths are stored).
+    relocateSlotFiles(filename);
+    saveSlotNetworks(filename);
     const DesignLinks links = currentLinks();
     if (_design.saveToFile(filename, &links)){
         std::cout<<"Saved design to "<<filename<<"\n";
+        _designFileOnDisk = filename;
         _savedJson = _design.toJsonString();
         _history.checkpoint(_savedJson);
         _dirty = false;
@@ -271,6 +278,8 @@ void Editor::loadDesign(const std::string& filename, bool untitled, bool applyLi
     std::cout<<"Loaded design from "<<filename<<(untitled ? " (untitled)" : "")<<"\n";
     if (untitled) _uiManager.setDesignUntitled();
     else _uiManager.setDesignFilename(filename);
+    _designFileOnDisk = untitled ? "" : filename;
+    _mainSavedVersion = _simRunner.championVersion();   // the last design's champion is not this one's
     select(SelType::None,-1);
     deactivateSkillFitness(false);  // the previous design's skill fitness is not this one's
     _simParams.gravityY = _design.gravity.y;

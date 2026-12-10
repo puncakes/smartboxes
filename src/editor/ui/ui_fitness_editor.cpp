@@ -13,6 +13,8 @@ namespace mech {
 namespace {
 using ui::fitText;
 
+const char* const kDelayLabel = "Score delay (s)";
+
 bool hasTerm(const FitnessConfig& cfg, FitnessTermType t) {
     for (auto& term : cfg.terms) if (term.type == t) return true;
     return false;
@@ -131,7 +133,10 @@ FitnessEditor::Geometry FitnessEditor::build(const LayoutMetrics& lm, const Fitn
     double bx = d.x + pad;
     g.widgets.push_back({Hit::Save, 0, UIRect{bx, row2Y, bw, btnH}}); bx += bw + lm.wPct(6);
     g.widgets.push_back({Hit::Load, 0, UIRect{bx, row2Y, bw, btnH}}); bx += bw + lm.wPct(6);
-    g.widgets.push_back({Hit::Reset, 0, UIRect{bx, row2Y, bw, btnH}});
+    g.widgets.push_back({Hit::Reset, 0, UIRect{bx, row2Y, bw, btnH}}); bx += bw;
+    // Score delay field (its label is drawn to the left of it).
+    bx += lm.wPct(20) + measureText(kDelayLabel, lm.fontSmall()) + lm.wPct(8);
+    g.widgets.push_back({Hit::ScoreDelay, 0, UIRect{bx, row2Y + (btnH - fieldH) * 0.5, lm.wPct(56), fieldH}});
     g.widgets.push_back({Hit::Close, 0, UIRect{d.x + d.w - pad - bw, row2Y, bw, btnH}});
     return g;
 }
@@ -280,6 +285,13 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
                          lm.fontSmall(), "Stop scoring after fall", Color{0.85, 0.86, 0.90});
                 break;
             }
+            case Hit::ScoreDelay: {
+                double fs = lm.fontSmall();
+                drawText(r, w.rect.x - measureText(kDelayLabel, fs) - lm.wPct(8), w.rect.y + (w.rect.h - 7 * fs) * 0.5,
+                         fs, kDelayLabel, Color{0.85, 0.86, 0.90});
+                ui::drawTextField(r, w.rect, formatFixed(cfg.scoreDelay), _editDelay ? &_edit : nullptr, lm.winH, lm.uiScale);
+                break;
+            }
             case Hit::Preset:
                 if (w.index == 0) {
                     double fs = lm.fontSmall();
@@ -294,7 +306,11 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
                 ui::drawButton(r, w.rect, "Close", false, lm.uiScale, lm.winH);
                 std::string note = editor.isSimRunning() ? "Applies on next Run / Reset" : "Applies on next Run";
                 double fs = lm.fontTiny();
-                drawText(r, w.rect.x - measureText(note, fs) - lm.wPct(10), w.rect.y + (w.rect.h - 7 * fs) * 0.5, fs, note, Theme::HintText);
+                double noteX = w.rect.x - measureText(note, fs) - lm.wPct(10);
+                double minX = d.x;   // keep clear of the score delay field
+                for (auto& o : g.widgets) if (o.hit == Hit::ScoreDelay) minX = o.rect.x + o.rect.w + lm.wPct(10);
+                if (noteX >= minX)
+                    drawText(r, noteX, w.rect.y + (w.rect.h - 7 * fs) * 0.5, fs, note, Theme::HintText);
                 break;
             }
             default: break;
@@ -311,6 +327,7 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
         if (!w.rect.contains(mx, uiY)) continue;
         switch (w.hit) {
             case Hit::StopOnFall: tipKey = "stopOnFall"; break;
+            case Hit::ScoreDelay: tipKey = "scoreDelay"; break;
             case Hit::Preset: tipKey = "preset:" + presets[w.index]; break;
             case Hit::Save:   tipKey = "save"; break;
             case Hit::Load:   tipKey = "load"; break;
@@ -341,9 +358,16 @@ void FitnessEditor::beginEdit(int row, int field, const FitnessConfig& cfg, bool
     _edit.begin(formatFixed(termField(t, field)), TextFilter::Numeric, selectAll);
 }
 
+void FitnessEditor::beginDelayEdit(const FitnessConfig& cfg, bool selectAll) {
+    _editRow = -1;
+    _editDelay = true;
+    _edit.begin(formatFixed(cfg.scoreDelay), TextFilter::Numeric, selectAll);
+}
+
 void FitnessEditor::commitEdit(FitnessConfig& cfg) {
     double v;
-    if (_editRow >= 0 && _editRow < (int)cfg.terms.size() && evalNumber(_edit.text, v))
+    if (_editDelay && evalNumber(_edit.text, v)) cfg.scoreDelay = std::max(0.0, v);
+    else if (_editRow >= 0 && _editRow < (int)cfg.terms.size() && evalNumber(_edit.text, v))
         termField(cfg.terms[_editRow], _editField) = v;
     // invalid input: keep old value
     cancelEdit();
@@ -351,6 +375,7 @@ void FitnessEditor::commitEdit(FitnessConfig& cfg) {
 
 // Tab order: weight -> param -> param 2 (where the term has them) -> next row's weight.
 void FitnessEditor::tabEdit(FitnessConfig& cfg, int dir) {
+    if (_editDelay) { commitEdit(cfg); return; }
     int row = _editRow;
     int field = _editField;
     commitEdit(cfg);
@@ -384,7 +409,13 @@ bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, in
 
     const int hitField = hit == Hit::Weight ? FieldWeight : hit == Hit::Param ? FieldParam
                        : hit == Hit::Param2 ? FieldParam2 : -1;
-    bool clickedActiveField = isEditing() && idx == _editRow && hitField == _editField;
+    const UIRect* delayRect = nullptr;
+    for (auto& w : g.widgets) if (w.hit == Hit::ScoreDelay) delayRect = &w.rect;
+    if (_editDelay && hit == Hit::ScoreDelay && delayRect) {
+        _edit.mouseDown(*delayRect, mx, lm.fontSmall(), (mods & GLFW_MOD_SHIFT) != 0);
+        return true;
+    }
+    bool clickedActiveField = _editRow >= 0 && idx == _editRow && hitField == _editField;
     if (clickedActiveField) {
         for (auto& tr : g.termRows) if (tr.termIndex == idx)
             _edit.mouseDown(tr.field(_editField), mx, lm.fontSmall(), (mods & GLFW_MOD_SHIFT) != 0);
@@ -412,6 +443,10 @@ bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, in
             break;
         }
         case Hit::StopOnFall: cfg.stopScoringOnFall = !cfg.stopScoringOnFall; break;
+        case Hit::ScoreDelay:
+            beginDelayEdit(cfg, false);
+            if (delayRect) _edit.mouseDown(*delayRect, mx, lm.fontSmall(), false);
+            break;
         case Hit::Preset: cfg = FitnessConfig::preset(FitnessConfig::presetNames()[idx]); _termScroll = 0; break;
         case Hit::Reset:  cfg = FitnessConfig{}; _termScroll = 0; break;
         case Hit::Save:   editor.showFitnessSaveDialog(); break;

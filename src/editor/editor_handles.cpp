@@ -248,6 +248,7 @@ void Editor::beginMoveDrag(Vec2 wp) {
         _dragMode = DragMode::None;
         break;
     }
+    beginSnap();
 }
 
 void Editor::beginHandleDrag(int handle, Vec2 wp) {
@@ -716,10 +717,16 @@ void Editor::debugSelectPart(int partId, int handle, Vec2 delta) {
 }
 
 void Editor::drawDragLabel() {
-    if (!_leftDown || !(_dragMode == DragMode::Resize || _dragMode == DragMode::Rotate)) return;
-    char buf[64];
+    drawSnapLabels();
+    const bool moving = snapShowing();
+    if (!_leftDown || !(moving || _dragMode == DragMode::Resize || _dragMode == DragMode::Rotate)) return;
+    char buf[96];
     auto* p = _design.findPart(_selId);
-    if (_dragHandle == kJointAxisHandle) {
+    if (moving) {
+        const std::string s = moveDragLabel();
+        if (s.empty()) return;
+        std::snprintf(buf, sizeof buf, "%s", s.c_str());
+    } else if (_dragHandle == kJointAxisHandle) {
         auto* j = _design.findJoint(_selId);
         if (!j) return;
         std::snprintf(buf, sizeof buf, "axis %.1f deg", j->axisAngle * 180.0 / M_PI);

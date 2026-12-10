@@ -614,6 +614,7 @@ void Editor::renderWorld(){
         drawHoverHighlight();
         drawParentLinks();
         drawPartHandles();
+        drawSnapGuides();
         if (_dragSelecting) {
             Vec2 w1 = screenToWorld(_selectStartScreen.x, _selectStartScreen.y);
             Vec2 w2 = screenToWorld(_selectEndScreen.x, _selectEndScreen.y);

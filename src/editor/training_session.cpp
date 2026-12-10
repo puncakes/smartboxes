@@ -226,6 +226,17 @@ bool TrainingSession::saveChampion(const std::string& path, std::string* err) {
     return true;
 }
 
+void TrainingSession::markSaved(const std::string& path, int version) {
+    std::lock_guard<std::mutex> sl(_snapMtx);
+    _snap.savedPath = path;
+    _snap.savedVersion = version;
+}
+
+void TrainingSession::setSlotPath(const std::string& path) {
+    auto lk = lockForUi();   // maybeAutoSave reads it on the session thread
+    _slotPath = path;
+}
+
 std::unique_lock<std::mutex> TrainingSession::lockForUi() {
     ++_uiWaiting;
     std::unique_lock<std::mutex> lk(_mtx);

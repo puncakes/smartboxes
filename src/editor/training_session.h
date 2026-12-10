@@ -88,6 +88,10 @@ public:
 
     // Writes the champion to `path` ("" = the slot file).
     bool saveChampion(const std::string& path, std::string* err);
+    // Records that champion `version` was saved to `path` (foreground saves by the editor).
+    void markSaved(const std::string& path, int version);
+    // The slot's file moved (design saved under a new name). UI thread only.
+    void setSlotPath(const std::string& path);
 
     // UI-thread access to a background session's runner (drawing its preview).
     // Asks the thread to pause between steps, so it is never starved.

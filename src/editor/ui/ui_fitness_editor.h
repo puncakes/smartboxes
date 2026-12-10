@@ -17,7 +17,7 @@ public:
     bool isVisible() const { return _visible; }
     void show() { _visible = true; cancelEdit(); }
     void hide() { _visible = false; cancelEdit(); }
-    bool isEditing() const { return _editRow >= 0; }
+    bool isEditing() const { return _editRow >= 0 || _editDelay; }
 
     void render(Renderer& renderer, const LayoutMetrics& lm, Editor& editor);
     // All return true when consumed (modal consumes everything while visible).
@@ -28,7 +28,7 @@ public:
 
 private:
     enum class Hit {
-        None, Toggle, Weight, Param, Param2, Remove, CatalogItem, StopOnFall, Preset,
+        None, Toggle, Weight, Param, Param2, Remove, CatalogItem, StopOnFall, ScoreDelay, Preset,
         Save, Load, Reset, Close, Panel
     };
     // Editable value fields of a term row.
@@ -56,7 +56,8 @@ private:
 
     void beginEdit(int row, int field, const FitnessConfig& cfg, bool selectAll);
     void commitEdit(FitnessConfig& cfg);
-    void cancelEdit() { _editRow = -1; _edit.end(); }
+    void cancelEdit() { _editRow = -1; _editDelay = false; _edit.end(); }
+    void beginDelayEdit(const FitnessConfig& cfg, bool selectAll);
     ui::TooltipTimer _tip;
     void tabEdit(FitnessConfig& cfg, int dir);
 
@@ -65,6 +66,7 @@ private:
     int _catalogScroll = 0;
     int _editRow = -1;
     int _editField = FieldWeight;
+    bool _editDelay = false;            // editing the score delay field (not a term)
     TextEdit _edit;
     mutable int _visibleTermRows = 1;   // from last build, for Tab scrolling
 };

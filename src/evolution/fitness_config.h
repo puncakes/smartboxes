@@ -20,6 +20,7 @@ enum class FitnessTermType {
     CourseProgress, FinishBonus, Stuck, ChestContact,
     Idle,
     MoveLeft,   // appended: enum order is not persisted (JSON uses ids)
+    HeightGain,
 };
 
 struct FitnessTermInfo {
@@ -79,6 +80,7 @@ struct FitnessStats {
     Vec2 startPos, lastPos;
     double startAngle = 0.0;
     double maxX = 0.0, maxY = 0.0;   // maxX: furthest progress along courseDir (courseDir * x)
+    double baseY = 0.0;              // chest height (terrain-relative) at the first scored step
     double courseDir = 1.0;          // +1 right, -1 left (towards the terrain's finish)
     double sumY = 0.0, sumUpright = 0.0;
     double sumJointEffort = 0.0, sumThrust = 0.0;
@@ -104,6 +106,10 @@ struct FitnessStats {
     double idleTime = 0.0;          // when it died
     Vec2 idleAnchor;
     double idleAnchorTime = 0.0;
+
+    // Score delay: steps before scoring starts (not counted in time / steps).
+    double warmupTime = 0.0;
+    int warmupSteps = 0;
 };
 
 struct FitnessConfig {
@@ -111,6 +117,9 @@ struct FitnessConfig {
     // Once the chest drops below the fall height, positions freeze and
     // per-step rewards stop accumulating (speed error counts as standing still).
     bool stopScoringOnFall = false;
+    // Seconds at the start of an episode that are not scored, so the robot can
+    // settle after spawning. Start position / angle / height are taken when it ends.
+    double scoreDelay = 0.0;
 
     void accumulate(FitnessStats& s, const FitnessSample& sample) const;
     // Episode ended early (whole population stopped): account for the remaining

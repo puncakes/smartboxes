@@ -139,7 +139,13 @@ void Editor::setSlotFile(const std::string& spec, const std::string& path, bool 
         return;
     }
     *dst = path;
-    showToast(std::string(save ? "Saved best to " : "Using ") + std::filesystem::path(path).filename().string() +
+    // Saved, or replaced by another file: either way design saves must not write it again.
+    if (TrainingSession* f = _sessions.focused()) {
+        if (save && f->slotPath() == path) f->markSaved(path, _simRunner.championVersion());
+    } else if (save || _simRunner.trainTarget() == slot) {
+        _mainSavedVersion = _simRunner.championVersion();
+    }
+    showToast(std::string(save ? "Saved best to " : "Using ")+ std::filesystem::path(path).filename().string() +
               " for " + trainTargetLabel(_design, slot));
 }
 

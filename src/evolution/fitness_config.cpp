@@ -24,6 +24,9 @@ const std::vector<FitnessTermInfo>& fitnessTermCatalog() {
          "Highest chest y reached, relative to the terrain under it (legacy default objective).", "Posture", false, "", 10.0, 0.0},
         {FitnessTermType::AvgHeight,          "avg_height",           "Avg Height",        "m",
          "Mean chest y relative to the terrain under it. Rewards keeping the body raised.", "Posture", false, "", 1.0, 0.0},
+        {FitnessTermType::HeightGain,         "height_gain",          "Height Gain",       "m",
+         "Highest chest y reached minus its height when scoring starts (both terrain-relative). 0 for standing still; "
+         "pair with a score delay so the spawn drop is not counted. Good for jumping.", "Posture", false, "", 10.0, 0.0},
         {FitnessTermType::Upright,            "upright",              "Upright",           "[-1,1]",
          "Mean cos(chest angle vs start). 1 = level, -1 = upside down.", "Posture", false, "", 1.0, 0.0},
         {FitnessTermType::SurvivalTime,       "survival_time",        "Survival Time",     "[0,1]",
@@ -101,6 +104,12 @@ double FitnessConfig::targetSpeed() const {
 }
 
 void FitnessConfig::accumulate(FitnessStats& s, const FitnessSample& in) const {
+    // Score delay: let the robot settle after spawning before anything is measured.
+    if (!s.started && s.warmupTime < scoreDelay - 1e-9) {
+        s.warmupTime += in.dt;
+        s.warmupSteps++;
+        return;
+    }
     if (!s.started) {
         s.started = true;
         s.startPos = in.chestPos;
@@ -108,6 +117,7 @@ void FitnessConfig::accumulate(FitnessStats& s, const FitnessSample& in) const {
         s.startAngle = in.chestAngle;
         s.groundOffset = in.hasGround ? in.groundOffset : 0.0;
         s.maxY = in.chestPos.y - s.groundOffset;
+        s.baseY = s.maxY;
         s.courseStart = in.startX;
         s.finishX = in.finishX;
         // Course direction: towards the finish line, right when there is none.
@@ -193,6 +203,7 @@ double FitnessConfig::termValue(const FitnessTerm& t, const FitnessStats& s) {
         case FitnessTermType::AvgForwardVelocity: return s.courseDir * (s.lastPos.x - s.startPos.x) / time;
         case FitnessTermType::TargetSpeed:        return -s.sumSpeedErr / n;
         case FitnessTermType::MaxHeight:          return s.maxY;
+        case FitnessTermType::HeightGain:         return s.maxY - s.baseY;
         case FitnessTermType::AvgHeight:          return s.sumY / n;
         case FitnessTermType::Upright:            return s.sumUpright / n;
         case FitnessTermType::SurvivalTime: {
@@ -239,7 +250,7 @@ int FitnessConfig::episodeSteps(double duration, double dt) {
 void FitnessConfig::padToSteps(FitnessStats& s, int targetSteps, double dt) const {
     if (!s.started || dt <= 0.0) return;
     const double target = std::fabs(targetSpeed());
-    for (int i = s.steps; i < targetSteps; ++i) { // frozen steps, as in accumulate()
+    for (int i = s.steps + s.warmupSteps; i < targetSteps; ++i) { // frozen steps, as in accumulate()
         s.time += dt;
         s.steps++;
         s.sumSpeedErr += target;
@@ -276,7 +287,9 @@ std::string FitnessConfig::formula() const {
 
 std::string FitnessConfig::toJson() const {
     std::ostringstream o;
-    o << "{\n  \"version\": 1,\n  \"stopOnFall\": " << (stopScoringOnFall ? 1 : 0) << ",\n  \"terms\": [\n";
+    o << "{\n  \"version\": 1,\n  \"stopOnFall\": " << (stopScoringOnFall ? 1 : 0) << ",\n";
+    if (scoreDelay > 0.0) o << "  \"scoreDelay\": " << scoreDelay << ",\n";
+    o << "  \"terms\": [\n";
     for (size_t i = 0; i < terms.size(); ++i) {
         auto& t = terms[i];
         o << "    {\"type\":\"" << fitnessTermInfo(t.type).id << "\", \"enabled\":" << (t.enabled ? 1 : 0)
@@ -295,6 +308,7 @@ bool FitnessConfig::fromJson(const std::string& text) {
     FitnessConfig out;
     out.terms.clear();
     out.stopScoringOnFall = json::toInt(json::extractValue(text, "stopOnFall"), 0) != 0;
+    out.scoreDelay = std::max(0.0, json::toDouble(json::extractValue(text, "scoreDelay"), 0.0));
     bool ok = true;
     json::forEachArrayObject(text, "terms", [&](const std::string& obj) {
         auto* info = fitnessTermInfoById(json::extractValue(obj, "type"));
@@ -376,8 +390,10 @@ FitnessConfig FitnessConfig::preset(const std::string& name) {
             {T::ThrusterUsage,   true, -1.0, 0.0},
         };
     } else if (name == "Jump") {
+        // Score from the settled pose, so the spawn drop does not count as height.
+        c.scoreDelay = 0.25;
         c.terms = {
-            {T::MaxHeight,      true, 10.0, 0.0},
+            {T::HeightGain,     true, 10.0, 0.0},
             {T::Upright,        true,  1.0, 0.0},
             {T::ThrusterUsage,  true, -2.0, 0.0},
         };

@@ -50,7 +50,8 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
 - **Screenshots** (no interaction): `--design X --terrain-gen stairs --screenshot out.png
   [--screenshot-run --screenshot-frames 300]`, plus:
   - `--screenshot-select SEL[:open]` — `ID[:HANDLE:DX:DY]` part (optionally dragging a handle; ids in
-    `editor_handles.cpp`), `tID[:DX:DY]` thruster rotate, `jID[:DX:DY]` piston/wheel axis,
+    `editor_handles.cpp`), `[t|j|x|y|s]ID:m:DX:DY` snapped move drag of a part / thruster / joint anchor / sensor
+    (`editor_snap.cpp`), `tID[:DX:DY]` thruster rotate, `jID[:DX:DY]` piston/wheel axis,
     `xID`/`yID`/`sID` contact sensor / ray sensor / scanner, `cID` controller (0 = main).
     `:open` opens the parent chooser.
   - `--screenshot-tab robot|train|terrain|render`, `--screenshot-menu file|edit|simulate|view|terrain`

@@ -579,9 +579,137 @@ void Editor::saveSessionBest(int id) {
     const std::string p = s->slotPath();
     bool ok;
     if (p.empty()) { showToast("This session has no network file"); return; }
-    if (s->inForeground()) ok = _simRunner.saveChampion(p, &err);
-    else ok = s->saveChampion("", &err);
+    if (s->inForeground()) {
+        ok = _simRunner.saveChampion(p, &err);
+        if (ok) s->markSaved(p, _simRunner.championVersion());
+    } else {
+        ok = s->saveChampion("", &err);
+    }
     showToast(ok ? "Saved best to " + std::filesystem::path(p).filename().string() : "Save failed: " + err);
+}
+
+// ---------------------------------------------------------------------------
+// Saving the design's networks with it
+// ---------------------------------------------------------------------------
+
+namespace {
+std::filesystem::path absNormal(const std::filesystem::path& p) {
+    std::error_code ec;
+    const std::filesystem::path a = std::filesystem::absolute(p, ec);
+    return (ec ? p : a).lexically_normal();
+}
+// Folder defaultSlotPath() uses for a design file ("" = untitled).
+std::filesystem::path defaultSlotDir(const std::string& designFile) {
+    namespace fs = std::filesystem;
+    if (designFile.empty()) return absNormal("networks");
+    const fs::path p(designFile);
+    return absNormal(p.parent_path() / (p.stem().string() + "_networks"));
+}
+} // namespace
+
+void Editor::relocateSlotFiles(const std::string& designFile) {
+    namespace fs = std::filesystem;
+    const fs::path oldDir = defaultSlotDir(_designFileOnDisk);
+    if (oldDir == defaultSlotDir(designFile)) return;   // same folder: nothing moves
+    int copied = 0;
+    for (const TrainTarget& t : allTrainTargets(_design)) {
+        std::string* ref = slotPathRef(_design, t);
+        if (!ref || ref->empty()) continue;
+        const fs::path cur = absNormal(*ref);
+        if (cur.parent_path() != oldDir) continue;   // a file chosen elsewhere stays where it is
+        const std::string dst = defaultSlotPath(_design, designFile, t);
+        if (absNormal(dst) == cur) continue;
+        std::error_code ec;
+        if (fs::is_regular_file(cur, ec)) {
+            fs::create_directories(fs::path(dst).parent_path(), ec);
+            ec.clear();
+            fs::copy_file(cur, dst, fs::copy_options::overwrite_existing, ec);
+            if (ec) {
+                std::cerr << "Could not copy " << *ref << " to " << dst << ": " << ec.message() << "\n";
+                continue;   // keep pointing at the old file
+            }
+            ++copied;
+        }
+        // Sessions training this slot save to the new file from now on.
+        for (const auto& s : _sessions.sessions())
+            if (!s->slotPath().empty() && absNormal(s->slotPath()) == cur) s->setSlotPath(dst);
+        *ref = dst;
+    }
+    if (copied) std::cout << "Copied " << copied << " network file(s) to " << defaultSlotDir(designFile).string() << "\n";
+}
+
+void Editor::saveSlotNetworks(const std::string& designFile) {
+    std::vector<std::string> saved, failed;
+    // Background / focused sessions of this design whose best is not on disk yet.
+    // Several sessions on one slot: the best champion wins.
+    struct Pending { TrainingSession* s; double fitness; };
+    std::map<std::string, Pending> pending;   // by slot file
+    for (const auto& up : _sessions.sessions()) {
+        TrainingSession* s = up.get();
+        const std::string p = s->slotPath();
+        if (p.empty() || s->designName() != _design.name) continue;
+        if (!validTrainTarget(_design, s->target()) || slotFile(s->target()) != p) continue;
+        const uint32_t want = trainTargetLayout(_design, s->target()).hash();
+        const SessionSnapshot snap = s->snapshot();
+        bool unsaved;
+        uint32_t have;
+        if (s->inForeground()) {
+            unsaved = _simRunner.champion() && !_simRunner.isPlayback() && snap.savedVersion != _simRunner.championVersion();
+            have = _simRunner.championInfo().layoutHash;
+        } else {
+            unsaved = snap.hasChampion && !snap.playback && snap.savedVersion != snap.championVersion;
+            auto lk = s->lockForUi();
+            have = s->runner().championInfo().layoutHash;
+        }
+        if (!unsaved || have != want) continue;   // saved already, or trained for an older layout
+        auto it = pending.find(p);
+        if (it == pending.end() || snap.champion > it->second.fitness) pending[p] = Pending{s, snap.champion};
+    }
+    for (auto& [path, pd] : pending) {
+        std::string err;
+        bool ok;
+        if (pd.s->inForeground()) {
+            ok = _simRunner.saveChampion(path, &err);
+            if (ok) pd.s->markSaved(path, _simRunner.championVersion());
+        } else {
+            ok = pd.s->saveChampion("", &err);
+        }
+        const std::string label = trainTargetLabel(_design, pd.s->target());
+        if (ok) saved.push_back(label); else failed.push_back(label + " (" + err + ")");
+    }
+
+    // The editor's own run (not a session): its champion, if trained for a slot of this design.
+    if (!_sessions.focused() && !_design.classicController() && _simRunner.champion() &&
+        _simRunner.championVersion() != _mainSavedVersion && _simRunner.design().name == _design.name) {
+        const TrainTarget t = _simRunner.trainTarget();
+        std::string path = validTrainTarget(_design, t) ? slotFile(t) : "";
+        const bool sameLayout = validTrainTarget(_design, t) &&
+                                _simRunner.championInfo().layoutHash == trainTargetLayout(_design, t).hash();
+        // A session training the same file owns it.
+        const bool owned = !path.empty() && std::any_of(_sessions.sessions().begin(), _sessions.sessions().end(),
+                                                        [&](const auto& s) { return s->slotPath() == path; });
+        if (sameLayout && !owned) {
+            if (path.empty()) path = defaultSlotPath(_design, designFile, t);
+            std::string err;
+            if (_simRunner.saveChampion(path, &err)) {
+                if (std::string* ref = slotPathRef(_design, t)) *ref = path;
+                _mainSavedVersion = _simRunner.championVersion();
+                saved.push_back(trainTargetLabel(_design, t));
+            } else {
+                failed.push_back(trainTargetLabel(_design, t) + " (" + err + ")");
+            }
+        }
+    }
+
+    auto join = [](const std::vector<std::string>& v) {
+        std::string out;
+        for (const auto& x : v) out += (out.empty() ? "" : ", ") + x;
+        return out;
+    };
+    if (!saved.empty()) std::cout << "Saved trained networks: " << join(saved) << "\n";
+    if (!failed.empty()) std::cerr << "Could not save networks: " << join(failed) << "\n";
+    if (!failed.empty()) showToast("Could not save networks: " + join(failed));
+    else if (!saved.empty()) showToast("Saved " + std::to_string(saved.size()) + " trained network(s): " + join(saved));
 }
 
 void Editor::watchSessionInMain(int id) {

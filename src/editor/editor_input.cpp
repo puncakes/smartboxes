@@ -100,6 +100,7 @@ void Editor::onMouseButton(int button, int action, int mods){
                             _dragStartJointAnchors[j.id] = j.anchor;
                         }
                     }
+                    beginSnap();
                     // Do not call handleCanvasClick; keep MultiPart selection for drag
                     return;
                 }
@@ -346,7 +347,9 @@ void Editor::onCursorPos(double x,double y){
 }
 
 void Editor::updateDrag(Vec2 worldPos){
-    Vec2 delta = worldPos - _dragStartWorld;
+    const Vec2 rawDelta = worldPos - _dragStartWorld;
+    Vec2 delta = rawDelta;
+    delta = snapMove(delta);   // no-op unless beginSnap() set up this selection
     if (_selType==SelType::MultiPart){
         for (int pid : _multiSelectedIds){
             auto* pp=_design.findPart(pid); if (!pp) continue;
@@ -364,7 +367,7 @@ void Editor::updateDrag(Vec2 worldPos){
         // fallback: ensure any joint touching selection that wasn't captured gets moved once
         // We capture all at drag start, so nothing more needed.
         if (_pendingMultiClickId != -1) {
-            double dx = delta.x, dy = delta.y;
+            double dx = rawDelta.x, dy = rawDelta.y;
             if (std::sqrt(dx*dx+dy*dy) > 0.02) _hasDraggedMulti = true;
         }
         return;
@@ -413,6 +416,12 @@ void Editor::onScroll(double xoff, double yoff){
 
 void Editor::onKey(int key, int scancode, int action, int mods){
     (void)scancode;
+    // Alt toggles move snapping: re-run the drag so it applies without moving the mouse.
+    if ((key==GLFW_KEY_LEFT_ALT || key==GLFW_KEY_RIGHT_ALT) && action!=GLFW_REPEAT &&
+        _leftDown && _draggingPart && _dragMode==DragMode::Move && !_simRunner.isRunning()) {
+        updateDrag(_lastWorldPos);
+        return;
+    }
     if (action!=GLFW_PRESS && action!=GLFW_REPEAT) return;
     if (onTestKeyCapture(key, action)) return;   // binding a test key: the next key is it
     if (_uiManager.onKey(key,scancode,action,mods)) return;

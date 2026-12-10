@@ -606,7 +606,13 @@ int main(int argc, char** argv) {
             screenshotSelect.resize(screenshotSelect.size() - 5);
         }
         const char k = screenshotSelect[0];
-        if (k == 'c' && std::sscanf(screenshotSelect.c_str() + 1, "%d", &id) == 1) {
+        const bool alpha = k == 't' || k == 'j' || k == 'x' || k == 'y' || k == 's';
+        if (std::sscanf(screenshotSelect.c_str() + (alpha ? 1 : 0), "%d:m:%lf:%lf", &id, &dx, &dy) == 3) {
+            // [t|j|x|y|s]ID:m:DX:DY: snapped move drag of a part / thruster / joint anchor / sensor
+            const SelType t = k == 't' ? SelType::Thruster : k == 'j' ? SelType::Joint : k == 'x' ? SelType::Sensor
+                            : k == 'y' ? SelType::RaySensor : k == 's' ? SelType::Scanner : SelType::Part;
+            editor.debugMove(t, id, Vec2(dx, dy));
+        } else if (k == 'c'&& std::sscanf(screenshotSelect.c_str() + 1, "%d", &id) == 1) {
             editor.debugSelect(SelType::Subsystem, id);   // controller (0 = main)
         } else if ((k == 'x' || k == 'y' || k == 's') && std::sscanf(screenshotSelect.c_str() + 1, "%d", &id) == 1) {
             editor.debugSelect(k == 'x' ? SelType::Sensor : k == 'y' ? SelType::RaySensor : SelType::Scanner, id);

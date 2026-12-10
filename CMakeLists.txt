@@ -54,6 +54,7 @@ set(SOURCES
   src/editor/ui/ui_text.cpp
   src/editor/editor.cpp
   src/editor/editor_handles.cpp
+  src/editor/editor_snap.cpp
   src/editor/editor_actions.cpp
   src/editor/editor_controllers.cpp
   src/editor/editor_test_drive.cpp
@@ -125,9 +126,10 @@ endif()
 
 # Make the example designs/fitness/terrains available next to the binary, so examples/... paths
 # (and the editor's default design) resolve whether the binary is run from the repo root or from build/.
+# examples/ only copies files that are newer than the binary dir's copy: designs saved there survive builds.
 add_custom_command(TARGET neuralmech POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          "${CMAKE_SOURCE_DIR}/examples" "$<TARGET_FILE_DIR:neuralmech>/examples"
+  COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/examples
+          -DDST=$<TARGET_FILE_DIR:neuralmech>/examples -P ${CMAKE_SOURCE_DIR}/cmake/copy_newer.cmake
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           "${CMAKE_SOURCE_DIR}/gfx" "$<TARGET_FILE_DIR:neuralmech>/gfx"
   COMMENT "Copying examples/ and gfx/ to binary dir")

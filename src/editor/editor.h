@@ -50,6 +50,7 @@ public:
     // Debug (--screenshot-select): select a part and, if handle >= 0, simulate
     // dragging that handle by `delta` (world units) so the indicators show.
     void debugSelectPart(int partId, int handle, Vec2 delta);
+    void debugMove(SelType t, int id, Vec2 delta);                    // --screenshot-select [t|j]ID:m:DX:DY (snapped move)
     void debugSelectThruster(int thrusterId, bool drag, Vec2 delta);  // --screenshot-select tID[:DX:DY]
     void debugSelectJoint(int jointId, bool drag, Vec2 delta);        // --screenshot-select jID[:DX:DY]
     void debugSelect(SelType t, int id) { select(t, id); }            // --screenshot-select xID / yID / sID
@@ -227,6 +228,12 @@ public:
     void restartSession(int id);
     void closeSession(int id);
     void saveSessionBest(int id);
+    // On design save: copy slot files from the previous default folder ("networks/"
+    // while untitled, "<old>_networks/" after Save As) into this file's folder.
+    void relocateSlotFiles(const std::string& designFile);
+    // On design save: write every trained-but-unsaved champion (sessions and the
+    // main run) to its slot file, so the design's skills are saved with it.
+    void saveSlotNetworks(const std::string& designFile);
     void watchSessionInMain(int id);                // closes the window, views the session
     // Draws session `id` (its leader, or its best's replay) into `r` (UI px).
     void drawSessionView(int id, bool replay, const UIRect& r);
@@ -341,6 +348,8 @@ private:
     TerrainDesign _terrain = TerrainDesign::flatDefault();
     std::string _terrainFile;
     std::string _networkFile;   // last network saved/loaded (design link)
+    std::string _designFileOnDisk;  // file the design was last loaded from / saved to ("" = untitled)
+    int _mainSavedVersion = -1;     // _simRunner champion version already written to its slot
     bool _terrainRandomize = false;
     bool _terrainEdit = false;
     TerrainSel _tsel = TerrainSel::None;
@@ -447,6 +456,30 @@ private:
     void drawHoverHighlight();
     void drawPartHandles();
     void drawDragLabel();                           // UI pass
+
+public:
+    // Move-drag snapping to other parts' sides (editor_snap.cpp); Alt drags freely.
+    struct SnapBox { double minX = 0, maxX = 0, minY = 0, maxY = 0; };   // design coords
+private:
+    struct SnapGuide { int axis; double at, from, to; };   // axis 0: line x = at, y from..to
+    struct SnapGap { int axis = -1; int dSide = 0, tSide = 0; double a = 0, b = 0, across = 0, value = 0; }; // a..b along axis; sides 0 = min, 1 = max
+    std::vector<SnapBox> _snapTargets;   // every part not being dragged, at drag start
+    SnapBox _snapDragBox;                // dragged part(s) at drag start
+    bool _snapHasBox = false;
+    bool _snapFree = false;              // Alt held at the last update
+    bool _snapStarted = false;           // moved past the click threshold
+    std::vector<SnapGuide> _snapGuides;
+    SnapGap _snapGap[2];
+    double snapStep() const;             // gap step for the current zoom
+    bool snapDisabled() const;
+    void beginSnap();                    // after the drag-start state is captured
+    Vec2 snapMove(Vec2 rawDelta);        // snapped drag delta
+    bool snapShowing() const;
+    bool snapPointDrag() const;          // dragging a joint anchor / attachment
+    void drawSnapGuides();               // design space
+    void drawSnapLabels();               // UI pass
+    std::string moveDragLabel() const;
+    Vec2 designToUi(Vec2 p) const;
 
     // Window size
     int _winW=1000, _winH=700;
