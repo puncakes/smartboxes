@@ -1,6 +1,7 @@
 #include "physics/physics.h"
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 
 namespace mech {
 
@@ -40,6 +41,21 @@ double Body::area() const {
     }
     }
     return 0.0;
+}
+
+static std::mutex& worldTableMutex() {
+    static std::mutex m;
+    return m;
+}
+
+static int& liveWorlds() {   // guarded by worldTableMutex()
+    static int n = 0;
+    return n;
+}
+
+int PhysicsWorld::liveCount() {
+    std::lock_guard<std::mutex> lk(worldTableMutex());
+    return liveWorlds();
 }
 
 static double wrapPi(double a) {
@@ -172,14 +188,22 @@ PhysicsWorld::PhysicsWorld(int workerCount) {
     def.gravity = b2Vec2{(float)gravity.x, (float)gravity.y};
     // 6 substeps matches the old engine's 6*substep stepping.
     def.enableSleep = true;
-    _worldId = b2CreateWorld(&def);
+    {
+        // Box2D keeps a global world table: creation/destruction must not race
+        // (editor training sessions build worlds on their own threads).
+        std::lock_guard<std::mutex> lk(worldTableMutex());
+        _worldId = b2CreateWorld(&def);
+        ++liveWorlds();
+    }
     _worldValid = true;
 
 }
 
 PhysicsWorld::~PhysicsWorld() {
     if (_worldValid && b2World_IsValid(_worldId)) {
+        std::lock_guard<std::mutex> lk(worldTableMutex());
         b2DestroyWorld(_worldId);
+        --liveWorlds();
     }
     _worldId = {};
     _worldValid = false;

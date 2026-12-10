@@ -172,9 +172,14 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button,int action,in
             return true;
         }
     }
-    if (editor.isSimRunning()) return false;
+    // While a run is shown only run-related buttons work (sessions, Skills & Sessions, save best).
+    const bool running = editor.isSimRunning();
+    auto runButton = [](const std::string& id) {
+        return id.rfind("act:ses:", 0) == 0 || id == "act:skills" || id == "act:saveToTarget";
+    };
 
     for (auto& f : lyt.fields) {
+        if (running) break;
         if (f.rect.contains(mx, uiY)) {
             bool alreadyActive = editor.isEditingField() && editor.getEditFieldName()==f.name && editor.getEditPartId()==f.partId;
             if (!alreadyActive) editor.beginEditField(f.name, f.value, f.partId, false);
@@ -183,12 +188,14 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button,int action,in
         }
     }
     for (auto& r : lyt.rows) {
+        if (running) break;
         if (r.rect.contains(mx, uiY)) {
             editor.select(r.type, r.id);
             return true;
         }
     }
     for (auto& b : lyt.buttons) {
+        if (running && !runButton(b.id)) continue;
         if (b.rect.contains(mx, uiY)) {
             if (b.id.rfind("act:",0)==0) {
                 editor.designAction(b.id.substr(4));

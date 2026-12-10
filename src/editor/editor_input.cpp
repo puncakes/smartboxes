@@ -443,6 +443,7 @@ void Editor::onKey(int key, int scancode, int action, int mods){
     if (key==GLFW_KEY_ESCAPE){
         if (_uiManager.getOpenMenu()!=OpenMenu::None){ _uiManager.closeMenu(); return; }
         if (!_pickParentSlot.empty() || !_parentChooser.empty()){ _pickParentSlot.clear(); _parentChooser.clear(); return; }
+        if (_sessions.focused() && _simRunner.isRunning()){ backToDesign(); return; }   // viewed session keeps training
         if (_selType==SelType::MultiPart) { clearMultiSelection(); select(SelType::None,-1); return; }
         select(SelType::None,-1); _tool=Tool::Select; _jointFirstBody=-1; return;
     }
@@ -455,6 +456,7 @@ void Editor::onKey(int key, int scancode, int action, int mods){
     if (key==GLFW_KEY_X) { _tool=Tool::AddSensor; }
     if (key==GLFW_KEY_Y) { _tool=Tool::AddRaySensor; }
     if (key==GLFW_KEY_H) { resetCamera(); }
+    if (key==GLFW_KEY_K && action==GLFW_PRESS) { openSkillTrainer(); return; }
     if (key==GLFW_KEY_P && action==GLFW_PRESS) { togglePreview(); }
     if (key==GLFW_KEY_L && action==GLFW_PRESS) { cyclePreviewMode(); }
 }

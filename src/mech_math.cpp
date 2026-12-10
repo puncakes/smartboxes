@@ -1,5 +1,5 @@
 #include "mech_math.h"
 
 namespace mech {
-Rng rng;
+thread_local Rng rng;
 } // namespace mech

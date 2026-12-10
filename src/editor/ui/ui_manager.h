@@ -8,6 +8,7 @@
 #include "editor/ui/ui_file_dialog.h"
 #include "editor/ui/ui_confirm_dialog.h"
 #include "editor/ui/ui_fitness_editor.h"
+#include "editor/ui/ui_skill_trainer.h"
 #include "editor/ui/ui_render_panel.h"
 #include "editor/ui/text_edit.h"
 #include <string>
@@ -48,6 +49,12 @@ public:
     void showTerrainSaveDialog() { _openMenu = OpenMenu::None; _fileDialog.show(true, FileDialogPurpose::Terrain); }
     void showTerrainLoadDialog() { _openMenu = OpenMenu::None; _fileDialog.show(false, FileDialogPurpose::Terrain); }
     void showFitnessEditor() { _openMenu = OpenMenu::None; applyEditBuffer(); _fitnessEditor.show(); }
+    // Skills & Sessions window; `select` preselects a row (see Editor::openSkillTrainer).
+    void showSkillTrainer(const std::string& select) { _openMenu = OpenMenu::None; _skillTrainer.show(select); }
+    void hideSkillTrainer() { _skillTrainer.hide(); _reopenSkillTrainer = false; }
+    bool isSkillTrainerVisible() const { return _skillTrainer.isVisible(); }
+    // Fitness editor opened from the Skills & Sessions window: reopen it after.
+    void editFitnessFromSkillTrainer() { _skillTrainer.hide(); _reopenSkillTrainer = true; showFitnessEditor(); }
     bool isDialogVisible() const { return _fileDialog.isVisible(); }
     // Unsaved-changes prompt; the choice is routed to Editor::resolveUnsavedPrompt.
     void showUnsavedPrompt(const std::string& message) { _openMenu = OpenMenu::None; applyEditBuffer(); _confirmDialog.show(message); }
@@ -56,7 +63,7 @@ public:
 
     // Editing field (properties)
     bool isEditingField() const { return _editingField; }
-    bool isEditingAny() const { return _editingField || _fileDialog.isVisible() || _fitnessEditor.isVisible() || _confirmDialog.isVisible(); }
+    bool isEditingAny() const { return _editingField || _fileDialog.isVisible() || _fitnessEditor.isVisible() || _skillTrainer.isVisible() || _confirmDialog.isVisible(); }
     const std::string& getEditFieldName() const { return _editFieldName; }
     TextEdit& fieldEdit() { return _edit; }
     int getEditPartId() const { return _editPartId; }
@@ -102,6 +109,8 @@ private:
     std::string _networkSlot; // controller slot the open network dialog is for ("" = seed / champion)
     ConfirmDialog _confirmDialog;
     FitnessEditor _fitnessEditor;
+    SkillTrainer _skillTrainer;
+    bool _reopenSkillTrainer = false;
 
     bool _editingField = false;
     std::string _editFieldName;
@@ -115,6 +124,8 @@ private:
     RenderPanel _renderPanel;
     RightTab _rightTab = RightTab::Robot;
     static constexpr int kRightTabCount = 4;
+    static const char* const kTabNames[kRightTabCount];
+    double _tabScale = 1.0;   // tab label scale (shrinks to fit the tabs)
     UIRect _tabRects[kRightTabCount]{};
     bool _wasRunning = false;
     RightTab _tabBeforeRun = RightTab::Robot;

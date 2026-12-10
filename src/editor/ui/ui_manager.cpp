@@ -212,6 +212,16 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
     if (_fitnessEditor.isVisible() && _editor){
         return _fitnessEditor.handleMouseButton(*_editor, button, action, mods, mx, my, lm);
     }
+    if (_skillTrainer.isVisible() && _editor){
+        return _skillTrainer.handleMouseButton(*_editor, button, action, mods, mx, my, lm);
+    }
+
+    // Status bar: "N sessions training" opens the Skills & Sessions window.
+    if (button == GLFW_MOUSE_BUTTON_LEFT && isPress && _statusBar.sessionsRect.w > 0 &&
+        _statusBar.sessionsRect.contains(mx, lm.winH - my) && _openMenu == OpenMenu::None) {
+        _editor->openSkillTrainer();
+        return true;
+    }
 
     // Top bar + dropdown. A click outside an open dropdown closes it and falls through.
     if (_menuBar.handleMouseButton(*_editor, button,action,mx,my,lm,_openMenu)){
@@ -319,6 +329,9 @@ bool UIManager::onKey(int key,int scancode,int action,int mods){
     if (_fitnessEditor.isVisible() && _editor){
         return _fitnessEditor.handleKey(*_editor, key, mods, _renderer ? _renderer->window() : nullptr);
     }
+    if (_skillTrainer.isVisible() && _editor){
+        return _skillTrainer.handleKey(*_editor, key, mods, _renderer ? _renderer->window() : nullptr);
+    }
 
     if (_editingField){
         // Let save/open shortcuts through after committing the value.
@@ -357,6 +370,9 @@ bool UIManager::onChar(unsigned int cp){
     if (_fitnessEditor.isVisible()){
         return _fitnessEditor.handleChar(cp);
     }
+    if (_skillTrainer.isVisible() && _editor){
+        return _skillTrainer.handleChar(*_editor, cp);
+    }
     if (_editingField){
         if (_edit.handleChar(cp)) updateFieldValidity();
         return true;
@@ -371,6 +387,7 @@ bool UIManager::onScroll(double xoff,double yoff){
         if (_confirmDialog.isVisible()) return true;
         if (_fileDialog.isVisible()) return _fileDialog.handleScroll(yoff, mx, my, layout());
         if (_fitnessEditor.isVisible() && _editor) return _fitnessEditor.handleScroll(*_editor, yoff, mx, my, layout());
+        if (_skillTrainer.isVisible() && _editor) return _skillTrainer.handleScroll(*_editor, yoff, mx, my, layout());
         if (_libraryPanel.handleScroll(xoff,yoff,mx,my,layout())) return true;
         LayoutMetrics lm = layout();
         if (_editor && mx >= lm.rightPanelX0() && lm.winH - my >= lm.statusH() && lm.winH - my < lm.rightContentTop()) {
@@ -405,14 +422,25 @@ bool UIManager::onCursorPos(double mx,double my){
     return _renderPanel.handleCursor(mx, layout(), _editor->renderSettings());
 }
 
+const char* const UIManager::kTabNames[UIManager::kRightTabCount] = {"Robot", "Train", "Terrain", "Render"};
+
 void UIManager::layoutRightTabs(const LayoutMetrics& lm){
     double pad = lm.hPct(3);
     // Tabs start after the collapse button at the panel's left edge.
     double x = lm.rightPanelX0() + lm.panelButtonSize() + lm.hPct(8);
-    double w = (lm.rightPanelX0() + lm.rightPanelW() - lm.wPct(8) - x - pad * (kRightTabCount - 1)) / kRightTabCount;
+    const double avail = lm.rightPanelX0() + lm.rightPanelW() - lm.wPct(8) - x - pad * (kRightTabCount - 1);
+    // Widths follow the labels; the font shrinks when they don't fit.
+    const double fs = Style::FontBody * lm.uiScale, margin = 6.0;
+    double textW[kRightTabCount], total = 0.0;
+    for (int i = 0; i < kRightTabCount; ++i) { textW[i] = measureText(kTabNames[i], fs); total += textW[i]; }
+    _tabScale = lm.uiScale * std::min(1.0, (avail - margin * kRightTabCount) / std::max(1.0, total));
     double y = lm.rightContentTop() + pad;
     double h = lm.rightTabH() - 2*pad;
-    for (int i = 0; i < kRightTabCount; ++i) _tabRects[i] = UIRect{ x + i * (w + pad), y, w, h };
+    for (int i = 0; i < kRightTabCount; ++i) {
+        const double w = avail * textW[i] / std::max(1.0, total);
+        _tabRects[i] = UIRect{ x, y, w, h };
+        x += w + pad;
+    }
 }
 
 void UIManager::render(){
@@ -451,9 +479,8 @@ void UIManager::render(){
     _wasRunning = running;
     if (!lm.rightCollapsed) {
         layoutRightTabs(lm);
-        static const char* kTabNames[kRightTabCount] = {"Robot", "Train", "Terrain", "Render"};
         for (int i = 0; i < kRightTabCount; ++i)
-            ui::drawToggle(*_renderer, _tabRects[i], kTabNames[i], _rightTab == (RightTab)i, lm.uiScale, lm.winH);
+            ui::drawToggle(*_renderer, _tabRects[i], kTabNames[i], _rightTab == (RightTab)i, _tabScale, lm.winH);
         drawUILine(*_renderer, lm.rightPanelX0(), lm.rightContentTop(), lm.winW, lm.rightContentTop(), Color{0.22, 0.23, 0.28});
         if (_rightTab == RightTab::Render) _renderPanel.render(*_renderer, lm, _editor->renderSettings(), !_editor->uiModalOpen());
         else _propertiesPanel.render(*_renderer, lm, *_editor, _rightTab);
@@ -466,6 +493,11 @@ void UIManager::render(){
     if (_openMenu!=OpenMenu::None){
         _menuBar.renderDropdown(*_renderer, lm, _openMenu, _editor->isSimRunning());
     }
+    if (_reopenSkillTrainer && !_fitnessEditor.isVisible() && !_fileDialog.isVisible()) {
+        _reopenSkillTrainer = false;
+        _skillTrainer.show("");
+    }
+    if (_skillTrainer.isVisible()) _skillTrainer.render(*_renderer, lm, *_editor);
     if (_fitnessEditor.isVisible()) _fitnessEditor.render(*_renderer, lm, *_editor);
     if (_fileDialog.isVisible()) _fileDialog.render(*_renderer, lm);
     if (_confirmDialog.isVisible()) _confirmDialog.render(*_renderer, lm);

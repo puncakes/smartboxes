@@ -14,5 +14,7 @@ const char* renderWidgetHelp(const std::string& widgetId);
 // Fitness-editor footer buttons ("stopOnFall", "save", "load", "reset", "close",
 // "remove", "enable") and presets ("preset:Walk 1m/s").
 const char* fitnessButtonHelp(const std::string& key);
+// Skills & Sessions window widgets ("train", "flip", "autoSave", ...); shown in its help strip.
+const char* skillTrainerHelp(const std::string& id);
 
 } // namespace mech

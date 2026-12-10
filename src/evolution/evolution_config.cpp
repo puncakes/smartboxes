@@ -6,10 +6,12 @@
 
 namespace mech {
 
-std::string trainingParamsToJson(const EvolutionConfig& c) {
+std::string trainingParamsToJson(const EvolutionConfig& c, bool withGravity) {
     std::ostringstream o;
     o << "{\n"
-      << "  \"strategy\": \"" << strategyName(c.strategy) << "\",\n"
+      << "  \"strategy\": \"" << strategyName(c.strategy) << "\",\n";
+    if (withGravity) o << "  \"gravityY\": " << c.gravity.y << ",\n";
+    o
       << "  \"population\": " << c.population << ",\n"
       << "  \"duration\": " << c.duration << ",\n"
       << "  \"timeStep\": " << c.timeStep << ",\n"
@@ -32,6 +34,7 @@ bool trainingParamsFromJson(const std::string& text, EvolutionConfig& c) {
     auto flag = [&](const char* k, bool def) { return toInt(extractValue(text, k), def ? 1 : 0) != 0; };
     const std::string s = extractValue(text, "strategy");
     if (!s.empty()) c.strategy = strategyFromString(s);
+    c.gravity.y = num("gravityY", c.gravity.y);
     c.population = std::max(2, toInt(extractValue(text, "population"), c.population));
     c.duration = std::max(0.5, num("duration", c.duration));
     c.timeStep = std::clamp(num("timeStep", c.timeStep), 1.0 / 1000.0, 0.1);

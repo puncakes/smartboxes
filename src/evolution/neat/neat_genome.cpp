@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <stack>
 #include <cmath>
+#include <mutex>
 
 namespace mech {
 
@@ -13,6 +14,14 @@ namespace mech {
 int NEATGenome::CurrentInnovation = 0;
 std::unordered_map<ConnectionKey, int, ConnectionKeyHash> NEATGenome::ConnectionHistory;
 std::unordered_map<int, NodeGeneRecord> NEATGenome::NodeHistory;
+
+// The innovation registry above is process-wide; concurrent training sessions
+// (editor background threads) mutate genomes at the same time, so every access
+// goes through this lock. Recursive: mutateAddConnection -> mutateCreateConnection.
+static std::recursive_mutex& innovationMutex() {
+    static std::recursive_mutex m;
+    return m;
+}
 
 // ---------- helpers ----------
 // Both lists are sorted by innovation id, so binary search. lower_bound returns
@@ -48,6 +57,7 @@ NEATGenome::NEATGenome(std::vector<NodeGene> nodes, std::vector<ConnectionGene> 
 }
 
 void NEATGenome::initialize() {
+    std::lock_guard<std::recursive_mutex> innovationLock(innovationMutex());
     // Input nodes
     for (int i = 0; i < inputCount; i++) {
         NodeGene n = createNodeGene(CurrentInnovation++, NodeType::Input);
@@ -105,6 +115,7 @@ void NEATGenome::initialize() {
 }
 
 void NEATGenome::claimFreshInnovations() {
+    std::lock_guard<std::recursive_mutex> innovationLock(innovationMutex());
     std::vector<int> ids;
     ids.reserve(nodeList.size() + connectionList.size());
     for (const auto& n : nodeList) ids.push_back(n.innovationIndex);
@@ -300,6 +311,7 @@ bool NEATGenome::mutateWeights() {
 }
 
 bool NEATGenome::mutateAddNode() {
+    std::lock_guard<std::recursive_mutex> innovationLock(innovationMutex());
     if (connectionList.empty()) return false;
 
     int index = rng.nextInt(0, (int)connectionList.size());
@@ -387,6 +399,7 @@ bool NEATGenome::mutateAddNode() {
 }
 
 bool NEATGenome::mutateAddConnection() {
+    std::lock_guard<std::recursive_mutex> innovationLock(innovationMutex());
     if (nodeList.size() < 3) return false;
 
     int nodeCount = (int)nodeList.size();
@@ -421,6 +434,7 @@ bool NEATGenome::mutateAddConnection() {
 }
 
 bool NEATGenome::mutateCreateConnection(NodeGene& srcNode, NodeGene& destNode) {
+    std::lock_guard<std::recursive_mutex> innovationLock(innovationMutex());
     ConnectionKey key{srcNode.innovationIndex, destNode.innovationIndex};
     double limit = std::sqrt(6.0 / std::max(1, inputCount + outputCount));
     ConnectionGene cg;

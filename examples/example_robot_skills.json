@@ -29,7 +29,7 @@
         "version": 1,
         "stopOnFall": 1,
         "terms": [
-          {"type": "forward_distance", "enabled": 1, "weight": 2, "param": 0},
+          {"type": "move_right", "enabled": 1, "weight": 2, "param": 0},
           {"type": "fall_penalty", "enabled": 1, "weight": -5, "param": 0.6}
         ]
       }},
@@ -48,7 +48,7 @@
     "version": 1,
     "stopOnFall": 0,
     "terms": [
-      {"type": "forward_distance", "enabled": 1, "weight": 2, "param": 0},
+      {"type": "move_right", "enabled": 1, "weight": 2, "param": 0},
       {"type": "max_height", "enabled": 1, "weight": 3, "param": 0}
     ]
   }

@@ -16,29 +16,6 @@ namespace mech {
 
 namespace {
 
-// Slot specs used by "act:" buttons and the slot file dialog:
-// "<sub>:single", "<sub>:master", "<sub>:skill:<k>".
-std::string slotSpec(const TrainTarget& t) {
-    std::string s = std::to_string(t.subsystem) + ":";
-    switch (t.role) {
-        case TrainTarget::Role::Single: return s + "single";
-        case TrainTarget::Role::Master: return s + "master";
-        case TrainTarget::Role::Skill:  return s + "skill:" + std::to_string(t.skill);
-    }
-    return s + "single";
-}
-bool parseSlot(const std::string& spec, TrainTarget& t) {
-    const size_t c = spec.find(':');
-    if (c == std::string::npos) return false;
-    t = TrainTarget{};
-    t.subsystem = std::atoi(spec.c_str());
-    const std::string role = spec.substr(c + 1);
-    if (role == "single") t.role = TrainTarget::Role::Single;
-    else if (role == "master") t.role = TrainTarget::Role::Master;
-    else if (role.rfind("skill:", 0) == 0) { t.role = TrainTarget::Role::Skill; t.skill = std::atoi(role.c_str() + 6); }
-    else return false;
-    return true;
-}
 
 Vec2 attachPos(const DesignPart& part, Vec2 localOffset) { return part.pos + localOffset.rotated(part.angle); }
 
@@ -49,6 +26,8 @@ void subsystemColor(int index, double& r, double& g, double& b) {
     const auto& c = kCol[index % 6];
     r = c[0]; g = c[1]; b = c[2];
 }
+
+} // namespace
 
 // Path for a slot that has none yet: next to the design, in "<design>_networks/".
 std::string defaultSlotPath(const RobotDesign& d, const std::string& designFile, const TrainTarget& t) {
@@ -63,7 +42,6 @@ std::string defaultSlotPath(const RobotDesign& d, const std::string& designFile,
     return (p.parent_path() / (p.stem().string() + "_networks") / (leaf + ".json")).generic_string();
 }
 
-} // namespace
 
 // ---------------------------------------------------------------------------
 // Train target + per-skill fitness
@@ -136,7 +114,7 @@ std::string Editor::slotFile(const TrainTarget& slot) const {
 
 void Editor::setSlotFile(const std::string& spec, const std::string& path, bool save) {
     TrainTarget slot;
-    if (!parseSlot(spec, slot)) return;
+    if (!parseSlotSpec(spec, slot)) return;
     DesignSubsystem* s = _design.findSubsystem(slot.subsystem);
     if (!s) return;
     std::string* dst = slot.role == TrainTarget::Role::Single ? &s->network
@@ -174,6 +152,7 @@ void Editor::saveChampionToTarget() {
 }
 
 void Editor::watchTarget() {
+    if (!_simRunner.isRunning()) backToDesign();
     const std::string path = slotFile(_trainTarget);
     if (path.empty() || !networkFileExists(path)) { showToast("Nothing to watch: the target has no trained network"); return; }
     std::string err;
@@ -184,6 +163,7 @@ void Editor::watchTarget() {
     cfg.gravity = Vec2(0, _simParams.gravityY);
     _simRunner.setTerrain(_terrain);
     _simRunner.setTrainTarget(_trainTarget);
+    if (!fitMainRunToWorldBudget(cfg)) return;
     _simRunner.startPlayback(_design, cfg, std::move(net));
     if (!_simRunner.isRunning() && !_simRunner.lastError().empty()) showToast(_simRunner.lastError());
 }
@@ -265,7 +245,7 @@ bool Editor::controllerAction(const std::string& a) {
     }
     if (starts("train:")) {
         TrainTarget t;
-        if (parseSlot(a.substr(6), t)) {
+        if (parseSlotSpec(a.substr(6), t)) {
             setTrainTarget(t);
             if (_trainTarget == t) {
                 _uiManager.showTab(RightTab::Train);
@@ -279,7 +259,7 @@ bool Editor::controllerAction(const std::string& a) {
     if (starts("slotLoad:")) { _uiManager.showNetworkSlotDialog(a.substr(9), false); return true; }
     if (starts("slotClear:")) {
         TrainTarget t;
-        if (!parseSlot(a.substr(10), t)) return true;
+        if (!parseSlotSpec(a.substr(10), t)) return true;
         if (DesignSubsystem* s = _design.findSubsystem(t.subsystem)) {
             if (t.role == TrainTarget::Role::Single) s->network.clear();
             else if (t.role == TrainTarget::Role::Master) s->master.clear();
@@ -302,7 +282,8 @@ bool Editor::controllerAction(const std::string& a) {
         sel->mode = sel->mode == DesignSubsystem::Mode::Single ? DesignSubsystem::Mode::Switched : DesignSubsystem::Mode::Single;
         if (sel->mode == DesignSubsystem::Mode::Switched && sel->skills.empty()) {
             // A switched controller starts with its single network as the first skill.
-            sel->skills.push_back(DesignSkill{"skill1", sel->network, ""});
+            sel->skills.push_back(DesignSkill{"skill1", sel->network, "", sel->ctrlSetup});
+            sel->ctrlSetup = SlotSetup{};
         }
         setTrainTarget(_trainTarget);
         return true;
@@ -321,7 +302,7 @@ bool Editor::controllerAction(const std::string& a) {
     }
     if (a == "skillAdd") {
         deactivateSkillFitness(true);
-        sel->skills.push_back(DesignSkill{"skill" + std::to_string(sel->skills.size() + 1), "", ""});
+        sel->skills.push_back(DesignSkill{"skill" + std::to_string(sel->skills.size() + 1), "", "", SlotSetup{}});
         setTrainTarget(_trainTarget);
         return true;
     }
@@ -343,7 +324,7 @@ bool Editor::controllerActionOn(const std::string& a, bool& on) const {
     const DesignSubsystem* sel = _selType == SelType::Subsystem ? _design.findSubsystem(_selId) : nullptr;
     if (a.rfind("train:", 0) == 0) {
         TrainTarget t;
-        on = parseSlot(a.substr(6), t) && t == _trainTarget;
+        on = parseSlotSpec(a.substr(6), t) && t == _trainTarget;
         return true;
     }
     if (!sel) return false;

@@ -10,7 +10,18 @@ namespace mech {
 
 void Editor::render(){
     if (_renderDirty){ _render.save(RenderSettings::kDefaultFile); _renderDirty = false; }
-    if (_simRunner.isRunning()) _simRunner.step(_simRunner.config().timeStep);
+    if (_simRunner.isRunning()) {
+        TrainingSession* viewed = _sessions.focused();
+        if (viewed && viewed->speed() == TrainingSession::Speed::Fast && !viewed->paused()) {
+            // A fast session keeps training fast while watched: steps for ~12 ms a frame.
+            const double t0 = glfwGetTime();
+            do { _simRunner.stepBatch(8); }
+            while (_simRunner.isRunning() && glfwGetTime() - t0 < 0.012);
+        } else if (!(viewed && viewed->paused())) {
+            _simRunner.step(_simRunner.config().timeStep);
+        }
+    }
+    if (TrainingSession* viewed = _sessions.focused()) viewed->afterForegroundStep(_simRunner);
     updateTrail();
     // Only simulate the champion replay when it's actually on screen.
     if (_previewVisible && _previewMode == PreviewMode::Replay)
@@ -48,6 +59,7 @@ void Editor::render(){
     _uiManager.render();
     drawDragLabel();
     drawSkillLabels();
+    drawSessionBanner();
     _renderer.popUI();
     if (_shotCapture){
         saveScreenshot(_shotPath);

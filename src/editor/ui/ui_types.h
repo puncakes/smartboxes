@@ -126,11 +126,11 @@ struct SimParams {
     double maxMotorSpeed = 8.0;
     double maxForce = 60.0;
 
-    EvoStrategyType strategy = EvoStrategyType::NEAT;
+    EvoStrategyType strategy = EvoStrategyType::OpenAI_ES;   // default for new runs
 
     // OpenAI-ES specific UI state
     double esLearningRate = 0.02;
-    double esSigma = 0.02;
+    double esSigma = 0.1;
     double esWeightDecay = 0.005;
     bool esMirrored = true;
     bool esUseAdam = true;

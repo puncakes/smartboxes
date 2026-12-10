@@ -88,7 +88,7 @@ const char* fieldHelp(const std::string& name) {
         {"simBreedPct", "Share (0-1) of each generation's new robots made by crossing two parents; the rest are mutated copies of one parent. Default 0.7."},
         {"simBreedPool", "Share (0-1) of each species, best first, that may be picked as parents. Lower = stronger selection, less diversity. Default 0.5."},
         {"esLearningRate", "OpenAI-ES step size: how far the parameters move each generation."},
-        {"esSigma", "OpenAI-ES exploration noise: standard deviation of the random parameter perturbations."},
+        {"esSigma", "OpenAI-ES exploration noise: standard deviation of the random parameter perturbations. Default 0.1; too small and every sample scores the same, so nothing is learned."},
         {"esWeightDecay", "OpenAI-ES L2 penalty pulling weights towards 0 each step."},
         {"esHiddenSize", "OpenAI-ES network: neurons in the single hidden layer."},
 
@@ -131,6 +131,11 @@ const char* buttonHelp(const std::string& id) {
     if (id.rfind("act:pickParent:", 0) == 0) return "Click a part in the canvas to use it (Esc cancels).";
     if (id.rfind("act:parent:", 0) == 0) return "Use this part. The item keeps its world position and direction.";
     if (id.rfind("delete", 0) == 0) return "Remove it from the design (Del key). Deleting a part also removes everything attached to it. Undo with Ctrl+Z.";
+    // Train tab: training sessions.
+    if (id == "act:skills") return "Open the Skills & Sessions window (K): every network of the robot, what it trains with, and the background training sessions.";
+    if (id == "act:ses:background") return "Keep this run training in a background session and go back to the editable design. Find it in Skills & Sessions.";
+    if (id == "act:ses:design") return "Go back to the editable design. The session you are watching keeps training in the background.";
+    if (id == "act:terrainMirror") return "Mirror the terrain so the course runs the other way (generated terrains keep dir=left in their settings).";
     // Controllers: slot buttons carry "<sub>:<role>" suffixes.
     if (id.rfind("act:train:", 0) == 0)
         return "Make this network the train target: the next Run evolves it while every other network of the robot stays frozen.";
@@ -241,6 +246,53 @@ const char* fitnessButtonHelp(const std::string& key) {
         {"preset:Default", "The original objective: Max Height x 10."},
     };
     auto it = kHelp.find(key);
+    return it == kHelp.end() ? nullptr : it->second;
+}
+
+} // namespace mech
+
+namespace mech {
+
+const char* skillTrainerHelp(const std::string& id) {
+    static const std::unordered_map<std::string, const char*> kHelp = {
+        {"ctrl", "Controller whose networks are listed. A robot can have several (Robot tab > Controllers); click for the next one."},
+        {"close", "Close this window (Esc). Background sessions keep training."},
+        {"net", "A network of this controller. Select it to see what it trains with and to start training it."},
+        {"ses", "A background training session. Select it to watch it live and control it."},
+        {"addSkill", "Add a skill to this controller. A controller with a single network becomes master + skills, and that network becomes skill 1."},
+        {"trainUntrained", "Start a background session for every skill that has no saved network yet (skills already training are skipped)."},
+        {"name", "Name of the skill: shown above the robot while it runs, and used in file names and --train-target."},
+        {"fitness", "Edit what this network is rewarded for. A skill has its own fitness; the master and a single network use the design's."},
+        {"terrainDesign", "Train this network on the design's terrain (the one in the editor when training starts)."},
+        {"terrainEditor", "Train this network on a copy of the terrain now in the editor (a generated terrain is kept as its settings, a saved one by file)."},
+        {"flip", "Mirror this network's course only, so the finish is on the other side of the spawn (Move Left / Move Right). Other networks and the editor's terrain keep their direction."},
+        {"trainSame", "Train this network with the Train tab's settings (strategy, population, generations, timing, gravity)."},
+        {"trainOwn", "Give this network its own training settings, starting from a copy of the Train tab's. Sessions use them when they start."},
+        {"trainStrategy", "Evolution strategy for this network: NEAT or OpenAI-ES. Its finer settings are copied from the Train tab."},
+        {"trainRandom", "Checked: a new terrain seed every generation (generated courses only), so the network does not learn one course by heart."},
+        {"trainPop", "Robots per generation for this network (2-1000)."},
+        {"trainGens", "Generations a session of this network runs (0 = until stopped)."},
+        {"trainDur", "Seconds each robot is simulated per generation (0.5-30)."},
+        {"trainStep", "Physics time step in seconds (0.005-0.1). Smaller is more accurate and slower."},
+        {"trainGrav", "Vertical gravity in m/s^2 for this network's training (negative = down)."},
+        {"train", "Train this network in a new background session. You keep editing meanwhile; every other network stays frozen."},
+        {"play", "Play the saved network in a background session (no training), with every other network frozen. Select the session to watch it."},
+        {"remove", "Remove this skill from the controller. Its network file stays on disk. Undo with Ctrl+Z."},
+        {"removeConfirm", "Click again to remove the skill."},
+        {"viewLive", "Show the best robot of the generation being simulated right now."},
+        {"viewReplay", "Replay the best robot found so far, from the start of its run."},
+        {"pause", "Pause or resume this session. A paused session keeps its population."},
+        {"stop", "End this run. The best network is kept, so you can still save it."},
+        {"restart", "Start this run again from scratch with the same settings. Frozen networks are re-read from their files."},
+        {"fast", "Checked: train as fast as the computer allows. Unchecked: real time, for watching."},
+        {"autoSave", "Save every new best network to this network's file as soon as it is found."},
+        {"save", "Save the best network found so far to this network's file now."},
+        {"watchMain", "Show this session full size in the main window; it keeps training there. Esc returns to the design."},
+        {"closeSession", "End this session and free its worlds. Save the best network first if you want to keep it."},
+        {"closeConfirm", "The best network is not saved. Click again to close the session anyway."},
+        {"gotoNet", "Select the network this session trains."},
+    };
+    auto it = kHelp.find(id);
     return it == kHelp.end() ? nullptr : it->second;
 }
 

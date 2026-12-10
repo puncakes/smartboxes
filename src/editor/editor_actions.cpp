@@ -170,6 +170,7 @@ void Editor::setParent(const std::string& slot, int partId){
 void Editor::designAction(const std::string& a){
     // Allowed while running (the Train tab shows it with the stats).
     if (a == "saveToTarget") { saveChampionToTarget(); return; }
+    if (sessionAction(a)) return;      // Train-tab session buttons (editor_sessions.cpp)
     if (_simRunner.isRunning()) return;
     if (controllerAction(a)) return;   // subsystems, skills, train target (editor_controllers.cpp)
     // Parent editing: "parentOpen:<slot>", "parent:<slot>:<id>", "pickParent:<slot>", "swapAB".

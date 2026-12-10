@@ -192,6 +192,7 @@ TerrainDesign generateTerrain(const GeneratorParams& params) {
         for (auto& p : surf.points) lowest = std::min(lowest, p.y);
     t.spawnX = 0.0;
     t.killY = lowest - 1.0;
+    if (params.mirror) t.mirrorX(t.spawnX);   // leftward course
     return t;
 }
 
@@ -218,6 +219,12 @@ bool parseGeneratorSpec(const std::string& spec, GeneratorParams& out, std::stri
             if (!terrainGenTypeFromString(v, p.type)) { setErr(err, "unknown terrain type '" + v + "'"); return false; }
             continue;
         }
+        if (k == "dir") {
+            if (v == "left") p.mirror = true;
+            else if (v == "right") p.mirror = false;
+            else { setErr(err, "dir must be left or right, got '" + v + "'"); return false; }
+            continue;
+        }
         if (end == v.c_str()) { setErr(err, "bad number for " + k + ": '" + v + "'"); return false; }
         if (k == "seed") p.seed = (uint64_t)std::max(0.0, num);
         else if (k == "difficulty" || k == "d") p.difficulty = std::max(0.0, num);
@@ -231,6 +238,7 @@ bool parseGeneratorSpec(const std::string& spec, GeneratorParams& out, std::stri
 std::string formatGeneratorSpec(const GeneratorParams& p) {
     std::ostringstream ss;
     ss << terrainGenTypeName(p.type) << ",seed=" << p.seed << ",difficulty=" << p.difficulty << ",length=" << p.length;
+    if (p.mirror) ss << ",dir=left";
     return ss.str();
 }
 

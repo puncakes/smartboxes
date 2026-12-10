@@ -10,14 +10,16 @@
 
 namespace mech {
 
-const Robot* Editor::liveLeader() const {
-    if (!_simRunner.isRunning()) return nullptr;
+const Robot* Editor::liveLeader(const SimulationRunner* runner) const {
+    const SimulationRunner& r0 = runner ? *runner : _simRunner;
+    if (!r0.isRunning()) return nullptr;
     const Robot* best = nullptr;
     double bestFit = -1e300;
-    for (auto& r : _simRunner.population())
+    for (auto& r : r0.population())
         if (r.fitness() > bestFit){ bestFit = r.fitness(); best = &r; }
     return best;
 }
+
 
 // Smallest preview window (UI px), and the grab band around its border.
 static constexpr double kPreviewMinW = 180.0, kPreviewMinH = 110.0, kPreviewGrab = 6.0;
@@ -89,9 +91,24 @@ void Editor::updatePreviewDrag(double mx, double uiY){
 void Editor::renderPreview(){
     _previewDrawn = false;
     if (!_previewVisible || !_simRunner.isRunning()) { _previewCamValid = false; return; }
-
     const bool replay = (_previewMode == PreviewMode::Replay);
     const Robot* robot = replay ? _replay.robot() : liveLeader();
+
+    // Title-strip text (drawn by renderPreviewChrome).
+    {
+        std::ostringstream oss;
+        oss << std::fixed << std::setprecision(2);
+        if (replay){
+            if (_simRunner.champion() && _replay.active())
+                oss << "Best gen " << _simRunner.championGeneration() << " | fit " << _simRunner.championFitness()
+                    << " | t " << std::setprecision(1) << _replay.time() << "/" << _simRunner.config().duration << "s";
+            else
+                oss << "Waiting for gen " << _simRunner.generation() << " to finish...";
+        } else {
+            oss << "Gen " << _simRunner.generation() << " | fit " << (robot ? robot->fitness() : 0.0);
+        }
+        _previewInfo = oss.str();
+    }
 
     _previewRect = previewRect();
     const UIRect& r = _previewRect;
@@ -99,25 +116,32 @@ void Editor::renderPreview(){
     const double viewH = r.h - titleH;
     if (r.w < 40 || viewH < 30) return;
     _previewDrawn = true;
+    drawRunView(_simRunner, robot, replay, UIRect{r.x, r.y, r.w, viewH}, _previewCam, _previewCamValid);
+}
 
+// One robot of a run (its leader, or a champion replay) in a small world view
+// at `r` (UI px), with a smoothly following camera. Used by the floating
+// preview and the Skills & Sessions window. Leaves the world projection set.
+void Editor::drawRunView(const SimulationRunner& run, const Robot* robot, bool replay, const UIRect& r,
+                         Vec2& cam, bool& camValid){
+    if (r.w < 20 || r.h < 20) return;
     // Smooth follow camera so leader switches glide instead of snapping.
     if (robot){
         if (auto* chest = robot->bodyById(robot->chestId())){
-            if (!_previewCamValid){ _previewCam = chest->position; _previewCamValid = true; }
-            else _previewCam = _previewCam + (chest->position - _previewCam) * 0.15;
+            if (!camValid){ cam = chest->position; camValid = true; }
+            else cam = cam + (chest->position - cam) * 0.15;
         }
     }
-
     const double halfH = 2.5;
-    const double halfW = halfH * (r.w / viewH);
-    const TerrainDesign& terrain = activeTerrain();
+    const double halfW = halfH * (r.w / r.h);
+    const TerrainDesign& terrain = run.isRunning() || run.champion() ? run.terrain() : activeTerrain();
     // Keep the ground in view: bottom edge at most ~0.9 m below the surface.
-    const double cx = _previewCam.x;
-    const double cy = std::max(_previewCam.y, terrain.heightAt(cx) + halfH - 0.9);
+    const double cx = cam.x;
+    const double cy = std::max(cam.y, terrain.heightAt(cx) + halfH - 0.9);
     const double left = cx - halfW, right = cx + halfW;
     const double bottom = cy - halfH, top = cy + halfH;
 
-    _renderer.pushSubViewport((int)r.x, (int)r.y, (int)r.w, (int)viewH, left, right, bottom, top);
+    _renderer.pushSubViewport((int)r.x, (int)r.y, (int)r.w, (int)r.h, left, right, bottom, top);
     _renderer.drawBox(Vec2(cx, cy), 0.0, halfW * 2.0, halfH * 2.0, 0.07, 0.08, 0.10, 1.0);
     _renderer.setDepthView(left, right, bottom, top, _render.depthEffects);
     _renderer.drawTerrainBackground(terrain, left, right, bottom, top, _render.alpha(RenderLayer::Ground));
@@ -126,7 +150,7 @@ void Editor::renderPreview(){
 
     if (robot){
         // Index only matters for the per-robot colour mode; the replay has none.
-        const auto& pop = _simRunner.population();
+        const auto& pop = run.population();
         int index = (!replay && !pop.empty()) ? (int)(robot - pop.data()) : 0;
         bool isDead = isRobotDead(*robot);
         _renderer.beginActors();   // mid-walkway in the 2.5D look
@@ -182,27 +206,12 @@ void Editor::renderPreviewChrome(){
     ui::drawToggle(_renderer, _previewReplayTab, "Replay", replay, lm.uiScale, _winH);
     ui::drawButton(_renderer, _previewCloseBtn, "x", false, lm.uiScale, _winH);
 
-    // Info line: right of the tabs in the title strip.
-    std::ostringstream oss;
-    oss << std::fixed << std::setprecision(2);
-    if (replay){
-        if (_simRunner.champion() && _replay.active())
-            oss << "Best gen " << _simRunner.championGeneration()
-                << " | fit " << _simRunner.championFitness()
-                << " | t " << std::setprecision(1) << _replay.time()
-                << "/" << _simRunner.config().duration << "s";
-        else
-            oss << "Waiting for gen " << _simRunner.generation() << " to finish...";
-    } else {
-        const Robot* lead = liveLeader();
-        oss << "Gen " << _simRunner.generation() << " | ";
-        oss << "fit " << (lead ? lead->fitness() : 0.0);
-    }
-    double infoX = _previewReplayTab.x + tabW + 2*pad;
+    const double infoX = _previewReplayTab.x + tabW + 2*pad;
+    // Info line: right of the tabs in the title strip (text built by renderPreview).
     double infoMaxW = _previewCloseBtn.x - pad - infoX;
     if (infoMaxW > 10){
         ui::drawLabel(_renderer, infoX, title.y + (titleH - 7*ts)*0.5, ts,
-                      ui::fitText(oss.str(), ts, infoMaxW), Color{0.78, 0.80, 0.88});
+                      ui::fitText(_previewInfo, ts, infoMaxW), Color{0.78, 0.80, 0.88});
     }
 }
 

@@ -16,6 +16,13 @@ namespace mech {
 
 
 
+// Per-generation result (evolvePopulation), for progress graphs.
+struct GenStats {
+    int generation = 0;     // the generation evaluated
+    double best = 0.0, mean = 0.0;
+    double champion = 0.0;  // best-ever (validated on procedural runs)
+};
+
 // Single unified runner that encapsulates "starting the simulation".
 // Used by both Simulation (program start / headless) and Editor
 // so ground creation, GA init, robot spawning and evolution are not duplicated.
@@ -23,6 +30,23 @@ class SimulationRunner {
 public:
     SimulationRunner() = default;
     ~SimulationRunner() = default;
+    // Movable: the editor swaps a training session's runner into its main view
+    // (robots point into heap-owned worlds, never back at the runner).
+    SimulationRunner(SimulationRunner&&) = default;
+    SimulationRunner& operator=(SimulationRunner&&) = default;
+
+    // Most physics worlds the population is spread over (Box2D allows 128 in
+    // total, shared by every runner of the process). Used by the next start.
+    void setWorldCap(int cap) { _worldCap = cap; }
+    int worldCap() const { return _worldCap; }
+    // Worlds the next start needs at most (population worlds + validation worlds).
+    int worldsNeeded(const EvolutionConfig& cfg) const;
+    // Quiet runners (background training sessions) print nothing.
+    void setQuiet(bool q) { _quiet = q; }
+    // Exchange saved seed networks (the seed stays with the editor's main view).
+    void swapSeed(SimulationRunner& other) { std::swap(_seed, other._seed); std::swap(_seedInfo, other._seedInfo); }
+    // best / mean / champion of every generation evaluated so far (cleared on start).
+    const std::vector<GenStats>& history() const { return _history; }
 
     // Start evolving a population of the given design. The runner owns its
     // physics worlds (a population is spread over several).
@@ -66,6 +90,10 @@ public:
     // Step one dt (evaluation + evolution timing); returns true if still running,
     // false if auto-stopped at generation limit.
     bool step(double dt);
+    // Fast stepping: up to maxSteps steps of config().timeStep in one parallel
+    // pass, never past the end of the generation (the step that ends it evolves,
+    // like step()). Fitness results match step() called that many times.
+    bool stepBatch(int maxSteps);
 
     // Fast batch for headless training (no rendering)
     void runGenerations(int count);
@@ -74,6 +102,8 @@ public:
     int generation() const { return _generation; }
     double genTime() const { return _genTime; }
     double totalTime() const { return _totalTime; }
+    // Robot steps simulated since the run started (population x physics steps; benchmarks).
+    long long robotSteps() const { return _robotSteps; }
     const EvolutionConfig& config() const { return _config; }
     EvolutionConfig& config() { return _config; }
 
@@ -115,6 +145,10 @@ public:
 
 private:
     bool _running = false;
+    int _worldCap = 64;
+    bool _quiet = false;
+    std::vector<GenStats> _history;
+    std::ostream& log() const;
     EvolutionConfig _config;
     RobotDesign _design; // copy for reset/rebuild
     int _inputCount = 20;
@@ -135,6 +169,7 @@ private:
     std::vector<Robot> _population;
 
     double _totalTime = 0.0;
+    long long _robotSteps = 0;
     double _genTime = 0.0;
     int _generation = 0;
 
@@ -163,8 +198,9 @@ private:
     void computeCountsFromDesign();
     bool prepareBrain(); // builds _brainTpl and the trainee counts; false = cannot start
     void rebuildPlayback();
-    // controllers + physics step for every world, worlds in parallel.
-    void stepWorlds();
+    // controllers + physics step for every world, worlds in parallel (each world
+    // runs `steps` steps in a row inside one parallel pass).
+    void stepWorlds(int steps = 1);
     bool allScoringStopped() const;
 };
 

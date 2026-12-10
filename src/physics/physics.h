@@ -161,6 +161,10 @@ public:
     // Legacy iteration counts (Box2D 3.x uses sub-step count in step() instead).
     int velocityIterations = 8, positionIterations = 3;
 
+    // Box2D worlds alive in the process (Box2D allows B2_MAX_WORLDS = 128).
+    static int liveCount();
+    static constexpr int kMaxLive = 128;
+
     std::vector<std::unique_ptr<Body>> bodies;
     std::vector<Joint> joints;
     std::vector<Thruster> thrusters;

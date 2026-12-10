@@ -51,29 +51,48 @@ ThreadPool::~ThreadPool() {
     for (auto& t : _workers) t.join();
 }
 
-void ThreadPool::runChunks() {
+void ThreadPool::runChunks(Job& job) {
     for (;;) {
-        const size_t begin = _next.fetch_add(_chunk, std::memory_order_relaxed);
-        if (begin >= _n) break;
-        (*_fn)(begin, std::min(begin + _chunk, _n));
+        const size_t begin = job.next.fetch_add(job.chunk, std::memory_order_relaxed);
+        if (begin >= job.n) break;
+        const size_t end = std::min(begin + job.chunk, job.n);
+        (*job.fn)(begin, end);
+        if (job.done.fetch_add(end - begin, std::memory_order_acq_rel) + (end - begin) == job.n) {
+            std::lock_guard<std::mutex> lk(_mutex); // pairs with the caller's wait
+            _done.notify_all();
+        }
     }
 }
 
+ThreadPool::Job* ThreadPool::acquire(unsigned long& epoch) {
+    std::lock_guard<std::mutex> lk(_mutex);
+    epoch = _epoch.load(std::memory_order_acquire);
+    const size_t m = _jobs.size();
+    for (size_t k = 0; k < m; ++k) {
+        Job* job = _jobs[(_rr + k) % m];
+        if (job->next.load(std::memory_order_relaxed) >= job->n) continue;
+        job->inside.fetch_add(1, std::memory_order_relaxed);   // under _mutex: the owner can't drop it now
+        _rr = (_rr + k + 1) % m;   // spread workers over the jobs
+        return job;
+    }
+    return nullptr;
+}
+
 void ThreadPool::workerLoop() {
-    unsigned long seen = 0;
     for (;;) {
+        if (_stop.load(std::memory_order_acquire)) return;
+        unsigned long seen = 0;
+        if (Job* job = acquire(seen)) {
+            runChunks(*job);
+            job->inside.fetch_sub(1, std::memory_order_release);
+            continue;
+        }
+        // Nothing to take: wait for the next job.
         auto ready = [&] { return _stop.load(std::memory_order_acquire) ||
-                                  _jobId.load(std::memory_order_acquire) != seen; };
+                                  _epoch.load(std::memory_order_acquire) != seen; };
         if (!spinFor(ready)) {
             std::unique_lock<std::mutex> lk(_mutex);
             _wake.wait(lk, ready);
-        }
-        if (_stop.load(std::memory_order_acquire)) return;
-        seen = _jobId.load(std::memory_order_acquire);
-        runChunks();
-        if (_busy.fetch_sub(1, std::memory_order_acq_rel) == 1) {
-            std::lock_guard<std::mutex> lk(_mutex); // pairs with the caller's wait
-            _done.notify_one();
         }
     }
 }
@@ -83,36 +102,38 @@ void ThreadPool::parallelFor(size_t n, size_t grain, const std::function<void(si
     grain = std::max<size_t>(grain, 1);
     const size_t maxChunks = (n + grain - 1) / grain;
 
-    // Serial fallback: no workers, too little work, or a job is already running
-    // (nested call from inside a chunk, or another thread using the pool).
-    std::unique_lock<std::mutex> submit(_submitMutex, std::try_to_lock);
-    if (_workers.empty() || maxChunks <= 1 || !submit.owns_lock()) {
+    // Serial fallback: no workers or too little work.
+    if (_workers.empty() || maxChunks <= 1) {
         fn(0, n);
         return;
     }
 
     // Aim for a few chunks per thread for load balancing, but never below grain.
     const size_t threads = (size_t)threadCount();
-    const size_t target = std::max(grain, n / (threads * 4));
+    Job job;
+    job.fn = &fn;
+    job.n = n;
+    job.chunk = std::max(grain, n / (threads * 4));
     {
         std::lock_guard<std::mutex> lk(_mutex);
-        _fn = &fn;
-        _n = n;
-        _chunk = target;
-        _next.store(0, std::memory_order_relaxed);
-        _busy.store((int)_workers.size(), std::memory_order_relaxed);
-        _jobId.fetch_add(1, std::memory_order_release); // publishes the fields above
+        _jobs.push_back(&job);
+        _epoch.fetch_add(1, std::memory_order_release);
     }
     _wake.notify_all();
 
-    runChunks(); // caller participates
+    runChunks(job); // caller participates (in its own job only)
 
-    auto finished = [&] { return _busy.load(std::memory_order_acquire) == 0; };
+    auto finished = [&] { return job.done.load(std::memory_order_acquire) == n; };
     if (!spinFor(finished)) {
         std::unique_lock<std::mutex> lk(_mutex);
         _done.wait(lk, finished);
     }
-    _fn = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(_mutex);
+        _jobs.erase(std::find(_jobs.begin(), _jobs.end(), &job));
+    }
+    // A worker may still be on its way out of the job (its last, empty fetch).
+    while (job.inside.load(std::memory_order_acquire) != 0) cpuRelax();
 }
 
 // ---------------------------------------------------------------------------

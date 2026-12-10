@@ -123,6 +123,17 @@ void TerrainDesign::instantiate(PhysicsWorld& world) const {
     }
 }
 
+void TerrainDesign::mirrorX(double about) {
+    auto mx = [about](double x) { return 2.0 * about - x; };
+    for (auto& s : surfaces) {
+        for (auto& p : s.points) p.x = mx(p.x);
+        std::reverse(s.points.begin(), s.points.end());   // keep polylines left to right
+    }
+    for (auto& o : obstacles) { o.pos.x = mx(o.pos.x); o.angle = -o.angle; }
+    spawnX = mx(spawnX);
+    if (hasFinish()) finishX = mx(finishX);
+}
+
 void TerrainDesign::regenerate() {
     if (!generator.enabled) return;
     const std::string keepTileset = tileset;
@@ -150,6 +161,7 @@ std::string TerrainDesign::toJson() const {
       << "  \"genSeed\": " << generator.seed << ",\n"
       << "  \"genLength\": " << generator.length << ",\n"
       << "  \"genDifficulty\": " << generator.difficulty << ",\n";
+    if (generator.mirror) o << "  \"genMirror\": 1,\n";
     o << "  \"surfaces\": [\n";
     for (size_t i = 0; i < surfaces.size(); ++i) {
         const auto& s = surfaces[i];
@@ -191,6 +203,7 @@ bool TerrainDesign::fromJson(const std::string& text, std::string* err) {
     t.generator.seed = (uint64_t)toDouble(extractValue(text, "genSeed"), 1.0);
     t.generator.length = toDouble(extractValue(text, "genLength"), 40.0);
     t.generator.difficulty = toDouble(extractValue(text, "genDifficulty"), 0.3);
+    t.generator.mirror = toInt(extractValue(text, "genMirror"), 0) != 0;
 
     forEachArrayObject(text, "surfaces", [&](const std::string& obj) {
         TerrainSurface s;

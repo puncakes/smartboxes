@@ -222,3 +222,30 @@ ControllerLayout trainTargetLayout(const RobotDesign& d, const TrainTarget& t) {
 }
 
 } // namespace mech
+
+namespace mech {
+
+std::string slotSpec(const TrainTarget& t) {
+    std::string s = std::to_string(t.subsystem) + ":";
+    switch (t.role) {
+        case TrainTarget::Role::Single: return s + "single";
+        case TrainTarget::Role::Master: return s + "master";
+        case TrainTarget::Role::Skill:  return s + "skill:" + std::to_string(t.skill);
+    }
+    return s + "single";
+}
+
+bool parseSlotSpec(const std::string& spec, TrainTarget& t) {
+    const size_t c = spec.find(':');
+    if (c == std::string::npos) return false;
+    t = TrainTarget{};
+    t.subsystem = std::atoi(spec.c_str());
+    const std::string role = spec.substr(c + 1);
+    if (role == "single") t.role = TrainTarget::Role::Single;
+    else if (role == "master") t.role = TrainTarget::Role::Master;
+    else if (role.rfind("skill:", 0) == 0) { t.role = TrainTarget::Role::Skill; t.skill = std::atoi(role.c_str() + 6); }
+    else return false;
+    return true;
+}
+
+} // namespace mech

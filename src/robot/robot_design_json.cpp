@@ -126,7 +126,7 @@ std::string RobotDesign::toJsonString() const {
         const DesignSubsystem& m = mainSub;
         const bool mainDefault = m.mode == defMain.mode && m.scope == defMain.scope && m.network.empty() &&
                                  m.master.empty() && m.skills.empty() && m.holdTime == defMain.holdTime &&
-                                 m.signalCount == 0 && m.readPeers.empty();
+                                 m.signalCount == 0 && m.readPeers.empty() && m.ctrlSetup.empty();
         if (!mainDefault) { oss << ",\n  \"main\": "; writeSubsystemJson(oss, m, "  "); }
         if (!subsystems.empty()) {
             oss << ",\n  \"subsystems\": [\n";
@@ -144,6 +144,23 @@ std::string RobotDesign::toJsonString() const {
 
 namespace {
 const char* kMemberKeys[kDesignItemKindCount] = {"ownParts", "ownJoints", "ownThrusters", "ownSensors", "ownRays", "ownScanners"};
+
+// `, "key": {...}`: an embedded JSON object, its later lines indented by `indent`.
+void writeEmbedded(std::ostream& oss, const std::string& key, const std::string& json, const std::string& indent) {
+    std::string obj = json;
+    while (!obj.empty() && isspace((unsigned char)obj.back())) obj.pop_back();
+    oss << ", \"" << key << "\": ";
+    for (char ch : obj) { oss << ch; if (ch == '\n') oss << indent; }
+}
+
+// A slot's own course / training keys, prefixed "skill" or "ctrl" (distinct
+// prefixes: first-match lookups on a subsystem must never see a skill's keys).
+void writeSlotSetup(std::ostream& oss, const SlotSetup& st, const std::string& pre, const std::string& indent) {
+    if (!st.terrain.empty()) oss << ", \"" << pre << "Terrain\":\"" << json::escape(st.terrain) << "\"";
+    if (!st.terrainGen.empty()) oss << ", \"" << pre << "TerrainGen\":\"" << json::escape(st.terrainGen) << "\"";
+    if (st.terrainFlip) oss << ", \"" << pre << "TerrainFlip\":1";
+    if (!st.trainingJson.empty()) writeEmbedded(oss, pre + "Training", st.trainingJson, indent);
+}
 }
 
 bool RobotDesign::itemExists(DesignItemKind k, int id) const {
@@ -178,18 +195,15 @@ void RobotDesign::writeSubsystemJson(std::ostream& oss, const DesignSubsystem& s
             for (size_t i = 0; i < ids.size(); ++i) oss << (i ? ", " : "") << ids[i];
             oss << "]";
         }
+    writeSlotSetup(oss, s.ctrlSetup, "ctrl", indent);
     if (!s.skills.empty()) {
         oss << ", \"skills\": [";
         for (size_t i = 0; i < s.skills.size(); ++i) {
             const DesignSkill& sk = s.skills[i];
             oss << (i ? "," : "") << "\n" << indent << "  {\"name\":\"" << json::escape(sk.name) << "\", \"network\":\""
                 << json::escape(sk.network) << "\"";
-            if (!sk.fitnessJson.empty()) {
-                std::string obj = sk.fitnessJson;
-                while (!obj.empty() && isspace((unsigned char)obj.back())) obj.pop_back();
-                oss << ", \"skillFitness\": ";
-                for (char ch : obj) { oss << ch; if (ch == '\n') oss << indent << "  "; }
-            }
+            writeSlotSetup(oss, sk.setup, "skill", indent + "  ");
+            if (!sk.fitnessJson.empty()) writeEmbedded(oss, "skillFitness", sk.fitnessJson, indent + "  ");
             oss << "}";
         }
         oss << "\n" << indent << "]";
@@ -216,6 +230,15 @@ static std::string dedentObject(const std::string& obj) {
     return out;
 }
 
+static SlotSetup readSlotSetup(const std::string& obj, const std::string& pre) {
+    SlotSetup st;
+    st.terrain = json::extractValue(obj, pre + "Terrain");
+    st.terrainGen = json::extractValue(obj, pre + "TerrainGen");
+    st.terrainFlip = json::toInt(json::extractValue(obj, pre + "TerrainFlip"), 0) != 0;
+    st.trainingJson = dedentObject(json::extractObject(obj, pre + "Training"));
+    return st;
+}
+
 static DesignSubsystem parseSubsystem(const std::string& obj, DesignSubsystem s) {
     using json::toDouble; using json::toInt;
     // Cut the skills array off so subsystem-level lookups cannot match inside it.
@@ -225,6 +248,7 @@ static DesignSubsystem parseSubsystem(const std::string& obj, DesignSubsystem s)
         DesignSkill sk;
         sk.name = json::extractValue(so, "name");
         sk.network = json::extractValue(so, "network");
+        sk.setup = readSlotSetup(so, "skill");
         sk.fitnessJson = dedentObject(json::extractObject(so, "skillFitness"));
         skills.push_back(sk);
     });
@@ -250,6 +274,7 @@ static DesignSubsystem parseSubsystem(const std::string& obj, DesignSubsystem s)
         s.members[k].clear();
         for (double v : json::parseNumberArray(head, kMemberKeys[k])) s.members[k].push_back((int)v);
     }
+    s.ctrlSetup = readSlotSetup(head, "ctrl");
     s.skills = std::move(skills);
     return s;
 }

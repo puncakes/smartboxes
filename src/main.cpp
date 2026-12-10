@@ -9,7 +9,9 @@
 #include "robot/robot_brain.h"
 #include <iostream>
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 
 using namespace mech;
 
@@ -54,6 +56,87 @@ static void printControllers(const RobotDesign& d) {
     std::cerr << "\n";
 }
 
+// --bench-sessions N: how fast N concurrent training sessions (the editor's
+// Skills & Sessions, Fast) simulate, against one runner with their total population.
+static int benchSessions(const RobotDesign& design, const TrainTarget& target, EvolutionConfig cfg,
+                         const TerrainDesign& terrain, int sessions, double seconds) {
+    using clock = std::chrono::steady_clock;
+    cfg.generations = 0;   // run until stopped
+    const int pop = cfg.population;
+    std::cout << "Benchmark: " << sessions << " sessions x population " << pop << " vs one runner of "
+              << sessions * pop << ", " << seconds << " s each, " << ThreadPool::sharedThreadCount() << " threads\n";
+
+    // One runner, like the main window (up to 64 worlds), stepped on this thread.
+    double singleRate = 0;
+    {
+        SimulationRunner r;
+        r.setQuiet(true);
+        r.setWorldCap(64);
+        r.setTerrain(terrain);
+        r.setTrainTarget(target);
+        EvolutionConfig big = cfg;
+        big.population = sessions * pop;
+        r.startPopulation(design, big);
+        if (!r.isRunning()) { std::cerr << "Cannot start: " << r.lastError() << "\n"; return 1; }
+        const auto t0 = clock::now();
+        double evolveSec = 0;   // steps that ended a generation (serial evolution + respawn)
+        const long long steps0 = r.robotSteps();
+        while (std::chrono::duration<double>(clock::now() - t0).count() < seconds) {
+            const int gen = r.generation();
+            const auto s0 = clock::now();
+            r.step(r.config().timeStep);
+            if (r.generation() != gen) evolveSec += std::chrono::duration<double>(clock::now() - s0).count();
+        }
+        const double wall = std::chrono::duration<double>(clock::now() - t0).count();
+        singleRate = (r.robotSteps() - steps0) / wall;
+        std::cout << "  one runner:  " << (long long)singleRate << " robot-steps/s, generation " << r.generation()
+                  << " (" << (long long)((r.robotSteps() - steps0) / std::max(1e-9, wall - evolveSec))
+                  << " while stepping; evolution " << (int)(100 * evolveSec / wall) << "% of the time)\n";
+    }
+
+    // N background sessions, each on its own thread.
+    double sesRate = 0;
+    {
+        SessionManager mgr;
+        std::vector<TrainingSession*> list;
+        for (int i = 0; i < sessions; ++i) {
+            TrainingSession::Setup s;
+            s.design = design;
+            s.target = target;
+            s.config = cfg;
+            s.terrain = terrain;
+            std::string err;
+            TrainingSession* ts = mgr.start("bench " + std::to_string(i + 1), std::move(s), TrainingSession::Speed::Fast, &err);
+            if (!ts) { std::cerr << "Cannot start session " << i + 1 << ": " << err << "\n"; return 1; }
+            list.push_back(ts);
+        }
+        // Time stepping only: wait until every session has built its population.
+        for (TrainingSession* ts : list)
+            while (ts->snapshot().state == SessionSnapshot::State::Starting) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        long long steps = 0;
+        for (TrainingSession* ts : list) { auto lk = ts->lockForUi(); steps -= ts->runner().robotSteps(); }
+        const auto t0 = clock::now();
+        std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
+        std::string gens;
+        int worlds = 0;
+        for (TrainingSession* ts : list) {
+            auto lk = ts->lockForUi();
+            steps += ts->runner().robotSteps();
+            worlds += ts->runner().worldCap();
+            gens += (gens.empty() ? "" : " ") + std::to_string(ts->runner().generation());
+            ts->runner().stop();
+        }
+        const double wall = std::chrono::duration<double>(clock::now() - t0).count();
+        sesRate = steps / wall;
+        std::cout << "  " << sessions << " sessions: " << (long long)sesRate << " robot-steps/s, generations " << gens
+                  << ", world caps total " << worlds << "\n";
+        SimulationRunner none;
+        mgr.clear(none);
+    }
+    std::cout << "  sessions / one runner = " << (singleRate > 0 ? sesRate / singleRate : 0) << "\n";
+    return 0;
+}
+
 int main(int argc, char** argv) {
     bool headless = false;
     int generations = 100, width = 1000, height = 700;
@@ -64,7 +147,12 @@ int main(int argc, char** argv) {
     int screenshotFrames = 60;
     bool screenshotRun = false;
     std::string screenshotSelect, screenshotTooltip, screenshotTab, screenshotMenu;
+    int screenshotSessions = 0, screenshotView = 0;
+    std::string screenshotSkills;
     bool terrainRandom = false;
+    bool slotTerrainFlip = false;   // --train-target slot runs its course mirrored
+    int benchSessionCount = 0;      // --bench-sessions
+    double benchSeconds = 20.0;
     bool editTerrain = false;
     std::string curriculumSpec;
     EvolutionConfig headlessConfig;
@@ -79,14 +167,30 @@ int main(int argc, char** argv) {
         if (std::string(argv[i]) != "--design") continue;
         RobotDesign peek;
         DesignLinks links;
-        if (peek.loadFromFile(argv[i + 1], &links) && !links.trainingJson.empty() &&
-            trainingParamsFromJson(links.trainingJson, headlessConfig)) {
+        if (!peek.loadFromFile(argv[i + 1], &links)) break;
+        bool generated = links.terrain.empty() && !links.terrainGen.empty();
+        const char* from = nullptr;
+        if (!links.trainingJson.empty() && trainingParamsFromJson(links.trainingJson, headlessConfig)) from = "the design's";
+        // A --train-target slot with its own settings (Skills & Sessions) overrides the design's.
+        for (int j = 1; j + 1 < argc; ++j) {
+            TrainTarget t;
+            if (std::string(argv[j]) != "--train-target" || !parseTrainTarget(peek, argv[j + 1], t)) continue;
+            const DesignSubsystem* sub = peek.findSubsystem(t.subsystem);
+            const SlotSetup& st = t.role == TrainTarget::Role::Skill ? sub->skills[t.skill].setup : sub->ctrlSetup;
+            if (st.ownTerrain()) generated = st.terrain.empty();
+            if (!st.trainingJson.empty()) {
+                headlessConfig.env.procedural = false;   // the slot's own flag, not the design's
+                if (trainingParamsFromJson(st.trainingJson, headlessConfig)) from = "the slot's own";
+            }
+            break;
+        }
+        if (from) {
             if (headlessConfig.generations > 0) generations = headlessConfig.generations;
             headlessConfig.generations = 0;
             // Editor semantics: randomizing applies to a generated terrain only.
-            if (headlessConfig.env.procedural && links.terrain.empty() && !links.terrainGen.empty()) terrainRandom = true;
+            if (headlessConfig.env.procedural && generated) terrainRandom = true;
             headlessConfig.env.procedural = false;  // set up below from terrainRandom
-            std::cout << "Using the design's training parameters (population " << headlessConfig.population
+            std::cout << "Using " << from << " training parameters (population " << headlessConfig.population
                       << ", " << strategyName(headlessConfig.strategy) << ")\n";
         }
         break;
@@ -113,6 +217,8 @@ int main(int argc, char** argv) {
         else if (arg == "--save-network" && i + 1 < argc) saveNetworkPath = argv[++i];
         else if (arg == "--train-target" && i + 1 < argc) trainTargetSpec = argv[++i];
         else if (arg == "--threads" && i + 1 < argc) ThreadPool::setSharedThreadCount(std::stoi(argv[++i]));
+        else if (arg == "--bench-sessions" && i + 1 < argc) { benchSessionCount = std::max(1, std::stoi(argv[++i])); headless = true; }
+        else if (arg == "--bench-seconds" && i + 1 < argc) benchSeconds = std::max(1.0, std::stod(argv[++i]));
         else if (arg == "--terrain" && i + 1 < argc) terrainPath = argv[++i];
         else if (arg == "--terrain-gen" && i + 1 < argc) terrainGenSpec = argv[++i];
         else if (arg == "--fitness" && i + 1 < argc) fitnessPath = argv[++i];
@@ -126,6 +232,9 @@ int main(int argc, char** argv) {
         else if (arg == "--screenshot-run") screenshotRun = true;
         else if (arg == "--screenshot-select" && i + 1 < argc) screenshotSelect = argv[++i];
         else if (arg == "--screenshot-tooltip" && i + 1 < argc) screenshotTooltip = argv[++i];
+        else if (arg == "--screenshot-sessions" && i + 1 < argc) screenshotSessions = std::atoi(argv[++i]);
+        else if (arg == "--screenshot-view" && i + 1 < argc) screenshotView = std::atoi(argv[++i]);
+        else if (arg == "--screenshot-skills" && i + 1 < argc) screenshotSkills = argv[++i];
         else if (arg == "--screenshot-tab" && i + 1 < argc) screenshotTab = argv[++i];
         else if (arg == "--screenshot-menu" && i + 1 < argc) screenshotMenu = argv[++i];
         else if (arg == "--duration" && i + 1 < argc) headlessConfig.duration = std::max(0.5, std::stod(argv[++i]));
@@ -158,11 +267,13 @@ int main(int argc, char** argv) {
                       << "  --headless       Run without a window (fast CPU training)\n"
                       << "  --editor, -e     Start in Robot Editor mode\n"
                       << "  --generations N  Number of generations to train\n"
-                      << "  --strategy S     Evolution strategy: neat (default) or es/openai_es\n"
+                      << "  --strategy S     Evolution strategy: es/openai_es (default) or neat\n"
                       << "  --lr V           ES learning rate (default 0.02)\n"
-                      << "  --sigma V        ES noise sigma (default 0.02)\n"
+                      << "  --sigma V        ES noise sigma (default 0.1)\n"
                       << "  --hidden N       ES hidden size (default 32)\n"
                       << "  --threads N      Simulation threads (default: performance cores)\n"
+                      << "  --bench-sessions N  Benchmark N concurrent training sessions (--population each) against\n"
+                      << "                   one run of their total population; --bench-seconds S (default 20)\n"
                       << "  --design FILE    Robot design JSON (default: built-in walker)\n"
                       << "  --load-network F Seed --headless training from a saved network JSON\n"
                       << "  --save-network F Save the best network to F after --headless training\n"
@@ -189,6 +300,9 @@ int main(int argc, char** argv) {
                       << "                   cID = controller (0 = main)\n"
                       << "  --screenshot-tooltip NAME  Show a properties field/button tooltip (e.g. jointMaxSpeed, act:jointType)\n"
                       << "  --screenshot-tab T   Show right-panel tab T: robot | train | terrain | render\n"
+                      << "  --screenshot-sessions N  Train the first N skills/slots in background sessions\n"
+                      << "  --screenshot-view K  View session K in the main window (halfway through)\n"
+                      << "  --screenshot-skills SEL  Open the Skills & Sessions window; SEL = a slot (main:skill:walk), sK (session K) or -\n"
                       << "  --screenshot-menu M  Open top menu M: file | edit | simulate | view | terrain\n"
                       << "  --check-design F Print the design's network inputs/outputs (stderr) and its\n"
                       << "                   re-saved JSON (stdout), then exit\n"
@@ -226,6 +340,23 @@ int main(int argc, char** argv) {
                 use(loadNetworkPath, links.network, "network");
                 loadNetworkFromLink = !loadNetworkPath.empty();
             }
+            // A train target trains on its slot's own course (and its flip) unless a terrain was given.
+            if (terrainPath.empty() && terrainGenSpec.empty() && !trainTargetSpec.empty()) {
+                TrainTarget t;
+                if (parseTrainTarget(peek, trainTargetSpec, t)) {
+                    const DesignSubsystem* sub = peek.findSubsystem(t.subsystem);
+                    const SlotSetup& st = t.role == TrainTarget::Role::Skill ? sub->skills[t.skill].setup : sub->ctrlSetup;
+                    if (!st.terrain.empty()) use(terrainPath, st.terrain, "slot terrain");
+                    else if (!st.terrainGen.empty()) {
+                        std::cout << "Using the slot's terrain generator " << st.terrainGen << "\n";
+                        terrainGenSpec = st.terrainGen;
+                    }
+                    if (st.terrainFlip) {
+                        slotTerrainFlip = true;
+                        std::cout << "The slot's course is flipped\n";
+                    }
+                }
+            }
             if (terrainPath.empty() && terrainGenSpec.empty()) {
                 use(terrainPath, links.terrain, "terrain");
                 if (terrainPath.empty() && links.terrain.empty() && !links.terrainGen.empty()) {
@@ -256,11 +387,22 @@ int main(int argc, char** argv) {
         }
         terrain = generateTerrain(gp);
     }
+    if (slotTerrainFlip) {   // the slot runs its course the other way
+        if (terrain.generator.enabled) {
+            terrain.generator.mirror = !terrain.generator.mirror;
+            const std::string keepName = terrain.name;
+            terrain.regenerate();
+            terrain.name = keepName;
+        } else {
+            terrain.mirrorX(terrain.spawnX);
+        }
+    }
     if (terrainRandom) {
         EnvironmentConfig& env = headlessConfig.env;
         env.procedural = true;
         if (!terrainGenSpec.empty()) {
             parseGeneratorSpec(terrainGenSpec, env.gen); // already validated above
+            if (slotTerrainFlip) env.gen.mirror = !env.gen.mirror;
             env.seed = env.gen.seed;
         } else {
             env.gen.type = TerrainGenType::Hills;
@@ -337,6 +479,8 @@ int main(int argc, char** argv) {
                 if (!saveNetworkPath.empty()) std::cout << "Will save the result to " << saveNetworkPath << "\n";
             }
         }
+        if (benchSessionCount > 0)
+            return benchSessions(d, target, headlessConfig, terrain, benchSessionCount, benchSeconds);
         if (!loadNetworkPath.empty()) {
             std::string err;
             NetworkFileInfo info;
@@ -414,6 +558,9 @@ int main(int argc, char** argv) {
     if (editTerrain) editor.toggleTerrainEdit();
     if (!screenshotPath.empty()) editor.setScreenshot(screenshotPath, screenshotFrames, screenshotRun);
     editor.debugTooltipField = screenshotTooltip;
+    editor.debugSessions = screenshotSessions;
+    editor.debugViewSession = screenshotView;
+    editor.debugSkills = screenshotSkills;
     if (!screenshotSelect.empty()) {
         int id = -1, h = -1; double dx = 0, dy = 0;
         // Test aid: a trailing ":open" opens the parent chooser of the selection.

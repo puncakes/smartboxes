@@ -28,6 +28,7 @@ struct GeneratorParams {
     uint64_t seed = 1;
     double length = 40.0;      // m of features after the start pad
     double difficulty = 0.3;   // >= 0, unbounded (1 = former max)
+    bool mirror = false;       // course runs to the left (finish at -x); spec key dir=left
 };
 
 // Ground polyline, left to right; solid below the line.
@@ -64,6 +65,9 @@ struct TerrainDesign {
     double maxHeightOver(double x0, double x1) const;
     // Horizontal extent of all geometry.
     void extentX(double& minX, double& maxX) const;
+    // Mirror everything (surfaces, obstacles, spawn, finish) about x = about:
+    // turns a rightward course into a leftward one.
+    void mirrorX(double about);
     bool hasFinish() const { return finishX == finishX; }
 
     // Offset to apply to a design so it starts at spawnX resting above the

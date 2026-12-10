@@ -23,13 +23,6 @@ using Header = PropertiesLayout::Header;
 using StaticText = PropertiesLayout::StaticText;
 using Line = PropertiesLayout::Line;
 
-// Controller slot spec for "act:" buttons (see Editor::setSlotFile).
-std::string slotSpec(const TrainTarget& t) {
-    const std::string s = std::to_string(t.subsystem) + ":";
-    if (t.role == TrainTarget::Role::Master) return s + "master";
-    if (t.role == TrainTarget::Role::Skill) return s + "skill:" + std::to_string(t.skill);
-    return s + "single";
-}
 // "walk.json", "not trained yet" or "no file".
 std::string slotStatus(const std::string& path) {
     if (path.empty()) return "no file";
@@ -203,6 +196,7 @@ struct Builder {
     void controllerRow();            // "Driven by" cycle on a selected item
     void slotRows(const TrainTarget& slot, const std::string& label, bool removable);
     void trainTargetSection();
+    void skillsSummary();
     void buttonRow(const std::vector<std::pair<std::string, std::string>>& idLabels);
 };
 
@@ -213,6 +207,8 @@ struct Builder {
 void Builder::trainTab() {
     const SimulationRunner* runner = editor.getSimRunner();
     if (out.isSimRunning && runner) { trainStats(*runner); return; }
+    skillsSummary();
+    curY -= lm.gapXS();
     if (design && !design->classicController()) {
         trainTargetSection();
         curY -= lm.gapXS();
@@ -305,6 +301,9 @@ void Builder::trainStats(const SimulationRunner& runner) {
         }
     }
     curY -= lm.gapS();
+    if (editor.sessions().focused()) fullButton("act:ses:design", "Back to design (keeps training)");
+    else fullButton("act:ses:background", "Continue in background");
+    fullButton("act:skills", "Open Skills & Sessions...  (K)");
     note("Space = stop   R = reset");
     note("Save it: Simulate > Save Best Network");
 }
@@ -339,6 +338,7 @@ void Builder::terrainTab() {
         if (t.hasFinish()) fieldRow("tFinishX", "Finish X:", formatFixed(t.finishX,2));
         fieldRow("tKillY", "Kill Y:", formatFixed(t.killY,2));
         if (!t.hasFinish()) fullButton("addFinish", "Add Finish Line");
+        fullButton("act:terrainMirror", std::string("Course runs: ") + (t.hasFinish() && t.finishX < t.spawnX ? "left (mirror)" : "right (mirror)"));
     }
     curY -= lm.gapXS();
     if (section("geom", "Geometry")) {
@@ -855,6 +855,25 @@ void Builder::subsystemProps() {
     if (!isMain) deleteButton("act:subDelete", "Delete Controller");
 }
 
+// Train tab: one-line state of every network and session, and the way into
+// the Skills & Sessions window.
+void Builder::skillsSummary() {
+    if (!section("skills", "Skills & training sessions")) return;
+    if (design) {
+        int slots = 0, trained = 0;
+        for (int id : design->subsystemIds())
+            for (const TrainTarget& t : editor.controllerSlots(id)) {
+                ++slots;
+                if (networkFileExists(editor.slotFile(t))) ++trained;
+            }
+        note(std::to_string(slots) + (slots == 1 ? " network, " : " networks, ") + std::to_string(trained) + " trained");
+    }
+    const int n = editor.sessions().activeCount();
+    note(n == 0 ? std::string("No background sessions running")
+                : std::to_string(n) + (n == 1 ? " session training in the background" : " sessions training in the background"));
+    fullButton("act:skills", "Open Skills & Sessions...  (K)");
+}
+
 // Train tab: which network a Run evolves, and the state of the frozen ones.
 void Builder::trainTargetSection() {
     if (!section("target", "Train target")) return;
@@ -885,7 +904,6 @@ void Builder::trainTargetSection() {
     buttonRow({{"act:watchTarget", trained ? "Watch saved" : "Watch (untrained)"},
                {"act:saveToTarget", "Save best"}});
 }
-
 } // namespace
 
 PropertiesLayout::Layout PropertiesLayout::build(const LayoutMetrics& lm, Editor& editor, RightTab tab,

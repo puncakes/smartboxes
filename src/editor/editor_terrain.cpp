@@ -212,6 +212,7 @@ void Editor::drawTerrainEditOverlay(){
 }
 
 void Editor::terrainChanged(){
+    _slotTerrainCache.clear();   // slots flipping the design's terrain derive from it
     std::cout<<"Terrain: "<<_terrain.name;
     if (_terrain.generator.enabled)
         std::cout<<" (seed "<<_terrain.generator.seed<<", difficulty "<<_terrain.generator.difficulty

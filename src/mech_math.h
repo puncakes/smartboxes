@@ -114,7 +114,9 @@ public:
     void seed(uint64_t s) { state_ = s ? s : 0x9E3779B97F4A7C15ULL; }
 };
 
-extern Rng rng;
+// Per thread: training sessions run on their own threads (each seeds its own);
+// the main thread keeps the default seed, so headless runs stay deterministic.
+extern thread_local Rng rng;
 
 // ---------------------------------------------------------------------------
 // Free helpers

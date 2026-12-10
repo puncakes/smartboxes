@@ -491,12 +491,14 @@ void Editor::loadNetwork(const std::string& filename){
              <<" (fitness "<<info.fitness<<"). Run seeds from it; Watch plays it.\n";
 }
 void Editor::watchNetwork(){
+    if (!_simRunner.isRunning()) backToDesign();
     if (!_simRunner.hasSeedNetwork()){ std::cerr<<"No network loaded (Simulate > Load Network...)\n"; return; }
     _uiManager.applyEditBuffer();
-    EvolutionConfig cfg = _simParams.toEvolutionConfig();
-    cfg.gravity = Vec2(0, _simParams.gravityY);
-    _simRunner.setTerrain(_terrain);
+    EvolutionConfig cfg = slotConfig(_trainTarget);
+    cfg.env.procedural = false;   // playback: the course as shown
+    _simRunner.setTerrain(slotTerrain(_trainTarget));
     _simRunner.setTrainTarget(_trainTarget);
+    if (!fitMainRunToWorldBudget(cfg)) return;
     _simRunner.startPlayback(_design, cfg, _simRunner.seedNetwork()->clone());
     if (!_simRunner.isRunning() && !_simRunner.lastError().empty()) showToast(_simRunner.lastError());
 }
@@ -522,17 +524,15 @@ void Editor::zoomIn(){ _camHalfH*=0.85; if (_camHalfH<1) _camHalfH=1; updateProj
 void Editor::zoomOut(){ _camHalfH*=1.18; if (_camHalfH>25) _camHalfH=25; updateProjection(); }
 
 void Editor::startSimulation(){
+    backToDesign();   // a viewed (stopped) session keeps its runner
     if (_simRunner.isRunning()) return;
-    EvolutionConfig cfg = _simParams.toEvolutionConfig();
-    cfg.gravity = Vec2(0, _simParams.gravityY);
-    if (_terrainRandomize && _terrain.generator.enabled){
-        cfg.env.procedural = true;
-        cfg.env.gen = _terrain.generator;
-        cfg.env.seed = _terrain.generator.seed;
-    }
     storeSkillFitness();
-    _simRunner.setTerrain(_terrain);
+    // The train target's settings: the Train tab's unless the slot has its own
+    // (Skills & Sessions), so a run here matches a background session of it.
+    const EvolutionConfig cfg = slotConfig(_trainTarget);
+    _simRunner.setTerrain(slotTerrain(_trainTarget));
     _simRunner.setTrainTarget(_trainTarget);
+    if (!fitMainRunToWorldBudget(cfg)) return;
     _simRunner.startPopulation(_design, cfg);
     if (!_simRunner.isRunning() && !_simRunner.lastError().empty()) showToast(_simRunner.lastError());
 }
@@ -559,6 +559,16 @@ void Editor::run(){
     double last = glfwGetTime();
     int frame = 0;
     if (!_shotPath.empty() && _shotAutoRun) startSimulation();
+    if (debugSessions > 0) {
+        int n = 0;
+        for (const TrainTarget& t : allTrainTargets(_design)) {
+            if (n >= debugSessions) break;
+            if (t.role == TrainTarget::Role::Master) continue;   // skills first
+            if (TrainingSession* s = startSession(t, false)) { s->setAutoSave(true); ++n; }
+        }
+    }
+    if (!debugSkills.empty()) openSkillTrainer(debugSkills == "-" ? "" : debugSkills);
+    bool debugViewPending = debugViewSession > 0;
     while (!glfwWindowShouldClose(_renderer.window())){
         glfwPollEvents();
         // A prompt-triggered action is abandoned once its dialogs are gone
@@ -570,6 +580,8 @@ void Editor::run(){
         if (!_shotPath.empty() && ++frame >= _shotFrames){
             _shotCapture = true;
         }
+        // View a session once it has run a few generations (screenshots).
+        if (debugViewPending && frame > _shotFrames / 2) { viewSession(debugViewSession); debugViewPending = false; }
         render();
         double now = glfwGetTime(); double dt = now - last;
         if (dt < 0.016) {}

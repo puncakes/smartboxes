@@ -1,101 +1,154 @@
 # AGENTS.md — NeuralMech-CPP
 
-Persistent context for AI coding agents. Read this first; see `README.md` for user-facing docs.
+Context for AI coding agents. User-facing docs: `README.md`.
 
-## What this is
-C++17 / OpenGL port of a Unity NEAT project: evolves neural-network controllers for 2D
-physics robots. Includes a real-time viewer, headless trainer, and an in-app robot editor
-(with fitness-function editor and live/champion replay preview).
+C++17 / OpenGL port of a Unity NEAT project: evolves neural-network controllers for 2D physics
+robots. Real-time viewer, headless trainer, and an in-app editor (robot, terrain, fitness,
+controllers/skills, background training sessions, champion replay).
+
+## Rules
+- **Never `git add` / `commit` / `push`.** Leave changes unstaged; the user reviews and commits.
+- Dependencies are **GLFW, Box2D 3.x, system OpenGL only**. Prefer self-written code over new libraries.
+- **New .cpp files go in `SOURCES` in `CMakeLists.txt`** (no globbing).
+- Stay portable (Windows/MinGW + macOS): no POSIX-only calls (e.g. `localtime_r`) without a `_WIN32` branch.
+- Style: namespace `mech`, `#pragma once`, snake_case files, PascalCase types, camelCase methods.
+
+## Token economy
+- Don't read `build/`, `cmake-build-*/`, `vcpkg_installed/`, `gfx/*.png`; skip `README.md` (user docs, duplicated here).
+- Navigate with the Layout table + Grep; read files by line range. Biggest: `renderer.cpp`,
+  `properties_layout.cpp`, `ui_skill_trainer.cpp`, `robot_design.cpp`, `editor_handles.cpp` (700–950 lines).
+- Build quietly: `cmake --build --preset windows-debug 2>&1 | grep -E "error|warning:" | head -40`
+  (full log only if that is empty but the build failed).
+- Keep smoke tests small and filtered: `--headless --generations 5 --population 30 | grep Generation`;
+  compare before/after with `diff` rather than pasting both outputs.
+- Use `--check-design F` instead of reading design JSON / `robot_design_json.cpp` to check round-trips.
+- Screenshots cost the most: only for visual changes, one per change; frame the relevant part with
+  `--screenshot-select` / `--screenshot-tab` instead of taking several full shots.
+- Don't re-read a file after editing it; scope `git diff` to the paths you touched (many files are modified).
 
 ## Build & run
 ```bash
-brew install cmake glfw box2d        # macOS deps
-cmake -S . -B build && cmake --build build -j
-./build/neuralmech                   # real-time (G = fast-forward, E = editor, ESC = quit)
-./build/neuralmech --editor          # editor directly
-./build/neuralmech --headless --generations 100
-./build/neuralmech --headless --generations 100 --save-network n.json   # then --load-network n.json to continue
+# Windows (vcpkg manifest, VCPKG_ROOT set; MinGW + Ninja, x64-mingw-static)
+cmake --preset windows-debug && cmake --build --preset windows-debug
+# macOS
+brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
+
+./build/neuralmech                       # real-time (G = fast-forward, E = editor, ESC = quit)
+./build/neuralmech --editor
+./build/neuralmech --headless --generations 100 [--save-network n.json | --load-network n.json]
 ```
-- Dependencies: **GLFW**, **Box2D** (`find_package(box2d CONFIG)`), system OpenGL. Nothing else — keep it that way.
-- Windows: deps via vcpkg manifest (`vcpkg.json`, baseline in `vcpkg-configuration.json`), `VCPKG_ROOT` must be set;
-  `cmake --preset windows-debug && cmake --build --preset windows-debug` (MinGW + Ninja, `x64-mingw-static`).
-  Keep code portable: no POSIX-only calls (e.g. `localtime_r`) without a `_WIN32` branch.
-- `src/physics/` is a thin **Box2D 3.x wrapper** (also static terrain chains, ray casts, ground-contact counting).
-- **New .cpp files must be added to `SOURCES` in `CMakeLists.txt`** (no globbing).
-- No test suite; verify by building and running (headless mode is the quickest smoke test).
-  Visual check without interacting: `./build/neuralmech --design X --terrain-gen stairs --screenshot out.png [--screenshot-run --screenshot-frames 300]`; `--screenshot-select ID[:HANDLE:DX:DY]` pre-selects a part (and simulates dragging a resize/rotate/vertex handle; ids in `editor_handles.cpp`); `tID[:DX:DY]` does the same for a thruster's rotate handle, `jID[:DX:DY]` for a piston/wheel axis handle; `xID`/`yID`/`sID` select a contact sensor / ray sensor / scanner, `cID` a controller (0 = main).
-  `--check-design F` prints a design's input/output channels (plus every controller's layout and file status) and its re-saved JSON (round-trip checks).
-  `--train-target SUB[:master|:skill:NAME]` picks the network headless training evolves (example: `examples/example_robot_skills.json`).
-  `--screenshot-tab robot|train|terrain|render` and `--screenshot-menu file|edit|simulate|view|terrain` show a right-panel tab / open a top menu.
-  `--screenshot-tooltip NAME` shows the tooltip of that properties field or button id as if hovered; a trailing `:open` on `--screenshot-select` opens the parent chooser.
-- UI colours: use the named `Theme::` colours (`Color` in `editor/ui/ui_types.h`) and the `Color` / `UIRect` overloads of `drawUIRect` / `drawUIRectOutline` / `drawUILine` / `drawText` (`ui_text.h`); `ui::mousePos()` gives the cursor in UI space. Top-menu items are `{label, action}` entries in `MenuBar::items()` (`ui_menu_bar.cpp`).
-- Hover tooltips live in `editor/ui/ui_help.cpp`: `fieldHelp` (properties text fields, by field name), `buttonHelp` (properties buttons, by id), `renderWidgetHelp` (Render tab), `fitnessButtonHelp` (fitness editor). Add an entry when adding a field or button.
+
+## Verifying changes (no test suite)
+- **Headless smoke test**; runs are deterministic for any `--threads` count, so diff the
+  `Generation ...` lines before/after a change that should not alter evolution.
+- `--check-design F`: prints input/output channels, every controller's layout + file status, and the
+  re-saved JSON (round-trip check).
+- `--train-target SUB[:master|:skill:NAME]`: which network headless training evolves
+  (try `examples/example_robot_skills.json`).
+- `--bench-sessions N --population P [--bench-seconds S]`: N sessions of P vs one runner of N×P, in
+  robot-steps/s (use a release build).
+- **Screenshots** (no interaction): `--design X --terrain-gen stairs --screenshot out.png
+  [--screenshot-run --screenshot-frames 300]`, plus:
+  - `--screenshot-select SEL[:open]` — `ID[:HANDLE:DX:DY]` part (optionally dragging a handle; ids in
+    `editor_handles.cpp`), `tID[:DX:DY]` thruster rotate, `jID[:DX:DY]` piston/wheel axis,
+    `xID`/`yID`/`sID` contact sensor / ray sensor / scanner, `cID` controller (0 = main).
+    `:open` opens the parent chooser.
+  - `--screenshot-tab robot|train|terrain|render`, `--screenshot-menu file|edit|simulate|view|terrain`
+  - `--screenshot-tooltip NAME` — tooltip of a properties field / button id (or the Skills window help strip)
+  - `--screenshot-sessions N` (train first N skills in background sessions, auto-save on),
+    `--screenshot-view K` (show session K), `--screenshot-skills SEL` (Skills & Sessions window with
+    slot `main:skill:walk` or session `s1` selected; `-` = default)
 
 ## Layout (`src/`)
 | Path | Purpose |
 |------|---------|
-| `main.cpp` | CLI parsing, mode selection (real-time / headless / editor) |
+| `main.cpp` | CLI parsing, mode selection |
 | `mech_math.*` | Vec2/Mat3/Mat4/Rng |
-| `physics/` | Body/Joint/Thruster over Box2D; `ownerId != -1` robots don't collide with each other |
-| `robot/` | `robot_design` (the editable blueprint: parts/joints/sensors, presets; JSON in `robot_design_json.cpp`) and the Robot built from it; sensors → network → motors/thrusters. `input_layout.*` is the single source of the robot's input **and output** count/order/names (`buildInputLayout`, `buildOutputLayout`). `controller_layout.*`: per-controller layouts (index maps into those + controller extras) and `TrainTarget`; `robot_brain.*`: `BrainTemplate` (frozen networks, loaded once per run) + per-robot `RobotBrain` (master skill switching, signals) |
-| `terrain/` | `TerrainDesign` (polylines, obstacles, spawn/finish/killY, JSON) and seeded `terrain_generator` |
-| `sim/` | Population sim loop, runner, best-genome replay |
-| `evolution/` | Strategy abstraction: `IEvolutionStrategy`, `INetwork`, `strategy_factory`, `EvoStrategyType` (NEAT, OpenAI-ES), `fitness_config` |
-| `evolution/neat/` | NEAT genome, k-means speciation, roulette wheel, GA, plus strategy adapter |
-| `evolution/openai_es/` | OpenAI-ES strategy with `mlp_network` |
-| `render/renderer.*` | Immediate-mode GL drawing helpers (unified draw helpers live here) |
-| `render/tileset.*` | Terrain tilesets: `gfx/<name>_tileset.png` (atlas made by `tools/gen_underground_tileset.py`, regions sliced into `GL_REPEAT` textures); picked per terrain by its optional `"tileset"` key, drawn with world-projected UVs + edge strips along surfaces (no tile grid). Missing file → flat colours. 2.5D look (Render tab "2.5D depth", render-only): the physics line is the walkway's front edge; `Renderer::setDepthView()` per view sets a vanishing point that top faces / obstacle sides / the corridor wall are projected toward, plus layered parallax, `queueContactShadow` (queue before `drawTerrain`, which paints back-to-front and draws shadows at floor depth) and `drawTerrainForeground` ("Foreground props"). Robots are drawn mid-walkway: `drawTerrainBack` -> robots inside `beginActors()`/`endActors()` -> `drawTerrainFront` + ground markers; screen-space overlays tied to a robot must map through `actorTransform()` (the editor keeps `_mainActorXf`). The design being edited is drawn the same way (`Editor::designXf()`): `screenToWorld()` returns design coordinates through its inverse and `worldPerPixel()` is in design units; terrain editing must use `screenToCanvas()` (raw world) |
-| `render/render_settings.*` | GL-free `RenderSettings` (per-layer visible/opacity, population/color modes, overlays), JSON persisted to `render_settings.json` |
-| `editor/` | Editor app split by concern: `editor` (lifecycle, selection, file I/O, undo, run loop), `editor_input`, `editor_render`, `editor_preview` (best-robot window), `editor_terrain` (terrain edit mode), `editor_handles` (canvas handles), `editor_actions` (properties-panel `act:` buttons and numeric field edits), `editor_controllers` (subsystems, skill libraries, train target, slot files, per-skill fitness) |
-| `editor/ui/` | Side-panel widths/collapse live in `LayoutMetrics` (from `RenderSettings`, set by `UIManager`): always use `leftPanelW()` / `rightPanelW()` / `canvas*()`, never fixed fractions. Hand-rolled UI: bitmap font (`ui_text`), widgets, menu bar, toolbar, properties/library panels, render panel (Render tab of the right panel), file dialog, fitness editor, status bar; `*_layout` files compute geometry |
-| `evolution/network_io.*` | Save/load a single network (NEAT genome or ES MLP) as `neuralmech-network` JSON |
-| `util/mini_json.*` | Self-written JSON parser/writer |
-| `util/png_decode.*` | Self-written PNG reader (inflate + filters) for tilesets |
+| `physics/` | Thin Box2D 3.x wrapper: bodies/joints/thrusters, terrain chains, ray casts, ground contacts. `ownerId != -1` robots don't collide with each other |
+| `robot/` | `robot_design` (editable blueprint, presets; JSON in `robot_design_json.cpp`) → `Robot` (sensors → network → motors/thrusters). `input_layout.*`: single source of input **and** output count/order/names. `controller_layout.*`: per-controller layouts + `TrainTarget`. `robot_brain.*`: `BrainTemplate` (frozen networks, loaded once per run) + per-robot `RobotBrain` (skill switching, signals) |
+| `terrain/` | `TerrainDesign` (polylines, obstacles, spawn/finish/killY, JSON), seeded `terrain_generator` |
+| `sim/` | Population sim loop, `SimulationRunner`, best-genome replay |
+| `evolution/` | `IEvolutionStrategy` / `INetwork`, `strategy_factory`, `EvoStrategyType`, `fitness_config`, `evolution_config`, `network_io` (one network as `neuralmech-network` JSON) |
+| `evolution/neat/`, `evolution/openai_es/` | NEAT (genome, k-means speciation, GA) and OpenAI-ES (`mlp_network`) |
+| `render/` | `renderer` (immediate-mode GL helpers), `tileset` (terrain textures, 2.5D), `render_settings` (GL-free, persisted to `render_settings.json`) |
+| `editor/` | `editor` (lifecycle, selection, file I/O, undo, run loop), `editor_input`, `editor_render`, `editor_preview` (best-robot window), `editor_terrain`, `editor_handles`, `editor_actions` (`act:` buttons, numeric field edits), `editor_controllers` (subsystems, skills, train target, slot files), `training_session` (`SessionManager`, one thread per session), `editor_sessions` (Skills & Sessions commands) |
+| `editor/ui/` | Hand-rolled UI: bitmap font (`ui_text`), widgets, menu bar, panels, file dialog, fitness editor, Skills & Sessions window (`ui_skill_trainer`, K), status bar; `*_layout` files compute geometry |
+| `util/` | `mini_json` (JSON parser/writer), `png_decode` (PNG reader), `thread_pool` |
 
-Example JSON files in `examples/`: `robot.json` / `example_robot.json` / `example_robot_vision.json` / `example_robot_advanced.json` (robot designs; the last uses every part/sensor/actuator type), `example_robot_skills.json` (main = master + walk/hop skills, plus an independent tail controller; networks go to `examples/skills/` once trained), `fitness_*.json` (fitness configs), `terrain_*.json` (terrains; `terrain_underground.json` is the tileset test level, Terrain > Load Underground Test). `gfx/` is copied next to the binary like `examples/`.
+`examples/` (copied next to the binary, like `gfx/`): robot designs (`example_robot_advanced.json`
+uses every part/sensor/actuator type; `example_robot_skills.json` = main master + walk/hop skills
+plus a tail controller, networks in `examples/skills/`), `fitness_*.json`, `terrain_*.json`
+(`terrain_underground.json` = tileset test level).
 
-## Conventions
-- Namespace `mech`, `#pragma once`, snake_case filenames, PascalCase types, camelCase methods.
-- Rendering is OpenGL immediate mode (`glBegin/glEnd`); UI is custom, DPI-scaled via `uiScale`.
-- Adding an evolution algorithm: implement `IEvolutionStrategy` (+ `INetwork`), add enum value in
-  `evolution_strategy_type.h` (name + string parsing), register in `strategy_factory.cpp`, add to CMake.
-  To support saved networks, also add the network type to `network_io.cpp` and override `seedFrom()`.
-- Network inputs: add a channel kind in `robot/input_layout.h`, emit it in `buildInputLayout()`, compute
-  it in `Robot::getInputs()`. Outputs likewise: `OutputChannel` / `buildOutputLayout()` /
-  `Robot::applyOutputs()`. Optional channels are appended after the original ones and only emitted
-  when enabled, so designs without them keep the exact old layout (no version bump needed). If the
-  meaning of existing inputs changes, bump `kInputLayoutVersion` (saved networks record it and
-  mismatches are rejected).
-- Controllers (`RobotDesign::mainSub` + `subsystems`): main (id 0) owns every item no subsystem
-  lists; each controller is a single network or a master + skill library. `classicController()`
-  designs (no subsystems, main single, scope All) take the original one-network path everywhere
-  (`Robot::think()` → `network().compute(getInputs())`), so their layouts/files never change.
-  Otherwise `Robot::network()` is the **trainee** (the `TrainTarget`: one slot evolves, all others
-  are frozen files in the shared `BrainTemplate`); call `Robot::setBrain()` after `setNetwork()`
-  wherever robots are built, and drive them with `Robot::think()`. Controller layouts are index
-  maps into the robot layouts; their `hash()` (kinds + item ids, not names) is saved as
-  `layoutHash` in network files and checked on load. Network paths live in the design (resolved on
-  load, written relative by `saveToFile`); embedded objects inside `subsystems` use keys that never
-  collide with top-level ones (`skillFitness`, `own*`), since `mini_json` lookups are first-match.
+## How-tos
+- **Evolution algorithm**: implement `IEvolutionStrategy` + `INetwork`, add the enum value (name +
+  parsing) in `evolution_strategy_type.h`, register in `strategy_factory.cpp`, add to CMake. For saved
+  networks also add the type to `network_io.cpp` and override `seedFrom()`. Default strategy is
+  OpenAI-ES (`EvolutionConfig::strategy`, `SimParams::strategy`); saved settings / loaded networks keep theirs.
+- **Network input/output**: channel kind in `robot/input_layout.h` → emit in `buildInputLayout()` →
+  compute in `Robot::getInputs()` (outputs: `OutputChannel` / `buildOutputLayout()` /
+  `Robot::applyOutputs()`). Append optional channels after existing ones, emitted only when enabled, so
+  old layouts are unchanged. If the meaning of existing inputs changes, bump `kInputLayoutVersion`.
+- **Properties-panel button**: id `act:<name>`, handled in `Editor::designAction()` / `designActionOn()`
+  (`editor_actions.cpp`).
+- **Tooltip** (required for every new field/button), in `editor/ui/ui_help.cpp`: `fieldHelp` (by field
+  name), `buttonHelp` (by id), `renderWidgetHelp`, `fitnessButtonHelp`, `skillTrainerHelp`.
+- **Top-menu item**: `{label, action}` in `MenuBar::items()` (`ui_menu_bar.cpp`).
+- **UI drawing**: named `Theme::` colours (`Color`, `editor/ui/ui_types.h`) with the `Color`/`UIRect`
+  overloads of `drawUIRect` / `drawUIRectOutline` / `drawUILine` / `drawText` (`ui_text.h`);
+  `ui::mousePos()` is in UI space. Panel sizes come from `LayoutMetrics`: use `leftPanelW()` /
+  `rightPanelW()` / `canvas*()`, never fixed fractions. UI is DPI-scaled via `uiScale`.
+
+## Invariants & gotchas
+**Controllers** (`RobotDesign::mainSub` + `subsystems`)
+- Main (id 0) owns every item no subsystem lists; each controller is a single network or master + skills.
+- `classicController()` designs (no subsystems, main single, scope All) use the original one-network
+  path (`Robot::think()` → `network().compute(getInputs())`); their layouts/files must never change.
+- Otherwise `Robot::network()` is the trainee (`TrainTarget`); all other slots are frozen files in the
+  shared `BrainTemplate`. Wherever robots are built call `Robot::setBrain()` after `setNetwork()`, and
+  drive them with `Robot::think()`.
+- Controller layouts are index maps into the robot layouts; `hash()` (kinds + item ids, not names) is
+  saved as `layoutHash` in network files and checked on load.
+- Per-slot course/training params are a `SlotSetup` (`DesignSkill::setup`, `DesignSubsystem::ctrlSetup`;
+  keys `skillTerrain*`/`skillTraining`, `ctrlTerrain*`/`ctrlTraining`, written only when set). Resolve
+  via `Editor::slotTerrain` / `slotConfig`; never flip `_terrain` for a slot.
+
+**Design JSON**
+- `mini_json` lookups are first-match: keys of objects embedded in `subsystems` must not collide with
+  top-level keys (hence `skillFitness`, `own*`).
+- `"fitness"`, `"training"` and `link*` keys (`DesignLinks`, built by `Editor::currentLinks()`; `main.cpp`
+  uses them when no CLI flag is given) are written by `RobotDesign::saveToFile` only, never by
+  `toJsonString()` (which drives undo and the dirty check). Network paths are stored relative.
+
+**Threads** (each training session steps its own `SimulationRunner` on its own thread)
+- Touch a session's runner only under `TrainingSession::lockForUi()` (or while swapped into the
+  editor's `_simRunner` by `SessionManager::focus`).
+- Process-wide state must stay thread-safe: Box2D world create/destroy via the `PhysicsWorld` mutex
+  (max 128 worlds: `PhysicsWorld::liveCount()`, `SimulationRunner::setWorldCap`); NEAT innovation
+  statics via their mutex in `neat_genome.cpp`; `mech::rng` is `thread_local`.
+- Network files are written atomically (temp + rename).
+- `ThreadPool::shared()` accepts concurrent `parallelFor` calls. Sessions get ~`kRobotsPerWorld`
+  robots per world (cost is ~quadratic per world). `stepBatch` / `stepWorlds(k)` must give the same
+  fitness as k single steps.
+
+**Simulation**
 - Per-step robot state (clock, energy, cooldowns, grips, joint breaking) advances in
-  `Robot::applyOutputs()`, which every loop calls once per step; `ChampionReplay` never calls
-  `updateScore()`.
-- `world->joints` entries are never removed at runtime (robots hold indices): broken joints and grip
-  welds use `PhysicsWorld::breakJoint()` / `reviveJoint()`.
-- Properties-panel toggles/cycles for design items use button ids `act:<name>`, handled by
-  `Editor::designAction()` / `designActionOn()` in `editor/editor_actions.cpp`.
-- Design files embed the fitness config (`"fitness": {...}`, `FitnessConfig::toJson`) and training params
-  (`"training": {...}`, `trainingParamsToJson` in `evolution/evolution_config.cpp`; editor side
-  `SimParams::setTraining`) and carry optional
-  `link*` keys (`DesignLinks`: last network / terrain file, or a `formatGeneratorSpec` string). Both are
-  written by `RobotDesign::saveToFile` only, never by
-  `toJsonString()` (which drives undo and the dirty check). `Editor::currentLinks()` builds them;
-  `main.cpp` folds them into the CLI paths where no flag was given.
-- Robots spawn at `TerrainDesign::spawnOffset()`; designs are authored relative to the legacy ground top
-  (`kLegacyGroundTop = -0.1`). Height/fall fitness terms are terrain-relative via `FitnessSample::groundOffset`.
-- Loaded NEAT genomes must go through `NEATGenome::claimFreshInnovations()` before joining a population
-  (innovation IDs are global statics and would otherwise collide).
-- Prefer self-written code over new libraries.
+  `Robot::applyOutputs()`, called once per step by every loop. `ChampionReplay` never calls `updateScore()`.
+- `world->joints` entries are never removed (robots hold indices): use `PhysicsWorld::breakJoint()` /
+  `reviveJoint()`.
+- Loaded NEAT genomes must go through `NEATGenome::claimFreshInnovations()` before joining a population.
+- Robots spawn at `TerrainDesign::spawnOffset()`; designs are authored relative to
+  `kLegacyGroundTop = -0.1`. Height/fall fitness is terrain-relative (`FitnessSample::groundOffset`).
+- Direction: fitness has `move_right` / `move_left` (legacy `forward_distance` loads as `move_right`);
+  course terms follow `FitnessStats::courseDir` (towards the finish). Mirror terrains with
+  `TerrainDesign::mirrorX` / generator `dir=left`.
 
-## Git
-- Never `git add` or `git commit` (or push). Leave all changes unstaged in the working tree; the user reviews and commits them.
+**Rendering** (OpenGL immediate mode)
+- Tilesets: `gfx/<name>_tileset.png` (made by `tools/gen_underground_tileset.py`), chosen by a terrain's
+  optional `"tileset"` key; world-projected UVs + edge strips. Missing file → flat colours.
+- 2.5D depth is render-only: the physics line is the walkway's front edge; `Renderer::setDepthView()`
+  sets the vanishing point per view. Draw order: `queueContactShadow` → `drawTerrainBack` → robots
+  inside `beginActors()`/`endActors()` → `drawTerrainFront` + ground markers → `drawTerrainForeground`.
+- Screen-space overlays tied to a robot map through `actorTransform()` (editor: `_mainActorXf`). The
+  edited design is drawn via `Editor::designXf()`: `screenToWorld()` / `worldPerPixel()` are in design
+  coordinates; terrain editing must use `screenToCanvas()` (raw world).

@@ -170,10 +170,22 @@ bool saveNetwork(const std::string& path, const INetwork& net, const NetworkFile
         const std::filesystem::path dir = std::filesystem::path(path).parent_path();
         if (!dir.empty()) std::filesystem::create_directories(dir, ec);
     }
-    std::ofstream f(path);
-    if (!f) { setErr(err, "cannot open " + path + " for writing"); return false; }
-    f << o.str();
-    if (!f.good()) { setErr(err, "write failed for " + path); return false; }
+    // Write a temp file and rename it over the target, so a training session
+    // loading this file (frozen network) never sees it half written.
+    const std::string tmp = path + ".tmp";
+    {
+        std::ofstream f(tmp);
+        if (!f) { setErr(err, "cannot open " + tmp + " for writing"); return false; }
+        f << o.str();
+        if (!f.good()) { setErr(err, "write failed for " + tmp); return false; }
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) {
+        std::filesystem::remove(tmp, ec);
+        setErr(err, "cannot replace " + path);
+        return false;
+    }
     return true;
 }
 

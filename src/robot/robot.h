@@ -145,6 +145,7 @@ private:
     double _time = 0.0, _phase = 0.0, _clockRate = 1.0;
     double _energy = 0.0, _energyUsedStep = 0.0;
     double _finishX = NAN;
+    double _finishDir = 1.0;   // +1: finish right of spawn, -1: left
     double _totalMass = 1.0;
     int _jointsBroken = 0;
 

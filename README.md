@@ -62,8 +62,10 @@ get the `x64-mingw-static` triplet, MSVC builds vcpkg's default). CLion: enable 
 ```bash
 ./neuralmech --headless --generations 100
 ```
-Runs 100 generations of NEAT evolution without a window, on the CPU as fast as possible
+Runs 100 generations of evolution without a window, on the CPU as fast as possible
 (stepping at 60fps dt without rendering or throttling). Reports the best fitness at the end.
+The default algorithm is OpenAI-ES; `--strategy neat` uses NEAT. A design that saved its
+training settings keeps the strategy it was saved with.
 
 Save the best network and continue from it later:
 ```bash
@@ -224,6 +226,81 @@ D=examples/example_robot_skills.json     # main: master + walk/hop skills; tail:
 Designs without controllers keep the classic single network: their layouts, files and saved
 networks are unchanged.
 
+### Skills & Sessions window
+
+Open it with **K**, *Simulate → Skills & Sessions*, the button in the Train tab, or the
+"N sessions training" text in the status bar. It is a modal window: close it (Esc) to edit the
+design. Background sessions keep training while it is closed. The strip at the bottom
+describes whatever control is under the mouse.
+
+**Left side**, two lists:
+- **Networks of \<controller\>**: the master and each skill, or the controller's single network.
+  Each row shows *not trained*, *trained* (with the saved fitness) or *training, gen N*.
+  *Controller* (top right) switches between controllers.
+  - *+ Add skill* adds a skill. On a single network it is *Make skill library*, and that network becomes skill 1.
+  - *Train all untrained* starts a session for every skill without a saved network.
+- **Training sessions**: every session, with its state, generation and best fitness.
+
+**A network selected** shows its setup:
+- **Name**, editable for skills.
+- **Saved network**: its file, with the fitness and generation it was saved at.
+- **Goal (fitness)**: what it is rewarded for. A skill has its own; *Edit fitness...* opens the
+  fitness editor for it and comes back here when you close it.
+- **Course (terrain)**: what it trains on and which way the course runs.
+  - Every network can use *Same as design* or *Use editor's terrain* (a copy of the terrain now in the editor).
+  - *Flip direction* mirrors this network's course only. The design's terrain and the other networks keep
+    their direction, so two skills can train in opposite directions at the same time.
+  - A warning appears when the fitness rewards moving one way and the course runs the other.
+- **Training settings**: *Same as Train tab*, or *Own settings* for this network: strategy, population,
+  generations, seconds per robot, time step, gravity, and *New seed each gen* on generated courses.
+  Editing any value switches to own settings. A session reads them when it starts, and its details
+  show the settings it runs with. `--headless --train-target` uses them too.
+- **Train**:
+  - *Start training* runs a background session on its own thread. It uses a snapshot of the
+    design, so you keep editing. The caption says whether it continues from the saved file
+    or starts from random networks. Every other network stays frozen, read from its file.
+  - *Play saved network* watches the saved network without training.
+  - *Remove skill* asks for a second click; its file stays on disk.
+
+**A session selected** shows it live:
+- A view of the *current leader* or a *replay of the best so far*, and a best/mean graph per generation.
+- **Run**: *Pause/Resume*, *Stop* (the best network is kept), *Restart*, and *Train fast*
+  (unchecked: real time).
+- **Results**: *Save best now* and *Auto-save each new best*, both to the network's file.
+- *Watch in main window* closes the window and shows the session full size; it keeps
+  training. Esc returns to the design.
+- *Close session* asks again if the best network is not saved.
+
+The Train tab can also move the main window's own run into a session (*Continue in background*).
+
+**Limits.** Box2D allows 128 physics worlds per process, so the number of sessions is limited:
+- Each session uses at most 8 worlds, and at most 8 sessions train at once.
+- The main window's run gets what is left.
+
+**Files.** Sessions write network files atomically (temp file + rename), so a session starting
+while another saves never reads half a file.
+
+Typical workflow:
+1. *Train all untrained* with *Auto-save* on.
+2. Watch each skill by selecting its session.
+3. *Start training* on the master once every skill has a file.
+
+### Moving left
+
+Fitness and terrain both have a direction:
+- **Fitness:** *Move Right* and *Move Left* (`move_right` / `move_left`) reward net travel
+  either way. The old `forward_distance` loads as *Move Right*. *Target Speed* counts
+  horizontal speed in either direction.
+- **Course terms** follow the terrain's finish line, which may lie left of the spawn: *Max
+  Course Dist*, *Avg Course Speed*, *Course Progress*, *Finish Bonus* and *Stuck*.
+- **Mirroring a terrain:** *Terrain → Mirror* or *Course runs* (Terrain tab). A generated
+  terrain keeps generating mirrored (`dir=left`); a hand-made one is flipped about its spawn
+  point. In a generator spec:
+
+```bash
+./neuralmech --headless --design robot.json --fitness left.json --terrain-gen "stairs,dir=left"
+```
+
 ## Robot Editor
 
 A visual editor to design custom robot morphologies and test them with physics:
@@ -314,6 +391,9 @@ src/
     editor_terrain.cpp    — terrain edit mode
     editor_actions.cpp    — properties-panel buttons and field edits
     editor_controllers.cpp — controllers, skill libraries and train target in the editor
+    training_session.{h,cpp} — background training sessions (one thread each) + SessionManager
+    editor_sessions.cpp   — starting / viewing sessions, Skills & Sessions commands
+    ui/ui_skill_trainer.* — the Skills & Sessions window
     editor_handles.cpp    — canvas resize/rotate/vertex handles
     ui/                   — hand-rolled UI: panels, menus, dialogs, widgets, bitmap font
   util/                   — JSON parser/writer, PNG writer, thread pool
@@ -330,4 +410,5 @@ examples/                 — example robot designs, fitness configs and terrain
    many generations as fast as possible on the CPU. Physics still steps at 1/60s (as if
    running at 60fps) but without any vsync/sleep throttling — the loop is unthrottled and
    vsync is disabled. Press `G` in real-time mode to toggle into this mode. After each
-   generation, NEAT speciation + crossover + mutation produces the next population.
+   generation, the strategy produces the next population: OpenAI-ES (default) updates its
+   mean weights from the scored samples; NEAT uses speciation + crossover + mutation.

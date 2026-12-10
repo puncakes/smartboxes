@@ -198,11 +198,27 @@ struct BrainConfig {
 enum class DesignItemKind { Part, Joint, Thruster, Sensor, RaySensor, Scanner };
 constexpr int kDesignItemKindCount = 6;
 
+// What one network slot (a skill, or a subsystem's single / master network)
+// trains with, when it differs from the design. Empty = the design's.
+struct SlotSetup {
+    // Course (empty both = the design's terrain): a terrain file (resolved path;
+    // stored relative) or a generator spec (formatGeneratorSpec).
+    std::string terrain;
+    std::string terrainGen;
+    bool terrainFlip = false;  // mirror that course (finish on the other side)
+    // Own training parameters: trainingParamsToJson() object plus "gravityY".
+    std::string trainingJson;
+
+    bool ownTerrain() const { return !terrain.empty() || !terrainGen.empty(); }
+    bool empty() const { return !ownTerrain() && !terrainFlip && trainingJson.empty(); }
+};
+
 // One entry of a skill library: a network trained on its subsystem's layout.
 struct DesignSkill {
     std::string name;
     std::string network;     // neuralmech-network file (resolved path; stored relative)
     std::string fitnessJson; // optional embedded FitnessConfig used to train this skill
+    SlotSetup setup;         // course + training parameters of this skill
 };
 
 // A group of design items with its own controller. The implicit main
@@ -223,6 +239,7 @@ struct DesignSubsystem {
     std::string network;  // Single: frozen network used when this subsystem is not being trained
     std::string master;   // Switched: master network
     std::vector<DesignSkill> skills;
+    SlotSetup ctrlSetup;  // course + training parameters of the single / master network
     double holdTime = 0.3;
     int signalCount = 0;            // extra outputs other subsystems can read
     std::vector<int> readPeers;     // subsystem ids whose signals / active skill are inputs here
@@ -366,11 +383,11 @@ public:
     // Subsystem ids in evaluation order: main first, then subsystems.
     std::vector<int> subsystemIds() const;
     bool itemExists(DesignItemKind k, int id) const;
-    // Every network file the controllers reference (for path rewriting).
+    // Every file the controllers reference: networks and skill terrains (for path rewriting).
     template <class F> void forEachNetworkPath(F&& f) {
         auto one = [&](DesignSubsystem& s) {
-            f(s.network); f(s.master);
-            for (auto& sk : s.skills) f(sk.network);
+            f(s.network); f(s.master); f(s.ctrlSetup.terrain);
+            for (auto& sk : s.skills) { f(sk.network); f(sk.setup.terrain); }
         };
         one(mainSub);
         for (auto& s : subsystems) one(s);

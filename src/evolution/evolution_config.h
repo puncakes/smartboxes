@@ -34,7 +34,7 @@ struct EnvironmentConfig {
 };
 
 struct EvolutionConfig {
-    EvoStrategyType strategy = EvoStrategyType::NEAT;
+    EvoStrategyType strategy = EvoStrategyType::OpenAI_ES;   // default training algorithm
 
     int population = 50;
     double duration = 7.0;
@@ -56,7 +56,7 @@ struct EvolutionConfig {
     // OpenAI-ES specific
     struct OpenAIESParams {
         double learningRate = 0.02;
-        double sigma = 0.02;
+        double sigma = 0.1;   // 0.02 was too small to leave flat fitness plateaus (all samples scored alike)
         double weightDecay = 0.005;
         bool mirroredSampling = true;
         bool useAdam = true;
@@ -79,9 +79,10 @@ struct EvolutionConfig {
 };
 
 // Training parameters (strategy, population, timing, NEAT/ES settings,
-// env.procedural) as a JSON object; saved inside robot designs. Gravity, fitness
-// and terrain are stored separately. FromJson keeps fields missing from `json`.
-std::string trainingParamsToJson(const EvolutionConfig& c);
+// env.procedural) as a JSON object; saved inside robot designs. Fitness and
+// terrain are stored separately, and so is gravity unless `withGravity` (a
+// network slot's own settings). FromJson keeps fields missing from `json`.
+std::string trainingParamsToJson(const EvolutionConfig& c, bool withGravity = false);
 bool trainingParamsFromJson(const std::string& json, EvolutionConfig& c);
 
 } // namespace mech

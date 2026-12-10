@@ -6,6 +6,7 @@
 #include "editor/design_history.h"
 #include "sim/simulation_runner.h"
 #include "sim/champion_replay.h"
+#include "editor/training_session.h"
 #include "render/render_settings.h"
 #include "editor/ui/ui_types.h"
 #include "editor/ui/ui_manager.h"
@@ -13,6 +14,9 @@
 #include <vector>
 #include <unordered_map>
 #include <deque>
+#include <filesystem>
+#include <map>
+#include <functional>
 
 namespace mech {
 
@@ -51,6 +55,11 @@ public:
     void debugSelect(SelType t, int id) { select(t, id); }            // --screenshot-select xID / yID / sID
     // --screenshot-tooltip FIELD: show that field's tooltip as if hovered.
     std::string debugTooltipField;
+    // --screenshot-sessions N / --screenshot-view K:
+    // train the first N skills (or slots) in background sessions at startup, then
+    // view session K in the main window.
+    int debugSessions = 0, debugViewSession = 0;
+    std::string debugSkills;   // --screenshot-skills: open the Skills & Sessions window
     void debugShowTab(RightTab t) { _uiManager.showTab(t); }          // --screenshot-tab
     void debugOpenMenu(OpenMenu m) { _uiManager.setOpenMenu(m); }     // --screenshot-menu
     void debugOpenParentChooser() { _parentChooser = _selType == SelType::Joint ? "A" : "host"; } // suffix ":open"
@@ -167,6 +176,70 @@ public:
     // The design's own fitness function (not a skill's being edited).
     const FitnessConfig& designFitness() const;
 
+    // Training sessions (editor_sessions.cpp): background runs, each evolving
+    // one slot of a design snapshot on its own thread. One can be viewed in the
+    // main window (its runner is swapped into _simRunner) or in the preview.
+    SessionManager& sessions() { return _sessions; }
+    const SessionManager& sessions() const { return _sessions; }
+    // Start a background session for a slot (watch = play its saved network).
+    TrainingSession* startSession(const TrainTarget& slot, bool watch);
+    void viewSession(int id);       // main window shows the session
+    void backToDesign();            // main window back to the editable design
+    void sendRunToBackground();     // main window's own run becomes a session
+    // Train-tab buttons ("skills", "ses:design", "ses:background", "terrainMirror").
+    bool sessionAction(const std::string& a);
+
+    // Skills & Sessions window (ui_skill_trainer.cpp). `select`: a slot spec
+    // ("main:skill:walk") or "s<id>" to preselect a row; "" keeps the last one.
+    void openSkillTrainer(const std::string& select = "");
+    int skillsController() const { return _skillsSub; }
+    void setSkillsController(int id);
+    std::vector<TrainTarget> controllerSlots(int subId) const;   // master + skills, or the single network
+    TrainTarget addSkill();                         // to the window's controller; returns the new slot
+    void removeSkill(const TrainTarget& slot);
+    bool renameSkill(const TrainTarget& slot, const std::string& name);
+    // A slot's course (SlotSetup: a skill's, or its subsystem's for the single /
+    // master network). Flipping mirrors this slot's course only.
+    void useEditorTerrainForSlot(const TrainTarget& slot);
+    void useDesignTerrainForSlot(const TrainTarget& slot);
+    void flipSlotTerrain(const TrainTarget& slot);
+    bool slotHasOwnTerrain(const TrainTarget& slot) const;
+    bool slotTerrainFlipped(const TrainTarget& slot) const;
+    bool slotCanRandomize(const TrainTarget& slot) const;   // its course is generated
+    bool slotHasOwnFitness(const TrainTarget& slot) const;
+    // A slot's own training parameters (off = the Train tab's). Turning them on
+    // copies the current ones; every edit below turns them on.
+    bool slotHasOwnTraining(const TrainTarget& slot) const;
+    void setSlotOwnTraining(const TrainTarget& slot, bool on);
+    void setSlotTrainingField(const TrainTarget& slot, const std::string& field, double v);  // trainPop/Gens/Dur/Step/Grav
+    void cycleSlotStrategy(const TrainTarget& slot);
+    void toggleSlotTerrainRandomize(const TrainTarget& slot);
+    int trainUntrained();                           // sessions for every untrained skill; returns how many
+    void editSlotFitness(const TrainTarget& slot);  // Fitness editor bound to the slot
+    TrainingSession* sessionForSlot(const TrainTarget& slot);   // newest session of this design's slot
+    void stopSession(int id);
+    void restartSession(int id);
+    void closeSession(int id);
+    void saveSessionBest(int id);
+    void watchSessionInMain(int id);                // closes the window, views the session
+    // Draws session `id` (its leader, or its best's replay) into `r` (UI px).
+    void drawSessionView(int id, bool replay, const UIRect& r);
+    // Fitness / terrain a slot trains with (a skill's own, else the design's).
+    FitnessConfig slotFitness(const TrainTarget& slot) const;
+    TerrainDesign slotTerrain(const TrainTarget& slot, std::string* desc = nullptr) const;
+    // Everything a run of the slot uses but the terrain: training parameters,
+    // gravity, fitness, "new seed each generation" (env).
+    EvolutionConfig slotConfig(const TrainTarget& slot) const;
+    // One line: strategy, population, generations, timing, gravity, course.
+    static std::string slotSetupSummary(const EvolutionConfig& c, const TerrainDesign& t);
+    // +1 / -1 when the slot's fitness rewards moving right / left but its
+    // terrain's finish lies the other way; 0 when they agree.
+    int slotDirectionMismatch(const TrainTarget& slot) const;
+    // Metadata of a network file (fitness, generation), cached by mtime; null if missing.
+    const NetworkFileInfo* slotFileInfo(const std::string& path) const;
+    // Terrain > Mirror: flips the editor's terrain.
+    void mirrorTerrain();
+
     // Best-robot preview window
     void togglePreview() { _previewVisible = !_previewVisible; }
     void resetPreviewWindow() { _render.previewW = _render.previewH = -1; _renderDirty = true; }
@@ -225,7 +298,17 @@ private:
     // Core
     Renderer _renderer;
     RobotDesign _design;
-    SimulationRunner _simRunner;
+    SimulationRunner _simRunner;   // main window's run (a viewed session's runner is swapped in)
+    SessionManager _sessions;      // after _simRunner: joins its threads first
+    int _skillsSub = 0;            // Skills & Sessions window controller
+    DesignSubsystem* skillsSub();  // that controller (falls back to main)
+    Vec2 _sessionCam;              // its live view camera
+    bool _sessionCamValid = false;
+    int _sessionCamId = -1;
+    mutable std::map<std::string, TerrainDesign> _slotTerrainCache;   // slot courses by "file:"/"fileflip:"/"gen:"/"design:" key
+    // Applies `edit` to the slot's own training parameters (turning them on first).
+    void editSlotTraining(const TrainTarget& slot, const std::function<void(EvolutionConfig&)>& edit);
+    mutable std::map<std::string, std::pair<std::filesystem::file_time_type, NetworkFileInfo>> _fileInfoCache;
     UIManager _uiManager;
 
     // Terrain being edited; copied into the runner when a run starts.
@@ -383,6 +466,9 @@ private:
     bool _previewCamValid = false;
     // Clickable chrome rects (UI pixel space, origin bottom-left), refreshed each frame.
     UIRect _previewRect{}, _previewLiveTab{}, _previewReplayTab{}, _previewCloseBtn{};
+    std::string _previewInfo;      // title-strip text, built by renderPreview
+    void drawSessionBanner();
+    bool fitMainRunToWorldBudget(const EvolutionConfig& cfg);
     bool _previewDrawn = false;
     // Moving (title bar) / resizing (edges, corners) the preview window.
     enum PreviewEdge { EdgeL = 1, EdgeR = 2, EdgeB = 4, EdgeT = 8 };
@@ -476,11 +562,17 @@ private:
     // Rendering
     void render();
     void renderWorld();
-    const Robot* liveLeader() const;
+    const Robot* liveLeader(const SimulationRunner* runner = nullptr) const;
     UIRect previewRect() const;
     void renderPreview();
+    void drawRunView(const SimulationRunner& run, const Robot* robot, bool replay, const UIRect& r, Vec2& cam, bool& camValid);
     void renderPreviewChrome();
     bool handlePreviewClick(double mx, double uiY);
 };
 
+} // namespace mech
+
+namespace mech {
+// File for a controller slot that has none yet: "<design>_networks/<sub>[_master|_<skill>].json".
+std::string defaultSlotPath(const RobotDesign& d, const std::string& designFile, const TrainTarget& t);
 } // namespace mech

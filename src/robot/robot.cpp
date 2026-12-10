@@ -212,6 +212,7 @@ void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& desig
     _energy = _brain.energyCapacity;
     _energyUsedStep = 0.0;
     _finishX = finishX;
+    _finishDir = (std::isfinite(finishX) && finishX < offset.x) ? -1.0 : 1.0;  // finish left of spawn: leftward course
     _jointsBroken = 0;
 
     _layout = buildInputLayout(design);
@@ -347,7 +348,7 @@ std::vector<double> Robot::sensorInputs() const {
                 vis.proximity = v;
                 // Hit types reuse this cast (their channels come later in the layout).
                 _rayHitObstacle[vi] = hit.hit && hit.obstacle;
-                _rayHitFinish[vi] = hit.hit && std::isfinite(_finishX) && hit.point.x >= _finishX;
+                _rayHitFinish[vi] = hit.hit && std::isfinite(_finishX) && _finishDir * (hit.point.x - _finishX) >= 0.0;
             }
             break;
         case K::GroundHeight:
@@ -431,6 +432,7 @@ std::vector<double> Robot::sensorInputs() const {
         case K::Energy:
             v = _brain.energyCapacity > 0 ? std::clamp(_energy / _brain.energyCapacity, 0.0, 1.0) : 0.0;
             break;
+        default: break;   // controller-only kinds (peers, skill state) are filled by RobotBrain
         }
         inputs.push_back(v);
     }
@@ -574,6 +576,7 @@ void Robot::applyOutputs(const std::vector<double>& outputs) {
         case K::ClockRate:
             _clockRate = std::pow(2.0, std::clamp(o, -1.0, 1.0));
             break;
+        default: break;   // controller-only kinds (signals, skill scores) never reach the robot
         }
     }
 

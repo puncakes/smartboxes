@@ -3,7 +3,7 @@
   "stopOnFall": 1,
   "terms": [
     {"type":"target_speed",     "enabled":1, "weight":3.0,  "param":1.0},
-    {"type":"forward_distance", "enabled":1, "weight":0.5,  "param":0},
+    {"type":"move_right", "enabled":1, "weight":0.5,  "param":0},
     {"type":"upright",          "enabled":1, "weight":2.0,  "param":0},
     {"type":"survival_time",    "enabled":1, "weight":2.0,  "param":0.3},
     {"type":"fall_penalty",     "enabled":1, "weight":-5.0, "param":0.3},

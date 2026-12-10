@@ -71,6 +71,17 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
     }
     std::string fpsStr = std::to_string((int)(1.0/0.016))+" FPS";
     double tw=measureText(fpsStr,layout.fontTiny());
+    sessionsRect = UIRect{};
+    if (const int n = editor.sessions().activeCount(); n > 0) {
+        const std::string ses = std::to_string(n) + (n == 1 ? " session training" : " sessions training");
+        const double sw = measureText(ses, layout.fontTiny());
+        const double sx = layout.winW - layout.rightPanelW() - tw - sw - 30;
+        sessionsRect = UIRect{sx - 4, 0, sw + 8, layout.statusH()};
+        const auto [mx, uiY] = ui::mousePos(renderer, layout.winH);
+        const bool hov = sessionsRect.contains(mx, uiY);
+        if (hov) drawUIRect(renderer, sessionsRect, Color{0.18, 0.22, 0.18});
+        ui::drawLabel(renderer, sx, y, layout.fontTiny(), ses, hov ? Color{0.80, 0.98, 0.70} : Color{0.65, 0.85, 0.55});
+    }
     ui::drawLabel(renderer, layout.winW - layout.rightPanelW() - tw - 12, y, layout.fontTiny(), fpsStr, Color{0.45, 0.46, 0.52});
 }
 

@@ -10,14 +10,16 @@ namespace mech {
 
 const std::vector<FitnessTermInfo>& fitnessTermCatalog() {
     static const std::vector<FitnessTermInfo> cat = {
-        {FitnessTermType::ForwardDistance,    "forward_distance",     "Forward Distance",  "m",
-         "Chest x at end minus start x. Rewards net travel to the right.", "Progress", false, "", 1.0, 0.0},
-        {FitnessTermType::MaxForwardDistance, "max_forward_distance", "Max Fwd Distance",  "m",
-         "Furthest chest x reached minus start x. Forgiving of late stumbles.", "Progress", false, "", 1.0, 0.0},
-        {FitnessTermType::AvgForwardVelocity, "avg_forward_velocity", "Avg Fwd Velocity",  "m/s",
-         "Net forward displacement divided by elapsed time.", "Progress", false, "", 1.0, 0.0},
+        {FitnessTermType::MoveRight,          "move_right",           "Move Right",        "m",
+         "Chest x at end minus start x. Rewards net travel to the right (+x).", "Progress", false, "", 1.0, 0.0},
+        {FitnessTermType::MoveLeft,           "move_left",            "Move Left",         "m",
+         "Start x minus chest x at end. Rewards net travel to the left (-x).", "Progress", false, "", 1.0, 0.0},
+        {FitnessTermType::MaxForwardDistance, "max_forward_distance", "Max Course Dist",   "m",
+         "Furthest distance reached from the start towards the terrain's finish (right if it has none). Forgiving of late stumbles.", "Progress", false, "", 1.0, 0.0},
+        {FitnessTermType::AvgForwardVelocity, "avg_forward_velocity", "Avg Course Speed",  "m/s",
+         "Net displacement towards the terrain's finish (right if it has none) divided by elapsed time.", "Progress", false, "", 1.0, 0.0},
         {FitnessTermType::TargetSpeed,        "target_speed",         "Target Speed",      "-m/s",
-         "Negative mean |vx - target|. Peaks at 0 when holding the target speed.", "Progress", true, "target m/s", 2.0, 1.0},
+         "Negative mean ||vx| - target|: horizontal speed in either direction. Peaks at 0 when holding the target speed.", "Progress", true, "target m/s", 2.0, 1.0},
         {FitnessTermType::MaxHeight,          "max_height",           "Max Height",        "m",
          "Highest chest y reached, relative to the terrain under it (legacy default objective).", "Posture", false, "", 10.0, 0.0},
         {FitnessTermType::AvgHeight,          "avg_height",           "Avg Height",        "m",
@@ -45,7 +47,7 @@ const std::vector<FitnessTermInfo>& fitnessTermCatalog() {
         {FitnessTermType::GripTime,           "grip_time",            "Grip Time",         "[0,1]",
          "Fraction of steps a sticky grip holds onto the ground.", "Stability", false, "", 0.5, 0.0},
         {FitnessTermType::CourseProgress,     "course_progress",      "Course Progress",   "[0,1]",
-         "Furthest x reached as a fraction of the way from spawn to the terrain's finish line. 0 if the terrain has none.", "Terrain", false, "", 10.0, 0.0},
+         "Furthest point reached as a fraction of the way from spawn to the terrain's finish line (either side of spawn). 0 if the terrain has none.", "Terrain", false, "", 10.0, 0.0},
         {FitnessTermType::FinishBonus,        "finish_bonus",         "Finish Bonus",      "[0,2]",
          "1 for crossing the finish line, plus the fraction of the episode left when it was crossed.", "Terrain", false, "", 5.0, 0.0},
         {FitnessTermType::Stuck,              "stuck",                "Stuck",             "[0,1]",
@@ -66,7 +68,9 @@ const FitnessTermInfo& fitnessTermInfo(FitnessTermType t) {
 }
 
 const FitnessTermInfo* fitnessTermInfoById(const std::string& id) {
-    for (auto& i : fitnessTermCatalog()) if (id == i.id) return &i;
+    // "forward_distance" was the only +x distance term before Move Left/Right.
+    const std::string key = id == "forward_distance" ? std::string("move_right") : id;
+    for (auto& i : fitnessTermCatalog()) if (key == i.id) return &i;
     return nullptr;
 }
 
@@ -106,8 +110,11 @@ void FitnessConfig::accumulate(FitnessStats& s, const FitnessSample& in) const {
         s.maxY = in.chestPos.y - s.groundOffset;
         s.courseStart = in.startX;
         s.finishX = in.finishX;
+        // Course direction: towards the finish line, right when there is none.
+        s.courseDir = (std::isfinite(in.finishX) && in.finishX < in.startX) ? -1.0 : 1.0;
+        s.maxX = s.courseDir * in.chestPos.x;
         s.windowStartTime = 0.0;
-        s.windowStartMaxX = in.chestPos.x;
+        s.windowStartMaxX = s.maxX;
         s.idleAnchor = in.chestPos;
         s.idleAnchorTime = 0.0;
     }
@@ -148,10 +155,10 @@ void FitnessConfig::accumulate(FitnessStats& s, const FitnessSample& in) const {
     }
 
     s.lastPos = in.chestPos;
-    s.maxX = std::max(s.maxX, in.chestPos.x);
+    s.maxX = std::max(s.maxX, s.courseDir * in.chestPos.x);
     s.maxY = std::max(s.maxY, relY);
     s.sumY += relY;
-    if (!s.reachedFinish && std::isfinite(s.finishX) && in.chestPos.x >= s.finishX) {
+    if (!s.reachedFinish && std::isfinite(s.finishX) && s.courseDir * (in.chestPos.x - s.finishX) >= 0.0) {
         s.reachedFinish = true;
         s.finishTime = s.time;
     }
@@ -168,7 +175,7 @@ void FitnessConfig::accumulate(FitnessStats& s, const FitnessSample& in) const {
     s.sumThrust += in.thrustUsage;
     s.sumAbsAngVel += std::fabs(in.chestAngVel);
     s.sumAbsVy += std::fabs(in.chestVel.y);
-    s.sumSpeedErr += std::fabs(in.chestVel.x - target);
+    s.sumSpeedErr += std::fabs(std::fabs(in.chestVel.x) - target);
     if (in.anyContact) s.contactSteps++;
     s.energyUsed += in.energyUsed;
     s.jointsBroken = std::max(s.jointsBroken, in.jointsBroken);
@@ -180,9 +187,10 @@ double FitnessConfig::termValue(const FitnessTerm& t, const FitnessStats& s) {
     const double n = (double)s.steps;
     const double time = std::max(s.time, 1e-9);
     switch (t.type) {
-        case FitnessTermType::ForwardDistance:    return s.lastPos.x - s.startPos.x;
-        case FitnessTermType::MaxForwardDistance: return s.maxX - s.startPos.x;
-        case FitnessTermType::AvgForwardVelocity: return (s.lastPos.x - s.startPos.x) / time;
+        case FitnessTermType::MoveRight:          return s.lastPos.x - s.startPos.x;
+        case FitnessTermType::MoveLeft:           return s.startPos.x - s.lastPos.x;
+        case FitnessTermType::MaxForwardDistance: return s.maxX - s.courseDir * s.startPos.x;
+        case FitnessTermType::AvgForwardVelocity: return s.courseDir * (s.lastPos.x - s.startPos.x) / time;
         case FitnessTermType::TargetSpeed:        return -s.sumSpeedErr / n;
         case FitnessTermType::MaxHeight:          return s.maxY;
         case FitnessTermType::AvgHeight:          return s.sumY / n;
@@ -200,9 +208,9 @@ double FitnessConfig::termValue(const FitnessTerm& t, const FitnessStats& s) {
         case FitnessTermType::VerticalBounce:     return s.sumAbsVy / n;
         case FitnessTermType::FootContact:        return s.contactSteps / n;
         case FitnessTermType::CourseProgress: {
-            const double len = s.finishX - s.courseStart;
+            const double len = s.courseDir * (s.finishX - s.courseStart);
             if (!std::isfinite(len) || len <= 1e-6) return 0.0;
-            return std::clamp((s.maxX - s.courseStart) / len, 0.0, 1.0);
+            return std::clamp((s.maxX - s.courseDir * s.courseStart) / len, 0.0, 1.0);
         }
         case FitnessTermType::FinishBonus:
             return s.reachedFinish ? 1.0 + std::max(0.0, s.time - s.finishTime) / time : 0.0;
@@ -335,7 +343,7 @@ FitnessConfig FitnessConfig::preset(const std::string& name) {
         c.stopScoringOnFall = true;
         c.terms = {
             {T::TargetSpeed,     true,  3.0, 1.0},
-            {T::ForwardDistance, true,  0.5, 0.0},
+            {T::MoveRight,       true,  0.5, 0.0},
             {T::Upright,         true,  2.0, 0.0},
             {T::SurvivalTime,    true,  2.0, 0.3},
             {T::FallPenalty,     true, -5.0, 0.3},
@@ -347,7 +355,7 @@ FitnessConfig FitnessConfig::preset(const std::string& name) {
     } else if (name == "Efficient") {
         c.stopScoringOnFall = true;
         c.terms = {
-            {T::ForwardDistance, true,  2.0, 0.0},
+            {T::MoveRight,       true,  2.0, 0.0},
             {T::Upright,         true,  1.0, 0.0},
             {T::FallPenalty,     true, -5.0, 0.3},
             {T::JointEffort,     true, -1.0, 0.0},

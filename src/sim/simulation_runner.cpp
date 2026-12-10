@@ -30,8 +30,8 @@ void SimulationRunner::setTerrain(const TerrainDesign& terrain) {
 // count), so results are identical for any --threads value.
 static constexpr int kMaxWorlds = 64; // Box2D allows B2_MAX_WORLDS (128) in total
 
-static int worldCountFor(size_t robots) {
-    return (int)std::max<size_t>(1, std::min<size_t>(robots, kMaxWorlds));
+static int worldCountFor(size_t robots, int cap) {
+    return (int)std::max<size_t>(1, std::min<size_t>(robots, (size_t)std::clamp(cap, 1, kMaxWorlds)));
 }
 
 void SimulationRunner::resetWorlds(int count) {
@@ -89,11 +89,11 @@ bool SimulationRunner::prepareBrain() {
         std::cerr << "Cannot start: " << err << "\n";
         return false;
     }
-    for (const auto& w : tpl->warnings) std::cout << "Note: " << w << "\n";
+    for (const auto& w : tpl->warnings) log() << "Note: " << w << "\n";
     _brainTpl = tpl;
     computeCountsFromDesign();
     if (!tpl->classic)
-        std::cout << "Training " << trainTargetLabel(_design, _target) << " (" << _inputCount << " inputs, "
+        log() << "Training " << trainTargetLabel(_design, _target) << " (" << _inputCount << " inputs, "
                   << _outputCount << " outputs); other networks frozen.\n";
     return true;
 }
@@ -118,7 +118,7 @@ void SimulationRunner::createPopulation() {
     _strategy->initialize(_inputCount, _outputCount, _config);
     if (seeded) {
         if (_strategy->seedFrom(*_seed))
-            std::cout << "Seeded population from " << (_seedInfo.path.empty() ? "saved network" : _seedInfo.path)
+            log() << "Seeded population from " << (_seedInfo.path.empty() ? "saved network" : _seedInfo.path)
                       << " (saved fitness " << _seedInfo.fitness << ")\n";
         else
             std::cerr << "Seed network does not fit the " << _strategy->name()
@@ -183,7 +183,7 @@ double SimulationRunner::evaluateOn(PhysicsWorld& world, const INetwork& net, co
 void SimulationRunner::rebuildFromGa() {
     if (!_strategy) return;
     const size_t n = _strategy->populationSize();
-    const int k = worldCountFor(n);
+    const int k = worldCountFor(n, _worldCap);
     resetWorlds(k);
     _worldBegin.assign(k + 1, 0);
     for (int s = 0; s <= k; ++s) _worldBegin[s] = s * n / k;
@@ -217,7 +217,7 @@ void SimulationRunner::evolvePopulation() {
     if (_playback) {
         // No evolution: report the run's score and loop.
         _population[0].finalizeScore(_config.fitness, _config.duration);
-        std::cout << "Playback loop " << (_generation + 1) << " fitness " << _population[0].fitness() << "\n";
+        log() << "Playback loop " << (_generation + 1) << " fitness " << _population[0].fitness() << "\n";
         rebuildPlayback();
         _genTime = 0.0;
         _generation++;
@@ -280,15 +280,16 @@ void SimulationRunner::evolvePopulation() {
     double best = -1e300, mean = 0.0;
     for (double f : fits) { best = std::max(best, f); mean += f; }
     if (!fits.empty()) mean /= (double)fits.size();
-    std::cout << "Generation " << _generation
+    _history.push_back(GenStats{_generation - 1, best, mean, _championFitness});
+    log() << "Generation " << _generation
               << " [" << (_strategy ? _strategy->name() : "?") << "] best fitness " << best
               << " mean " << mean << " champion " << _championFitness;
     if (_config.env.procedural) {
-        std::cout << " difficulty " << evaluatedDifficulty;
+        log() << " difficulty " << evaluatedDifficulty;
         if ((_generation - 1) % std::max(1, _config.env.validateEvery) == 0 || _config.env.validateEvery <= 1)
-            std::cout << " validation " << _lastValidation;
+            log() << " validation " << _lastValidation;
     }
-    std::cout << "\n";
+    log() << "\n";
 }
 
 // ---------------------------------------------------------------------------
@@ -302,8 +303,10 @@ void SimulationRunner::startPopulation(const RobotDesign& design, const Evolutio
     if (!prepareBrain()) return;
     _running = true;
     _totalTime = 0.0;
+    _robotSteps = 0;
     _genTime = 0.0;
     _generation = 0;
+    _history.clear();
     _playback = false;
     _champion.reset();
     _championFitness = -1e100;
@@ -316,7 +319,7 @@ void SimulationRunner::startPopulation(const RobotDesign& design, const Evolutio
         setTerrain(terrainForGeneration(0)); // applied when the worlds are built
     }
     createPopulation();
-    std::cout << "Population simulation started: pop=" << _config.population
+    log() << "Population simulation started: pop=" << _config.population
               << " strategy=" << strategyName(_config.strategy)
               << " inputs=" << _inputCount << " outputs=" << _outputCount
               << " worlds=" << _worlds.size() << "\n";
@@ -339,10 +342,12 @@ void SimulationRunner::startPlayback(const RobotDesign& design, const EvolutionC
     _playback = true;
     _running = true;
     _totalTime = 0.0;
+    _robotSteps = 0;
     _genTime = 0.0;
     _generation = 0;
+    _history.clear();
     rebuildPlayback();
-    std::cout << "Playback started (no evolution).\n";
+    log() << "Playback started (no evolution).\n";
 }
 
 void SimulationRunner::setSeedNetwork(std::unique_ptr<INetwork> net, const NetworkFileInfo& info) {
@@ -398,7 +403,7 @@ void SimulationRunner::stop() {
     _playbackNet.reset();
     ++_championVersion;
     _genTime = 0.0;
-    std::cout << "Simulation stopped, back to editing.\n";
+    log() << "Simulation stopped, back to editing.\n";
 }
 
 void SimulationRunner::reset() {
@@ -415,21 +420,39 @@ void SimulationRunner::reset() {
     startPopulation(savedDesign, savedCfg);
 }
 
-// One parallel pass per step. Each world is independent: its robots read only
-// their own mirrored Body state (refreshed by the previous step) and write only
-// their own joints/thrusters/network/stats, then the world steps.
-void SimulationRunner::stepWorlds() {
+// One parallel pass for `steps` steps. Each world is independent: its robots
+// read only their own mirrored Body state (refreshed by the previous step) and
+// write only their own joints/thrusters/network/stats, then the world steps.
+// So a world can run several steps in a row without syncing with the others:
+// the results are the same as `steps` separate passes, with one fork-join.
+void SimulationRunner::stepWorlds(int steps) {
     const FitnessConfig& fitness = _config.fitness;
     ThreadPool::shared().parallelFor(_worlds.size(), 1, [&](size_t begin, size_t end) {
         for (size_t s = begin; s < end; ++s) {
-            for (size_t i = _worldBegin[s]; i < _worldBegin[s + 1]; ++i) {
-                Robot& robot = _population[i];
-                robot.think();
-                robot.updateScore(fitness, &_terrain);
+            for (int t = 0; t < steps; ++t) {
+                for (size_t i = _worldBegin[s]; i < _worldBegin[s + 1]; ++i) {
+                    Robot& robot = _population[i];
+                    robot.think();
+                    robot.updateScore(fitness, &_terrain);
+                }
+                _worlds[s]->step();
             }
-            _worlds[s]->step();
         }
     });
+    _robotSteps += (long long)_population.size() * steps;
+}
+
+bool SimulationRunner::stepBatch(int maxSteps) {
+    if (!_running) return false;
+    const double dt = _config.timeStep;
+    if (_playback || maxSteps <= 1) return step(dt);
+    // Steps step(dt) would take before the generation ends (same accumulation).
+    int k = 0;
+    for (double g = _genTime; k < maxSteps && (g += dt) < _config.duration;) ++k;
+    if (k == 0 || allScoringStopped()) return step(dt);   // this one ends the generation
+    stepWorlds(k);
+    for (int i = 0; i < k; ++i) { _totalTime += dt; _genTime += dt; }
+    return _running;
 }
 
 bool SimulationRunner::step(double dt) {
@@ -442,7 +465,7 @@ bool SimulationRunner::step(double dt) {
     } else {
         evolvePopulation();
         if (_config.generations > 0 && _generation >= _config.generations) {
-            std::cout << "Reached max generations (" << _config.generations << "), stopping.\n";
+            log() << "Reached max generations (" << _config.generations << "), stopping.\n";
             stop();
             return false;
         }
@@ -455,10 +478,17 @@ void SimulationRunner::runGenerations(int count) {
     for (int g = 0; g < count; ++g) {
         double acc = 0.0;
         while (acc < _config.duration && !allScoringStopped()) {
-            stepWorlds();
-            acc += _config.timeStep;
-            _genTime += _config.timeStep;
-            _totalTime += _config.timeStep;
+            // The steps this loop would take one by one (all-stopped is only
+            // checked between batches: frozen robots keep their scores).
+            constexpr int kBatch = 16;
+            int k = 0;
+            for (double a = acc; k < kBatch && a < _config.duration; a += _config.timeStep) ++k;
+            stepWorlds(k);
+            for (int i = 0; i < k; ++i) {
+                acc += _config.timeStep;
+                _genTime += _config.timeStep;
+                _totalTime += _config.timeStep;
+            }
         }
         evolvePopulation();
         if (_config.generations > 0 && _generation >= _config.generations) break;
@@ -485,6 +515,23 @@ const GeneticAlgorithm& SimulationRunner::ga() const {
     static GeneticAlgorithm dummy;
     if (neat) return neat->ga();
     return dummy;
+}
+
+} // namespace mech
+
+namespace mech {
+
+std::ostream& SimulationRunner::log() const {
+    // A stream with no buffer swallows output (per thread: sessions log concurrently).
+    thread_local std::ostream sink(nullptr);
+    return _quiet ? sink : std::cout;
+}
+
+int SimulationRunner::worldsNeeded(const EvolutionConfig& cfg) const {
+    const int pop = std::max(1, cfg.population);
+    int n = std::max(1, std::min({pop, std::clamp(_worldCap, 1, kMaxWorlds)}));
+    if (cfg.env.procedural) n += std::max(1, cfg.env.validationTerrains);
+    return n;
 }
 
 } // namespace mech

@@ -55,6 +55,8 @@ set(SOURCES
   src/editor/editor_handles.cpp
   src/editor/editor_actions.cpp
   src/editor/editor_controllers.cpp
+  src/editor/training_session.cpp
+  src/editor/editor_sessions.cpp
   src/editor/editor_input.cpp
   src/editor/editor_render.cpp
   src/editor/editor_preview.cpp
@@ -80,6 +82,7 @@ set(SOURCES
   src/evolution/evolution_config.cpp
   src/evolution/network_io.cpp
   src/editor/ui/ui_fitness_editor.cpp
+  src/editor/ui/ui_skill_trainer.cpp
   src/editor/ui/render_panel_layout.cpp
   src/editor/ui/ui_render_panel.cpp
 )

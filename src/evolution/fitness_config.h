@@ -11,7 +11,7 @@ namespace mech {
 // are roughly comparable. Penalties carry negative default weights.
 // ---------------------------------------------------------------------------
 enum class FitnessTermType {
-    ForwardDistance, MaxForwardDistance, AvgForwardVelocity, TargetSpeed,
+    MoveRight, MaxForwardDistance, AvgForwardVelocity, TargetSpeed,
     MaxHeight, AvgHeight, Upright,
     SurvivalTime, FallPenalty,
     JointEffort, ThrusterUsage, EnergyUsed,
@@ -19,6 +19,7 @@ enum class FitnessTermType {
     // Terrain
     CourseProgress, FinishBonus, Stuck, ChestContact,
     Idle,
+    MoveLeft,   // appended: enum order is not persisted (JSON uses ids)
 };
 
 struct FitnessTermInfo {
@@ -77,7 +78,8 @@ struct FitnessStats {
     bool started = false;
     Vec2 startPos, lastPos;
     double startAngle = 0.0;
-    double maxX = 0.0, maxY = 0.0;
+    double maxX = 0.0, maxY = 0.0;   // maxX: furthest progress along courseDir (courseDir * x)
+    double courseDir = 1.0;          // +1 right, -1 left (towards the terrain's finish)
     double sumY = 0.0, sumUpright = 0.0;
     double sumJointEffort = 0.0, sumThrust = 0.0;
     double sumAbsAngVel = 0.0, sumAbsVy = 0.0, sumSpeedErr = 0.0;

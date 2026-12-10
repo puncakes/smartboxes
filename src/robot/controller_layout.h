@@ -29,6 +29,10 @@ struct TrainTarget {
 std::string trainTargetLabel(const RobotDesign& d, const TrainTarget& t);
 // Parses a label as above (subsystem by name or id, skill by name or index).
 bool parseTrainTarget(const RobotDesign& d, const std::string& spec, TrainTarget& out, std::string* err = nullptr);
+// Numeric slot specs used by editor buttons: "<subId>:single", "<subId>:master",
+// "<subId>:skill:<index>" (parseTrainTarget takes names, for the CLI).
+std::string slotSpec(const TrainTarget& t);
+bool parseSlotSpec(const std::string& spec, TrainTarget& t);
 bool validTrainTarget(const RobotDesign& d, const TrainTarget& t, std::string* err = nullptr);
 // Every valid target, in subsystem order (Single, or Master then each skill).
 std::vector<TrainTarget> allTrainTargets(const RobotDesign& d);
