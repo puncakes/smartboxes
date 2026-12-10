@@ -180,7 +180,7 @@ FitnessEditor::Hit FitnessEditor::hitTest(const Geometry& g, double mx, double u
 // ---------------------------------------------------------------------------
 void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor) {
     if (!_visible) return;
-    auto* sp = editor.getSimParams();
+    auto* sp = &editor.simParams();
     if (!sp) return;
     FitnessConfig& cfg = sp->fitness;
     Geometry g = build(lm, cfg);
@@ -433,7 +433,7 @@ bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, in
                                       const LayoutMetrics& lm) {
     if (!_visible) return false;
     if (button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS) return true;
-    auto* sp = editor.getSimParams();
+    auto* sp = &editor.simParams();
     if (!sp) return true;
     FitnessConfig& cfg = sp->fitness;
     Geometry g = build(lm, cfg);
@@ -493,8 +493,8 @@ bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, in
             cfg = FitnessConfig{};
             _termScroll = 0;
             break;
-        case Hit::Save: editor.showFitnessSaveDialog(); break;
-        case Hit::Load: editor.showFitnessLoadDialog(); break;
+        case Hit::Save: editor.ui().showFitnessSaveDialog(); break;
+        case Hit::Load: editor.ui().showFitnessLoadDialog(); break;
         case Hit::Close: hide(); break;
         default: break;
     }
@@ -503,7 +503,7 @@ bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, in
 
 bool FitnessEditor::handleKey(Editor& editor, int key, int mods, GLFWwindow* window) {
     if (!_visible) return false;
-    auto* sp = editor.getSimParams();
+    auto* sp = &editor.simParams();
     if (isEditing()) {
         if (!sp) {
             cancelEdit();
@@ -538,7 +538,7 @@ bool FitnessEditor::handleChar(unsigned int cp) {
 
 bool FitnessEditor::handleScroll(Editor& editor, double yoff, double mx, double my, const LayoutMetrics& lm) {
     if (!_visible) return false;
-    auto* sp = editor.getSimParams();
+    auto* sp = &editor.simParams();
     if (!sp) return true;
     const FitnessConfig& cfg = sp->fitness;
     double uiY = lm.winH - my;

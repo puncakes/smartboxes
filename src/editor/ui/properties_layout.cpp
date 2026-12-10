@@ -51,8 +51,7 @@ struct Builder {
     double curY = 0;
 
     Builder(const LayoutMetrics& lm_, Editor& editor_, double scroll, const std::map<std::string, bool>& collapsed_)
-        : lm(lm_), editor(editor_), collapsed(collapsed_), design(editor_.getDesign()),
-          simParams(editor_.getSimParams()) {
+        : lm(lm_), editor(editor_), collapsed(collapsed_), design(&editor_.design()), simParams(&editor_.simParams()) {
         out.px = lm.rightPanelX0();
         out.pyTop = lm.rightContentTop();
         const double clipBottom = lm.statusH() + lm.hPct(4);
@@ -155,7 +154,7 @@ struct Builder {
     // of parts (and "Pick on canvas"). `other` (joint's other body) is greyed out.
     void parentRow(const std::string& slot, const std::string& label, int partId, int other) {
         out.statics.push_back(StaticText{label, out.px + lm.wPct(12), curY, lm.fontSmall(), Theme::LabelText});
-        const bool open = editor.parentChooserSlot() == slot;
+        const bool open = editor.tools().parentChooser == slot;
         UIRect r{out.px + lm.wPct(100), curY - lm.hPct(2), lm.rightPanelW() - lm.wPct(112), lm.hPct(14)};
         out.buttons.push_back(
             Button{"act:parentOpen:" + slot,
@@ -232,7 +231,7 @@ struct Builder {
 // ===========================================================================
 
 void Builder::trainTab() {
-    const SimulationRunner* runner = editor.getSimRunner();
+    const SimulationRunner* runner = &editor.runner();
     if (out.isSimRunning && runner) {
         trainStats(*runner);
         return;
@@ -308,7 +307,7 @@ void Builder::trainTab() {
         curY -= lm.gapXS();
         fullButton("openFitness", "Edit Fitness Function...");
     }
-    if (const SimulationRunner* r = editor.getSimRunner(); r && r->hasSeedNetwork()) {
+    if (const SimulationRunner* r = &editor.runner(); r && r->hasSeedNetwork()) {
         curY -= lm.gapXS();
         if (section("seed", "Loaded Network")) {
             note(r->seedInfo().path.empty() ? "(unsaved)" : r->seedInfo().path);
@@ -340,7 +339,7 @@ void Builder::trainStats(const SimulationRunner& runner) {
          lm.fontBody(), Color{0.7, 0.7, 0.75});
     int dead = 0;
     for (auto& r : runner.population())
-        if (editor.isRobotDead(r)) ++dead;
+        if (editor.painter().isRobotDead(r)) ++dead;
     line("Dead: " + std::to_string(dead) + " / " + std::to_string(runner.population().size()), lm.fontBody(),
          Color{0.75, 0.55, 0.52});
     if (const auto& tpl = runner.brainTemplate(); tpl && !tpl->classic) {
@@ -349,14 +348,14 @@ void Builder::trainStats(const SimulationRunner& runner) {
              lm.fontSmall(), Color{0.9, 0.8, 0.5});
         for (size_t i = 0; i < tpl->warnings.size() && i < 4; ++i) note(tpl->warnings[i]);
         if (!runner.isPlayback() && runner.champion()) {
-            const std::string f = editor.slotFile(runner.trainTarget());
+            const std::string f = editor.slots().slotFile(runner.trainTarget());
             fullButton("act:saveToTarget",
                        "Save best to " +
                            (f.empty() ? std::string("new file") : std::filesystem::path(f).filename().string()));
         }
     }
     curY -= lm.gapS();
-    if (editor.sessions().focused())
+    if (editor.slots().sessions().focused())
         fullButton("act:ses:design", "Back to design (keeps training)");
     else
         fullButton("act:ses:background", "Continue in background");
@@ -385,8 +384,8 @@ void Builder::terrainTab() {
             fieldRow("terrainSeed", "Seed:", std::to_string(t.generator.seed));
             fieldRow("terrainDifficulty", "Difficulty:", formatFixed(t.generator.difficulty, 2));
             fieldRow("terrainLength", "Length (m):", formatFixed(t.generator.length, 0));
-            fullButton("terrainRandomToggle",
-                       editor.terrainRandomize() ? "Training: new seed each gen" : "Training: this terrain only");
+            fullButton("terrainRandomToggle", editor.terrainEditor().randomize() ? "Training: new seed each gen"
+                                                                                 : "Training: this terrain only");
         } else {
             note("Click Type to pick a generator.");
         }
@@ -404,11 +403,11 @@ void Builder::terrainTab() {
     curY -= lm.gapXS();
     if (section("geom", "Geometry")) {
         fullButton("terrainEditToggle",
-                   editor.terrainEditMode() ? "Editing geometry (Tab to stop)" : "Edit geometry [Tab]");
-        if (editor.terrainEditMode()) {
-            const auto ts = editor.terrainSelType();
-            const int a = editor.terrainSelA(), b = editor.terrainSelB();
-            if (ts == Editor::TerrainSel::Obstacle && a >= 0 && a < (int)t.obstacles.size()) {
+                   editor.terrainEditor().editMode() ? "Editing geometry (Tab to stop)" : "Edit geometry [Tab]");
+        if (editor.terrainEditor().editMode()) {
+            const auto ts = editor.terrainEditor().selType();
+            const int a = editor.terrainEditor().selA(), b = editor.terrainEditor().selB();
+            if (ts == TerrainEditor::Sel::Obstacle && a >= 0 && a < (int)t.obstacles.size()) {
                 const auto& o = t.obstacles[a];
                 subhead("Obstacle #" + std::to_string(a));
                 curY -= lm.gapL();
@@ -418,7 +417,7 @@ void Builder::terrainTab() {
                 fieldRow("tObsH", "Height:", formatFixed(o.h, 2));
                 fieldRow("tObsAngle", "Angle (deg):", formatFixed(o.angle * 180.0 / M_PI, 1));
                 fieldRow("tObsFriction", "Friction:", formatFixed(o.friction, 2));
-            } else if (ts == Editor::TerrainSel::Vertex && a >= 0 && a < (int)t.surfaces.size() && b >= 0 &&
+            } else if (ts == TerrainEditor::Sel::Vertex && a >= 0 && a < (int)t.surfaces.size() && b >= 0 &&
                        b < (int)t.surfaces[a].points.size()) {
                 const auto& p = t.surfaces[a].points[b];
                 subhead("Surface " + std::to_string(a) + ", vertex " + std::to_string(b));
@@ -454,7 +453,7 @@ void Builder::robotTab() {
                  std::to_string(design->sensors.size() + design->raySensors.size()) + " sensors");
         return;
     }
-    switch (editor.getSelType()) {
+    switch (editor.selection().type) {
         case SelType::None: robotOverview(); break;
         case SelType::Part: partProps(); break;
         case SelType::MultiPart: multiPartProps(); break;
@@ -556,7 +555,7 @@ void Builder::brainSection() {
 }
 
 void Builder::partProps() {
-    auto* p = design ? design->findPart(editor.getSelId()) : nullptr;
+    auto* p = design ? design->findPart(editor.selection().id) : nullptr;
     if (!p) return;
     crumb("Robot > Part");
     title(std::to_string(p->id) + ": " + p->name);
@@ -601,7 +600,7 @@ void Builder::partProps() {
 }
 
 void Builder::multiPartProps() {
-    const std::string n = std::to_string(editor.getMultiSelectedIds().size());
+    const std::string n = std::to_string(editor.selection().multiIds.size());
     crumb("Robot > Multi-Select");
     title(n + " parts selected");
     divider();
@@ -618,7 +617,7 @@ void Builder::multiPartProps() {
 }
 
 void Builder::jointProps() {
-    auto* j = design ? design->findJoint(editor.getSelId()) : nullptr;
+    auto* j = design ? design->findJoint(editor.selection().id) : nullptr;
     if (!j) return;
     crumb("Robot > Joint");
     title("Joint #" + std::to_string(j->id));
@@ -693,7 +692,7 @@ void Builder::jointProps() {
 }
 
 void Builder::thrusterProps() {
-    auto* t = design ? design->findThruster(editor.getSelId()) : nullptr;
+    auto* t = design ? design->findThruster(editor.selection().id) : nullptr;
     if (!t) return;
     crumb("Robot > Thruster");
     title("Thruster #" + std::to_string(t->id));
@@ -729,7 +728,7 @@ void Builder::thrusterProps() {
 }
 
 void Builder::sensorProps() {
-    auto* s = design ? design->findSensor(editor.getSelId()) : nullptr;
+    auto* s = design ? design->findSensor(editor.selection().id) : nullptr;
     if (!s) return;
     crumb("Robot > Sensor");
     title("Sensor #" + std::to_string(s->id));
@@ -770,7 +769,7 @@ void Builder::sensorProps() {
 }
 
 void Builder::raySensorProps() {
-    auto* s = design ? design->findRaySensor(editor.getSelId()) : nullptr;
+    auto* s = design ? design->findRaySensor(editor.selection().id) : nullptr;
     if (!s) return;
     crumb("Robot > Ray Sensor");
     title("Ray Sensor #" + std::to_string(s->id));
@@ -794,7 +793,7 @@ void Builder::raySensorProps() {
 }
 
 void Builder::scannerProps() {
-    auto* s = design ? design->findScanner(editor.getSelId()) : nullptr;
+    auto* s = design ? design->findScanner(editor.selection().id) : nullptr;
     if (!s) return;
     crumb("Robot > Terrain Scanner");
     title("Scanner #" + std::to_string(s->id));
@@ -833,7 +832,7 @@ void Builder::testPanel() {
     title("Test drive");
     divider();
     buttonPair("act:testDrive", "Stop  (Esc)", "act:testRespawn", "Respawn  (R)");
-    if (editor.capturingTestKey()) {
+    if (editor.testDrive().capturingKey()) {
         label("Press a key...", lm.fontTiny(), Theme::ActiveText);
         curY -= lm.gapM();
     } else
@@ -852,7 +851,7 @@ void Builder::testPanel() {
         // "main  ->  walk (master)": green while one of its keys drives.
         subhead(s->name);
         bool byKey = false;
-        const std::string who = editor.testDriverLabel(id, &byKey);
+        const std::string who = editor.testDrive().driverLabel(id, &byKey);
         const bool isDefault = !byKey && design->testDefaultFor(id);
         const double wx = out.px + lm.wPct(10) + measureText(s->name, lm.fontBody()) + lm.wPct(8);
         if (!who.empty())
@@ -862,13 +861,13 @@ void Builder::testPanel() {
         curY -= lm.gapL();
 
         // Driver while no key is active.
-        const auto rows = editor.testRows(id);
-        const bool open = editor.testDefaultChooser() == id;
+        const auto rows = editor.testDrive().rows(id);
+        const bool open = editor.testDrive().defaultChooser() == id;
         const double dx = out.px + lm.wPct(64), dw = right - dx;
         out.statics.push_back(StaticText{"No key:", x0, curY, fs, Theme::LabelText});
         out.buttons.push_back(
             Button{"act:testDefaultOpen:" + sid,
-                   ui::fitText(editor.testDefaultLabel(id), fs, dw - lm.wPct(22)) + (open ? "  ^" : "  v"),
+                   ui::fitText(editor.testDrive().defaultLabel(id), fs, dw - lm.wPct(22)) + (open ? "  ^" : "  v"),
                    UIRect{dx, curY - lm.hPct(2), dw, bh}});
         curY -= lm.gapL();
         if (open) {
@@ -887,13 +886,14 @@ void Builder::testPanel() {
         // One row per target: [key]  name  [Hold|Latch] [x]
         for (size_t i = 0; i < rows.size(); ++i) {
             const TestKey& t = rows[i].target;
-            const std::string kl = editor.capturingTestKeyFor(t) ? "..." : t.key ? keyName(t.key) : "-";
+            const std::string kl = editor.testDrive().capturingKeyFor(t) ? "..." : t.key ? keyName(t.key) : "-";
             out.buttons.push_back(
                 Button{"act:testKeySet:" + sid + ":" + std::to_string(i), kl, UIRect{x0, curY - lm.hPct(2), keyW, bh}});
             const double tx = x0 + keyW + 2 * gap;
             const double tw = (t.key ? right - holdW - delW - 2 * gap : right) - tx - gap;
-            out.statics.push_back(StaticText{ui::fitText(rows[i].label, fs, tw), tx, curY, fs,
-                                             t.key && editor.testKeyActive(t) ? Theme::ActiveText : Theme::LabelText});
+            out.statics.push_back(
+                StaticText{ui::fitText(rows[i].label, fs, tw), tx, curY, fs,
+                           t.key && editor.testDrive().keyActive(t) ? Theme::ActiveText : Theme::LabelText});
             if (t.key) {
                 const std::string kid = std::to_string(t.key);
                 out.buttons.push_back(Button{"act:testKeyHold:" + kid, t.hold ? "Hold" : "Latch",
@@ -945,7 +945,7 @@ void Builder::controllersSection() {
 // "Driven by: <controller>" on an item's page (only once there are subsystems).
 void Builder::controllerRow() {
     if (!design || design->subsystems.empty()) return;
-    const int sub = editor.getSelType() == SelType::None ? -1 : editor.selectionSubsystem();
+    const int sub = editor.selection().type == SelType::None ? -1 : editor.slots().selectionSubsystem();
     if (sub < 0) return;
     const DesignSubsystem* s = design->findSubsystem(sub);
     actButton("subsystemCycle", "Driven by: " + (s ? s->name : std::string("main")));
@@ -955,8 +955,8 @@ void Builder::controllerRow() {
 void Builder::slotRows(const TrainTarget& slot, const std::string& label, bool removable) {
     const std::string spec = slotSpec(slot);
     out.statics.push_back(StaticText{label, out.px + lm.wPct(12), curY, lm.fontSmall(), Theme::LabelText});
-    out.statics.push_back(
-        StaticText{slotStatus(editor.slotFile(slot)), out.px + lm.wPct(100), curY, lm.fontSmall(), Theme::CaptionText});
+    out.statics.push_back(StaticText{slotStatus(editor.slots().slotFile(slot)), out.px + lm.wPct(100), curY,
+                                     lm.fontSmall(), Theme::CaptionText});
     curY -= lm.gapL();
     std::vector<std::pair<std::string, std::string>> b = {
         {"act:train:" + spec, "Train"}, {"act:slotLoad:" + spec, "File..."}, {"act:slotClear:" + spec, "Clear"}};
@@ -965,7 +965,7 @@ void Builder::slotRows(const TrainTarget& slot, const std::string& label, bool r
 }
 
 void Builder::subsystemProps() {
-    auto* s = design ? design->findSubsystem(editor.getSelId()) : nullptr;
+    auto* s = design ? design->findSubsystem(editor.selection().id) : nullptr;
     if (!s) return;
     const bool isMain = s->id == 0, sw = s->mode == DesignSubsystem::Mode::Switched;
     crumb("Robot > Controller");
@@ -1040,14 +1040,14 @@ void Builder::skillsSummary() {
     if (design) {
         int slots = 0, trained = 0;
         for (int id : design->subsystemIds())
-            for (const TrainTarget& t : editor.controllerSlots(id)) {
+            for (const TrainTarget& t : editor.slots().controllerSlots(id)) {
                 ++slots;
-                if (networkFileExists(editor.slotFile(t))) ++trained;
+                if (networkFileExists(editor.slots().slotFile(t))) ++trained;
             }
         note(std::to_string(slots) + (slots == 1 ? " network, " : " networks, ") + std::to_string(trained) +
              " trained");
     }
-    const int n = editor.sessions().activeCount();
+    const int n = editor.slots().sessions().activeCount();
     note(n == 0 ? std::string("No background sessions running")
                 : std::to_string(n) +
                       (n == 1 ? " session training in the background" : " sessions training in the background"));
@@ -1057,7 +1057,7 @@ void Builder::skillsSummary() {
 // Train tab: which network a Run evolves, and the state of the frozen ones.
 void Builder::trainTargetSection() {
     if (!section("target", "Train target")) return;
-    const TrainTarget& t = editor.trainTarget();
+    const TrainTarget& t = editor.slots().trainTarget();
     const DesignSubsystem* ts = design->findSubsystem(t.subsystem);
     fullButton("act:trainTargetCycle", "Target: " + trainTargetLabel(*design, t));
     switch (t.role) {
@@ -1067,7 +1067,7 @@ void Builder::trainTargetSection() {
     }
     if (t.role == TrainTarget::Role::Skill && ts && t.skill < (int)ts->skills.size())
         note("Fitness below is skill '" + ts->skills[t.skill].name + "'s own.");
-    note("Saves to: " + slotStatus(editor.slotFile(t)));
+    note("Saves to: " + slotStatus(editor.slots().slotFile(t)));
     // Frozen networks of the other slots.
     for (int id : design->subsystemIds()) {
         const DesignSubsystem& s = *design->findSubsystem(id);
@@ -1081,7 +1081,7 @@ void Builder::trainTargetSection() {
         for (auto& sk : s.skills) note(s.name + " " + sk.name + ": " + slotStatus(sk.network));
     }
     curY -= lm.gapXS();
-    const bool trained = networkFileExists(editor.slotFile(t));
+    const bool trained = networkFileExists(editor.slots().slotFile(t));
     buttonRow({{"act:watchTarget", trained ? "Watch saved" : "Watch (untrained)"}, {"act:saveToTarget", "Save best"}});
 }
 }  // namespace

@@ -165,8 +165,8 @@ const char* fieldHelp(const std::string& name) {
 const char* buttonHelp(const std::string& id) {
     // Families with variable suffixes.
     if (id.rfind("act:parentOpen:", 0) == 0)
-        return id == "act:parentOpen:B" ? "Child (body B) of this joint: the part that moves relative to the parent. "
-                                          "Click to choose another part from a list or on the canvas."
+        return id == "act:parentOpen:B"   ? "Child (body B) of this joint: the part that moves relative to the parent. "
+                                            "Click to choose another part from a list or on the canvas."
                : id == "act:parentOpen:A" ? "Parent (body A) of this joint. Hinge angles, slide axes and limits are "
                                             "measured relative to it. Click to choose another part."
                                           : "Part this item is attached to; it moves with that part. Click to choose "

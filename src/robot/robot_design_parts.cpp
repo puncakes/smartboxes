@@ -146,6 +146,30 @@ Vec2 DesignPart::halfExtents() const {
     return Vec2(0, 0);
 }
 
+void DesignPart::cycleShape() {
+    // Box -> Circle -> Capsule -> Polygon -> Box, keeping roughly the same size.
+    switch (shape) {
+        case DesignPart::Box:
+            radius = std::max(width, height) * 0.5;
+            shape = DesignPart::Circle;
+            break;
+        case DesignPart::Circle:
+            width = radius * 2.0;
+            height = std::max(0.05, radius * 0.8);
+            shape = DesignPart::Capsule;
+            break;
+        case DesignPart::Capsule:
+            shape = DesignPart::Polygon;
+            height = std::max(height, width * 0.6);
+            makeRegularPolygon(5);
+            break;
+        case DesignPart::Polygon:
+            shape = DesignPart::Box;
+            verts.clear();
+            break;
+    }
+}
+
 void DesignPart::normalizePolygon() {
     if (shape != Polygon) return;
     // Andrew's monotone chain.

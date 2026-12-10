@@ -3,6 +3,7 @@
 // with a nearby part's edge/centre, or rounds the gap to the nearest part beside
 // it to a zoom-dependent step. Guides and the gap value are drawn so offsets can
 // be read off and reused. Holding Alt drags freely.
+#include "editor/canvas/part_manipulator.h"
 #include "editor/editor.h"
 #include "editor/ui/ui_text.h"
 #include <GLFW/glfw3.h>
@@ -20,8 +21,8 @@ constexpr double kTickPx = 5.0;
 constexpr double kStartPx = 3.0;  // drag distance before anything moves
 constexpr double kSteps[] = {0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1.0};
 
-Editor::SnapBox partBox(const DesignPart& p) {
-    Editor::SnapBox b{p.pos.x, p.pos.x, p.pos.y, p.pos.y};
+PartManipulator::SnapBox partBox(const DesignPart& p) {
+    PartManipulator::SnapBox b{p.pos.x, p.pos.x, p.pos.y, p.pos.y};
     auto add = [&](Vec2 local) {
         const Vec2 w = p.pos + local.rotated(p.angle);
         b.minX = std::min(b.minX, w.x);
@@ -44,17 +45,17 @@ Editor::SnapBox partBox(const DesignPart& p) {
     return b;
 }
 
-double lo(const Editor::SnapBox& b, int axis) {
+double lo(const PartManipulator::SnapBox& b, int axis) {
     return axis == 0 ? b.minX : b.minY;
 }
-double hi(const Editor::SnapBox& b, int axis) {
+double hi(const PartManipulator::SnapBox& b, int axis) {
     return axis == 0 ? b.maxX : b.maxY;
 }
-double mid(const Editor::SnapBox& b, int axis) {
+double mid(const PartManipulator::SnapBox& b, int axis) {
     return 0.5 * (lo(b, axis) + hi(b, axis));
 }
 
-Editor::SnapBox shifted(Editor::SnapBox b, Vec2 d) {
+PartManipulator::SnapBox shifted(PartManipulator::SnapBox b, Vec2 d) {
     b.minX += d.x;
     b.maxX += d.x;
     b.minY += d.y;
@@ -71,42 +72,42 @@ int stepDecimals(double s) {
     return 3;
 }
 
-void labelBox(Renderer& r, double cx, double cy, double fs, const std::string& text, double cr, double cg, double cb) {
+void labelBox(Renderer& r, double cx, double cy, double fs, const std::string& text, const Color& color) {
     const double tw = measureText(text, fs), th = 7.0 * fs, pad = 3.0;
     const double x = cx - tw * 0.5, y = cy - th * 0.5;
     drawUIRect(r, x - pad, y - pad, tw + 2 * pad, th + 2 * pad, 0.08, 0.09, 0.11, 0.9);
-    drawText(r, x, y, fs, text, cr, cg, cb, 1.0);
+    drawText(r, x, y, fs, text, color);
 }
 }  // namespace
 
-double Editor::snapStep() const {
-    const double need = kStepPx * _uiManager.uiScale() * worldPerPixel();
+double PartManipulator::snapStep() const {
+    const double need = kStepPx * _uiManager.uiScale() * _ed.worldPerPixel();
     for (double s : kSteps)
         if (s >= need) return s;
     return kSteps[sizeof kSteps / sizeof kSteps[0] - 1];
 }
 
-bool Editor::snapDisabled() const {
+bool PartManipulator::snapDisabled() const {
     GLFWwindow* win = _renderer.window();
     return win &&
            (glfwGetKey(win, GLFW_KEY_LEFT_ALT) == GLFW_PRESS || glfwGetKey(win, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS);
 }
 
-void Editor::beginSnap() {
+void PartManipulator::beginSnap() {
     _snapHasBox = false;
     _snapStarted = false;
     _snapGuides.clear();
     _snapGap[0] = _snapGap[1] = SnapGap{};
     _snapTargets.clear();
     std::vector<int> moving;
-    if (_selType == SelType::Part)
-        moving.push_back(_selId);
-    else if (_selType == SelType::MultiPart)
-        moving = _multiSelectedIds;
+    if (_sel.type == SelType::Part)
+        moving.push_back(_sel.id);
+    else if (_sel.type == SelType::MultiPart)
+        moving = _sel.multiIds;
     else if (snapPointDrag()) {
         // Joint anchor / thruster / sensor: a zero-size box at its start position;
         // every part (its host included) is a target.
-        const Vec2 p = _dragStartPartPos;
+        const Vec2 p = dragStartPartPos;
         _snapDragBox = {p.x, p.x, p.y, p.y};
         _snapHasBox = true;
         for (const DesignPart& part : _design.parts) _snapTargets.push_back(partBox(part));
@@ -131,12 +132,12 @@ void Editor::beginSnap() {
         if (std::find(moving.begin(), moving.end(), p.id) == moving.end()) _snapTargets.push_back(partBox(p));
 }
 
-Vec2 Editor::snapMove(Vec2 raw) {
+Vec2 PartManipulator::snapMove(Vec2 raw) {
     _snapGuides.clear();
     _snapGap[0] = _snapGap[1] = SnapGap{};
     _snapFree = snapDisabled();
     if (!_snapHasBox) return raw;
-    const double wpp = worldPerPixel();
+    const double wpp = _ed.worldPerPixel();
     // A plain click must not nudge the part: nothing moves until the drag starts.
     if (!_snapStarted) {
         if (raw.length() < kStartPx * _uiManager.uiScale() * wpp) return Vec2(0, 0);
@@ -241,19 +242,19 @@ Vec2 Editor::snapMove(Vec2 raw) {
     return delta;
 }
 
-bool Editor::snapPointDrag() const {
-    return _selType == SelType::Joint || _selType == SelType::Thruster || _selType == SelType::Sensor ||
-           _selType == SelType::RaySensor || _selType == SelType::Scanner;
+bool PartManipulator::snapPointDrag() const {
+    return _sel.type == SelType::Joint || _sel.type == SelType::Thruster || _sel.type == SelType::Sensor ||
+           _sel.type == SelType::RaySensor || _sel.type == SelType::Scanner;
 }
 
-bool Editor::snapShowing() const {
-    return _leftDown && _dragMode == DragMode::Move && _snapHasBox &&
-           (_selType == SelType::Part || _selType == SelType::MultiPart || snapPointDrag());
+bool PartManipulator::snapShowing() const {
+    return _ed.leftMouseDown() && dragMode == DragMode::Move && _snapHasBox &&
+           (_sel.type == SelType::Part || _sel.type == SelType::MultiPart || snapPointDrag());
 }
 
-void Editor::drawSnapGuides() {
+void PartManipulator::drawSnapGuides() {
     if (!snapShowing() || _snapFree) return;
-    const double wpp = worldPerPixel();
+    const double wpp = _ed.worldPerPixel();
     for (const SnapGuide& g : _snapGuides) {
         const Vec2 a = g.axis == 0 ? Vec2(g.at, g.from) : Vec2(g.from, g.at);
         const Vec2 b = g.axis == 0 ? Vec2(g.at, g.to) : Vec2(g.to, g.at);
@@ -269,16 +270,7 @@ void Editor::drawSnapGuides() {
     }
 }
 
-Vec2 Editor::designToUi(Vec2 p) const {
-    auto lm = _uiManager.layout();
-    const double cw = std::max(1.0, lm.canvasW()), ch = std::max(1.0, lm.canvasH());
-    const double halfW = _camHalfH * cw / ch;
-    const Vec2 c = designXf().apply(p);
-    return Vec2(lm.canvasX() + (c.x - (_camX - halfW)) / (2.0 * halfW) * cw,
-                lm.canvasY() + (c.y - (_camY - _camHalfH)) / (2.0 * _camHalfH) * ch);
-}
-
-void Editor::drawSnapLabels() {
+void PartManipulator::drawSnapLabels() {
     if (!snapShowing() || _snapFree) return;
     auto lm = _uiManager.layout();
     const double fs = lm.fontSmall();
@@ -286,7 +278,7 @@ void Editor::drawSnapLabels() {
     for (const SnapGap& g : _snapGap) {
         if (g.axis < 0) continue;
         const double along = 0.5 * (g.a + g.b);
-        Vec2 ui = designToUi(g.axis == 0 ? Vec2(along, g.across) : Vec2(g.across, along));
+        Vec2 ui = _ed.designToUi(g.axis == 0 ? Vec2(along, g.across) : Vec2(g.across, along));
         // Keep the label off the dimension line.
         if (g.axis == 0)
             ui.y += 7.0 * fs;
@@ -294,11 +286,11 @@ void Editor::drawSnapLabels() {
             ui.x += measureText("0.00", fs) * 0.5 + 10.0;
         char buf[32];
         std::snprintf(buf, sizeof buf, "%.*f", dec, std::fabs(g.value) < 1e-9 ? 0.0 : g.value);
-        labelBox(_renderer, ui.x, ui.y, fs, buf, 1.0, 0.7, 0.35);
+        labelBox(_renderer, ui.x, ui.y, fs, buf, Color{1.0, 0.7, 0.35});
     }
 }
 
-std::string Editor::moveDragLabel() const {
+std::string PartManipulator::moveDragLabel() const {
     // Show the value the properties panel shows: part centre, joint anchor, or an
     // attachment's offset on its host part.
     Vec2 v;
@@ -309,30 +301,30 @@ std::string Editor::moveDragLabel() const {
         return _design.findPart(body) != nullptr;
     };
     bool ok = false;
-    switch (_selType) {
+    switch (_sel.type) {
         case SelType::Joint:
-            if (auto* j = _design.findJoint(_selId)) {
+            if (auto* j = _design.findJoint(_sel.id)) {
                 v = j->anchor;
                 ok = true;
             }
             break;
         case SelType::Thruster:
-            if (auto* t = _design.findThruster(_selId)) ok = local(t->body, t->localOffset);
+            if (auto* t = _design.findThruster(_sel.id)) ok = local(t->body, t->localOffset);
             break;
         case SelType::Sensor:
-            if (auto* s = _design.findSensor(_selId)) ok = local(s->body, s->localOffset);
+            if (auto* s = _design.findSensor(_sel.id)) ok = local(s->body, s->localOffset);
             break;
         case SelType::RaySensor:
-            if (auto* s = _design.findRaySensor(_selId)) ok = local(s->body, s->localOffset);
+            if (auto* s = _design.findRaySensor(_sel.id)) ok = local(s->body, s->localOffset);
             break;
         case SelType::Scanner:
-            if (auto* s = _design.findScanner(_selId)) ok = local(s->body, s->localOffset);
+            if (auto* s = _design.findScanner(_sel.id)) ok = local(s->body, s->localOffset);
             break;
         default:
-            if (const DesignPart* p = _design.findPart(_selType == SelType::Part    ? _selId
-                                                       : _pendingMultiClickId != -1 ? _pendingMultiClickId
-                                                       : _multiSelectedIds.empty()  ? -1
-                                                                                    : _multiSelectedIds[0])) {
+            if (const DesignPart* p = _design.findPart(_sel.type == SelType::Part  ? _sel.id
+                                                       : pendingMultiClickId != -1 ? pendingMultiClickId
+                                                       : _sel.multiIds.empty()     ? -1
+                                                                                   : _sel.multiIds[0])) {
                 v = p->pos;
                 ok = true;
             }
@@ -349,12 +341,12 @@ std::string Editor::moveDragLabel() const {
     return buf;
 }
 
-void Editor::debugMove(SelType t, int id, Vec2 delta) {
-    select(t, id);
-    if (_selType != t) return;
+void PartManipulator::debugMove(SelType t, int id, Vec2 delta) {
+    _ed.select(t, id);
+    if (_sel.type != t) return;
     beginMoveDrag(Vec2(0, 0));  // only the delta from the press point matters
-    if (_dragMode != DragMode::Move) return;
-    _leftDown = true;  // keep the guides visible for the screenshot
+    if (dragMode != DragMode::Move) return;
+    _ed.debugHoldLeftMouse();  // keep the guides visible for the screenshot
     updateDrag(delta);
 }
 

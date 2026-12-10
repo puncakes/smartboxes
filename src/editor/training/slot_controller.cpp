@@ -1,6 +1,7 @@
 // Controllers in the editor: subsystems (which items each one drives), skill
 // libraries with master networks, the train target (the one network a Run
 // evolves) and the network file of every controller slot.
+#include "editor/training/slot_controller.h"
 #include "editor/editor.h"
 #include "training/slot_setup.h"
 #include "editor/ui/ui_text.h"
@@ -22,13 +23,10 @@ Vec2 attachPos(const DesignPart& part, Vec2 localOffset) {
 }
 
 // Canvas tint per subsystem (index in RobotDesign::subsystemIds()).
-void subsystemColor(int index, double& r, double& g, double& b) {
-    static const double kCol[][3] = {{0.95, 0.75, 0.30}, {0.45, 0.85, 0.55}, {0.85, 0.50, 0.95},
-                                     {0.40, 0.75, 1.00}, {1.00, 0.55, 0.45}, {0.75, 0.90, 0.35}};
-    const auto& c = kCol[index % 6];
-    r = c[0];
-    g = c[1];
-    b = c[2];
+Color subsystemColor(int index) {
+    static const Color kTints[] = {{0.95, 0.75, 0.30}, {0.45, 0.85, 0.55}, {0.85, 0.50, 0.95},
+                                   {0.40, 0.75, 1.00}, {1.00, 0.55, 0.45}, {0.75, 0.90, 0.35}};
+    return kTints[index % 6];
 }
 
 }  // namespace
@@ -37,13 +35,13 @@ void subsystemColor(int index, double& r, double& g, double& b) {
 // Train target + per-skill fitness
 // ---------------------------------------------------------------------------
 
-const FitnessConfig& Editor::designFitness() const {
+const FitnessConfig& SlotController::designFitness() const {
     return _skillFitnessActive ? _designFitness : _simParams.fitness;
 }
 
 // Writes the fitness being edited back into the target skill (only if it changed,
 // so merely selecting a skill does not dirty the design).
-void Editor::storeSkillFitness() {
+void SlotController::storeSkillFitness() {
     if (!_skillFitnessActive) return;
     DesignSubsystem* s = _design.findSubsystem(_trainTarget.subsystem);
     if (!s || _trainTarget.role != TrainTarget::Role::Skill || _trainTarget.skill >= (int)s->skills.size()) return;
@@ -54,14 +52,14 @@ void Editor::storeSkillFitness() {
     }
 }
 
-void Editor::deactivateSkillFitness(bool store) {
+void SlotController::deactivateSkillFitness(bool store) {
     if (!_skillFitnessActive) return;
     if (store) storeSkillFitness();
     _simParams.fitness = _designFitness;
     _skillFitnessActive = false;
 }
 
-void Editor::setTrainTarget(const TrainTarget& t) {
+void SlotController::setTrainTarget(const TrainTarget& t) {
     deactivateSkillFitness(true);
     _trainTarget = sanitizeTrainTarget(_design, t);
     if (_trainTarget.role != TrainTarget::Role::Skill) return;
@@ -72,30 +70,30 @@ void Editor::setTrainTarget(const TrainTarget& t) {
     const std::string& fj = s->skills[_trainTarget.skill].fitnessJson;
     if (!fj.empty() && !f.fromJson(fj)) {
         f = _designFitness;
-        showToast("Skill fitness has an unknown term type; using the design's");
+        _ed.showToast("Skill fitness has an unknown term type; using the design's");
     }
     _simParams.fitness = f;
     _skillFitnessLoaded = f.toJson();
     _skillFitnessActive = true;
 }
 
-void Editor::resetTrainTarget() {
+void SlotController::resetTrainTarget() {
     deactivateSkillFitness(false);
     setTrainTarget(TrainTarget{});
 }
 
 // After undo/redo the design may no longer have the skill: re-derive.
-void Editor::refreshTrainTarget() {
+void SlotController::refreshTrainTarget() {
     deactivateSkillFitness(false);
     setTrainTarget(_trainTarget);
 }
 
-std::string Editor::slotFile(const TrainTarget& slot) const {
+std::string SlotController::slotFile(const TrainTarget& slot) const {
     return slotPath(_design, slot);
 }
 
-void Editor::setSlotFile(const std::string& spec, const std::string& path, bool save) {
-    if (testDriveSlotFile(spec, path)) return;  // files picked from the test panel
+void SlotController::setSlotFile(const std::string& spec, const std::string& path, bool save) {
+    if (_ed.testDrive().chooseFile(spec, path)) return;  // files picked from the test panel
     TrainTarget slot;
     if (!parseSlotSpec(spec, slot)) return;
     DesignSubsystem* s = _design.findSubsystem(slot.subsystem);
@@ -111,20 +109,20 @@ void Editor::setSlotFile(const std::string& spec, const std::string& path, bool 
     if (save) {
         // The champion must have been trained for this very slot and layout.
         if (!_simRunner.champion()) {
-            showToast("No champion yet: run at least one generation");
+            _ed.showToast("No champion yet: run at least one generation");
             return;
         }
         if (_simRunner.trainTarget() != slot || _simRunner.championInfo().layoutHash != layout.hash()) {
-            showToast("The last run trained " + trainTargetLabel(_simRunner.design(), _simRunner.trainTarget()) +
-                      ", not this slot (or the design changed since)");
+            _ed.showToast("The last run trained " + trainTargetLabel(_simRunner.design(), _simRunner.trainTarget()) +
+                          ", not this slot (or the design changed since)");
             return;
         }
         if (!_simRunner.saveChampion(path, &err)) {
-            showToast("Save failed: " + err);
+            _ed.showToast("Save failed: " + err);
             return;
         }
     } else if (!loadControllerNetwork(path, layout, &err)) {
-        showToast("Not used: " + err);
+        _ed.showToast("Not used: " + err);
         std::cerr << "Network not used: " << err << "\n";
         return;
     }
@@ -135,46 +133,46 @@ void Editor::setSlotFile(const std::string& spec, const std::string& path, bool 
     } else if (save || _simRunner.trainTarget() == slot) {
         _mainSavedVersion = _simRunner.championVersion();
     }
-    showToast(std::string(save ? "Saved best to " : "Using ") + std::filesystem::path(path).filename().string() +
-              " for " + trainTargetLabel(_design, slot));
+    _ed.showToast(std::string(save ? "Saved best to " : "Using ") + std::filesystem::path(path).filename().string() +
+                  " for " + trainTargetLabel(_design, slot));
 }
 
-void Editor::saveChampionToTarget() {
+void SlotController::saveChampionToTarget() {
     if (!_simRunner.champion()) {
-        showToast("No champion yet: run at least one generation");
+        _ed.showToast("No champion yet: run at least one generation");
         return;
     }
     const TrainTarget t = _simRunner.trainTarget();
     if (!validTrainTarget(_design, t)) {
-        showToast("The trained slot no longer exists");
+        _ed.showToast("The trained slot no longer exists");
         return;
     }
     std::string path = slotFile(t);
-    if (path.empty()) path = defaultSlotPath(_design, getFilename(), t);
+    if (path.empty()) path = defaultSlotPath(_design, _ed.filename(), t);
     setSlotFile(slotSpec(t), path, true);
 }
 
-void Editor::watchTarget() {
+void SlotController::watchTarget() {
     if (!_simRunner.isRunning()) backToDesign();
     const std::string path = slotFile(_trainTarget);
     if (path.empty() || !networkFileExists(path)) {
-        showToast("Nothing to watch: the target has no trained network");
+        _ed.showToast("Nothing to watch: the target has no trained network");
         return;
     }
     std::string err;
     auto net = loadControllerNetwork(path, trainTargetLayout(_design, _trainTarget), &err);
     if (!net) {
-        showToast(err);
+        _ed.showToast(err);
         return;
     }
     _uiManager.applyEditBuffer();
     EvolutionConfig cfg = _simParams.toEvolutionConfig();
     cfg.gravity = Vec2(0, _simParams.gravityY);
-    _simRunner.setTerrain(_terrain);
+    _simRunner.setTerrain(_ed.terrainEditor().terrain());
     _simRunner.setTrainTarget(_trainTarget);
     if (!fitMainRunToWorldBudget(cfg)) return;
     _simRunner.startPlayback(_design, cfg, std::move(net));
-    if (!_simRunner.isRunning() && !_simRunner.lastError().empty()) showToast(_simRunner.lastError());
+    if (!_simRunner.isRunning() && !_simRunner.lastError().empty()) _ed.showToast(_simRunner.lastError());
 }
 
 // ---------------------------------------------------------------------------
@@ -193,17 +191,17 @@ static bool selectionItem(SelType t, DesignItemKind& k) {
     }
 }
 
-int Editor::selectionSubsystem() const {
+int SlotController::selectionSubsystem() const {
     DesignItemKind k;
-    if (_selType == SelType::MultiPart)
-        return _multiSelectedIds.empty() ? -1 : _design.subsystemOf(DesignItemKind::Part, _multiSelectedIds.front());
-    if (!selectionItem(_selType, k)) return -1;
-    return _design.subsystemOf(k, _selId);
+    if (_sel.type == SelType::MultiPart)
+        return _sel.multiIds.empty() ? -1 : _design.subsystemOf(DesignItemKind::Part, _sel.multiIds.front());
+    if (!selectionItem(_sel.type, k)) return -1;
+    return _design.subsystemOf(k, _sel.id);
 }
 
 // A part brings along what hangs on it: its attachments and the joint(s)
 // that attach it to its parent (it is body B).
-void Editor::assignSelectionToSubsystem(int subId) {
+void SlotController::assignSelectionToSubsystem(int subId) {
     auto assignPart = [&](int pid) {
         _design.assignToSubsystem(DesignItemKind::Part, pid, subId);
         for (auto& t : _design.thrusters)
@@ -218,16 +216,16 @@ void Editor::assignSelectionToSubsystem(int subId) {
             if (j.bodyB == pid) _design.assignToSubsystem(DesignItemKind::Joint, j.id, subId);
     };
     DesignItemKind k;
-    if (_selType == SelType::MultiPart)
-        for (int pid : _multiSelectedIds) assignPart(pid);
-    else if (_selType == SelType::Part)
-        assignPart(_selId);
-    else if (selectionItem(_selType, k))
-        _design.assignToSubsystem(k, _selId, subId);
+    if (_sel.type == SelType::MultiPart)
+        for (int pid : _sel.multiIds) assignPart(pid);
+    else if (_sel.type == SelType::Part)
+        assignPart(_sel.id);
+    else if (selectionItem(_sel.type, k))
+        _design.assignToSubsystem(k, _sel.id, subId);
     else
         return;
     const DesignSubsystem* s = _design.findSubsystem(subId);
-    showToast("Driven by " + (s ? s->name : std::string("main")));
+    _ed.showToast("Driven by " + (s ? s->name : std::string("main")));
     refreshTrainTarget();
 }
 
@@ -235,14 +233,14 @@ void Editor::assignSelectionToSubsystem(int subId) {
 // "act:" buttons
 // ---------------------------------------------------------------------------
 
-bool Editor::controllerAction(const std::string& a) {
+bool SlotController::controllerAction(const std::string& a) {
     auto starts = [&](const char* p) { return a.rfind(p, 0) == 0; };
-    DesignSubsystem* sel = _selType == SelType::Subsystem ? _design.findSubsystem(_selId) : nullptr;
+    DesignSubsystem* sel = _sel.type == SelType::Subsystem ? _design.findSubsystem(_sel.id) : nullptr;
 
     if (a == "subAdd") {
         const int id = _design.addSubsystem();
-        select(SelType::Subsystem, id);
-        showToast("Added controller; assign items from their properties");
+        _ed.select(SelType::Subsystem, id);
+        _ed.showToast("Added controller; assign items from their properties");
         return true;
     }
     if (a == "subsystemCycle") {
@@ -257,7 +255,7 @@ bool Editor::controllerAction(const std::string& a) {
     if (a == "trainTargetCycle") {
         auto all = allTrainTargets(_design);
         if (all.empty()) {
-            showToast("Nothing to train: give the switched controller a skill");
+            _ed.showToast("Nothing to train: give the switched controller a skill");
             return true;
         }
         auto it = std::find(all.begin(), all.end(), _trainTarget);
@@ -270,7 +268,7 @@ bool Editor::controllerAction(const std::string& a) {
             setTrainTarget(t);
             if (_trainTarget == t) {
                 _uiManager.showTab(RightTab::Train);
-                showToast("Train target: " + trainTargetLabel(_design, _trainTarget));
+                _ed.showToast("Train target: " + trainTargetLabel(_design, _trainTarget));
             }
         }
         return true;
@@ -306,7 +304,7 @@ bool Editor::controllerAction(const std::string& a) {
         if (sel->id == 0) return true;
         deactivateSkillFitness(true);
         _design.removeSubsystem(sel->id);
-        select(SelType::None, -1);
+        _ed.select(SelType::None, -1);
         setTrainTarget(_trainTarget);
         return true;
     }
@@ -360,8 +358,8 @@ bool Editor::controllerAction(const std::string& a) {
     return false;
 }
 
-bool Editor::controllerActionOn(const std::string& a, bool& on) const {
-    const DesignSubsystem* sel = _selType == SelType::Subsystem ? _design.findSubsystem(_selId) : nullptr;
+bool SlotController::controllerActionOn(const std::string& a, bool& on) const {
+    const DesignSubsystem* sel = _sel.type == SelType::Subsystem ? _design.findSubsystem(_sel.id) : nullptr;
     if (a.rfind("train:", 0) == 0) {
         TrainTarget t;
         on = parseSlotSpec(a.substr(6), t) && t == _trainTarget;
@@ -384,15 +382,15 @@ bool Editor::controllerActionOn(const std::string& a, bool& on) const {
     return false;
 }
 
-void Editor::applyEditForSubsystem(const std::string& f, const std::string& value) {
-    DesignSubsystem* s = _selType == SelType::Subsystem ? _design.findSubsystem(_selId) : nullptr;
+void SlotController::applyEditForSubsystem(const std::string& f, const std::string& value) {
+    DesignSubsystem* s = _sel.type == SelType::Subsystem ? _design.findSubsystem(_sel.id) : nullptr;
     if (!s) return;
     if (f == "subName") {
         const std::string n = trimmed(value);
         if (n.empty() || s->id == 0) return;  // main keeps its name
         for (int id : _design.subsystemIds())
             if (id != s->id && _design.findSubsystem(id)->name == n) {
-                showToast("Name already used");
+                _ed.showToast("Name already used");
                 return;
             }
         s->name = n;
@@ -416,24 +414,27 @@ void Editor::applyEditForSubsystem(const std::string& f, const std::string& valu
 // Drawing
 // ---------------------------------------------------------------------------
 
-void Editor::drawSubsystemItems(int subId, double alpha) {
+void SlotController::markMainChampionSaved() {
+    _mainSavedVersion = _simRunner.championVersion();
+}
+
+void SlotController::drawSubsystemItems(int subId, double alpha) {
     const auto ids = _design.subsystemIds();
     const int index = (int)(std::find(ids.begin(), ids.end(), subId) - ids.begin());
-    double r, g, b;
-    subsystemColor(index, r, g, b);
-    const double ring = 7.0 * worldPerPixel();
+    const Color tint = subsystemColor(index);
+    const double ring = 7.0 * _ed.worldPerPixel();
     auto owns = [&](DesignItemKind k, int id) { return _design.subsystemOf(k, id) == subId; };
     for (auto& p : _design.parts) {
         if (!owns(DesignItemKind::Part, p.id)) continue;
-        drawDesignPart(p, Color{r, g, b, 0.22 * alpha});
-        drawDesignPartOutline(p, Color{r, g, b, alpha}, 2.5);
+        _ed.painter().drawDesignPart(p, tint.withAlpha(0.22 * alpha));
+        _ed.painter().drawDesignPartOutline(p, tint.withAlpha(alpha), 2.5);
     }
     for (auto& j : _design.joints)
         if (owns(DesignItemKind::Joint, j.id))
-            _renderer.drawCircleOutline(j.anchor, 0.14 + ring, Color{r, g, b, alpha}, 2.5);
+            _renderer.drawCircleOutline(j.anchor, 0.14 + ring, tint.withAlpha(alpha), 2.5);
     auto ringAt = [&](int host, Vec2 off, double rad) {
         if (auto* part = _design.findPart(host))
-            _renderer.drawCircleOutline(attachPos(*part, off), rad + ring, Color{r, g, b, alpha}, 2.0);
+            _renderer.drawCircleOutline(attachPos(*part, off), rad + ring, tint.withAlpha(alpha), 2.0);
     };
     for (auto& t : _design.thrusters)
         if (owns(DesignItemKind::Thruster, t.id)) ringAt(t.body, t.localOffset, 0.12);
@@ -445,9 +446,9 @@ void Editor::drawSubsystemItems(int subId, double alpha) {
         if (owns(DesignItemKind::Scanner, s.id)) ringAt(s.body, s.localOffset, 0.1);
 }
 
-void Editor::drawSkillLabels() {
-    if (!_render.skillLabels || !_simRunner.isRunning()) return;
-    const Robot* leader = liveLeader();
+void SlotController::drawSkillLabels() {
+    if (!_ed.renderSettings().skillLabels || !_simRunner.isRunning()) return;
+    const Robot* leader = _ed.liveLeader();
     if (!leader || !leader->controller().active()) return;
     const BrainTemplate* tpl = leader->controller().tpl();
     std::vector<std::string> lines;
@@ -463,10 +464,9 @@ void Editor::drawSkillLabels() {
     auto lm = _uiManager.layout();
     const double cw = lm.canvasW(), ch = lm.canvasH();
     if (cw <= 0 || ch <= 0) return;
-    const double halfW = _camHalfH * cw / ch;
-    const Vec2 p = _mainActorXf.apply(chest->position) + Vec2(0, 0.7);  // robots may be drawn mid-walkway
-    double x = lm.canvasX() + (p.x - (_camX - halfW)) / (2 * halfW) * cw;
-    double y = lm.canvasY() + (p.y - (_camY - _camHalfH)) / (2 * _camHalfH) * ch;
+    // Robots may be drawn mid-walkway: label where the chest appears on screen.
+    const Vec2 ui = _ed.canvasToUi(_ed.mainActorXf().apply(chest->position) + Vec2(0, 0.7));
+    double x = ui.x, y = ui.y;
     if (x < lm.canvasX() || x > lm.canvasX() + cw || y < lm.canvasY() || y > lm.canvasY() + ch) return;
     const double fs = lm.fontSmall(), lh = 7.0 * fs + 4.0, pad = 4.0;
     double w = 0;

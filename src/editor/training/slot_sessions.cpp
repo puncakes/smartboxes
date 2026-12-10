@@ -1,6 +1,7 @@
 // Training sessions in the editor: starting background runs for controller
 // slots, viewing them in the main window, and the commands of the Skills &
 // Sessions window (ui_skill_trainer.cpp). Threading lives in training_session.*.
+#include "editor/training/slot_controller.h"
 #include "editor/editor.h"
 #include "training/slot_setup.h"
 #include "robot/robot_brain.h"
@@ -27,7 +28,7 @@ std::string sessionLabel(const RobotDesign& d, const TrainTarget& t, bool watch)
 // What a slot trains with
 // ---------------------------------------------------------------------------
 
-FitnessConfig Editor::slotFitness(const TrainTarget& slot) const {
+FitnessConfig SlotController::slotFitness(const TrainTarget& slot) const {
     // The skill being edited in the Train tab: its latest edits.
     if (_skillFitnessActive && slot == _trainTarget) return _simParams.fitness;
     if (const DesignSkill* sk = skillOf(_design, slot); sk && !sk->fitnessJson.empty()) {
@@ -37,7 +38,7 @@ FitnessConfig Editor::slotFitness(const TrainTarget& slot) const {
     return designFitness();
 }
 
-TerrainDesign Editor::slotTerrain(const TrainTarget& slot, std::string* desc) const {
+TerrainDesign SlotController::slotTerrain(const TrainTarget& slot, std::string* desc) const {
     const SlotSetup* st = slotSetupRef(_design, slot);
     const bool flip = st && st->terrainFlip;
     std::string d;
@@ -75,23 +76,24 @@ TerrainDesign Editor::slotTerrain(const TrainTarget& slot, std::string* desc) co
         }
     }
     if (!found) {
-        if (d.empty()) d = "design terrain (" + _terrain.name + ")";
+        if (d.empty()) d = "design terrain (" + _ed.terrainEditor().terrain().name + ")";
         if (!flip) {
             if (desc) *desc = d;
-            return _terrain;
+            return _ed.terrainEditor().terrain();
         }
         // The design's terrain, mirrored for this slot only.
-        if (_terrain.generator.enabled) {
-            GeneratorParams gp = _terrain.generator;
+        if (_ed.terrainEditor().terrain().generator.enabled) {
+            GeneratorParams gp = _ed.terrainEditor().terrain().generator;
             gp.mirror = !gp.mirror;
             found = cached("design:" + formatGeneratorSpec(gp), [&](TerrainDesign& t) {
-                t = _terrain;
+                t = _ed.terrainEditor().terrain();
                 flipTerrainInPlace(t);
                 return true;
             });
         } else {
             if (desc) *desc = d + ", flipped";
-            TerrainDesign t = _terrain;  // hand-edited terrain: not cached (it may change any time)
+            TerrainDesign t =
+                _ed.terrainEditor().terrain();  // hand-edited terrain: not cached (it may change any time)
             flipTerrainInPlace(t);
             return t;
         }
@@ -100,10 +102,10 @@ TerrainDesign Editor::slotTerrain(const TrainTarget& slot, std::string* desc) co
     return *found;
 }
 
-EvolutionConfig Editor::slotConfig(const TrainTarget& slot) const {
+EvolutionConfig SlotController::slotConfig(const TrainTarget& slot) const {
     EvolutionConfig c = _simParams.toEvolutionConfig();
     c.gravity = Vec2(0, _simParams.gravityY);
-    c.env.procedural = _terrainRandomize;
+    c.env.procedural = _ed.terrainEditor().randomize();
     const SlotSetup* st = slotSetupRef(_design, slot);
     if (st && !st->trainingJson.empty()) {
         c.population = _simParams.population;  // undo the ES even bump before overriding
@@ -121,8 +123,8 @@ EvolutionConfig Editor::slotConfig(const TrainTarget& slot) const {
             gen = false;
         else if (st && !st->terrainGen.empty())
             gen = parseGeneratorSpec(st->terrainGen, gp);
-        else if (_terrain.generator.enabled) {
-            gp = _terrain.generator;
+        else if (_ed.terrainEditor().terrain().generator.enabled) {
+            gp = _ed.terrainEditor().terrain().generator;
             gen = true;
         }
         if (gen) {
@@ -135,14 +137,14 @@ EvolutionConfig Editor::slotConfig(const TrainTarget& slot) const {
     return c;
 }
 
-bool Editor::slotCanRandomize(const TrainTarget& slot) const {
+bool SlotController::slotCanRandomize(const TrainTarget& slot) const {
     const SlotSetup* st = slotSetupRef(_design, slot);
     if (st && !st->terrain.empty()) return false;
     if (st && !st->terrainGen.empty()) return true;
-    return _terrain.generator.enabled;
+    return _ed.terrainEditor().terrain().generator.enabled;
 }
 
-std::string Editor::slotSetupSummary(const EvolutionConfig& c, const TerrainDesign& t) {
+std::string SlotController::slotSetupSummary(const EvolutionConfig& c, const TerrainDesign& t) {
     std::string s = std::string(strategyName(c.strategy)) + "  pop " + std::to_string(c.population) + "  " +
                     (c.generations > 0 ? std::to_string(c.generations) + " gens" : std::string("no gen limit")) + "  " +
                     formatFixed(c.duration, 1) + " s  step " + formatFixed(c.timeStep, 3) + "  g " +
@@ -152,7 +154,7 @@ std::string Editor::slotSetupSummary(const EvolutionConfig& c, const TerrainDesi
     return s;
 }
 
-int Editor::slotDirectionMismatch(const TrainTarget& slot) const {
+int SlotController::slotDirectionMismatch(const TrainTarget& slot) const {
     const int want = fitnessDirection(slotFitness(slot));
     if (want == 0) return 0;
     const TerrainDesign t = slotTerrain(slot);
@@ -161,7 +163,7 @@ int Editor::slotDirectionMismatch(const TrainTarget& slot) const {
     return want != course ? want : 0;
 }
 
-const NetworkFileInfo* Editor::slotFileInfo(const std::string& path) const {
+const NetworkFileInfo* SlotController::slotFileInfo(const std::string& path) const {
     if (path.empty() || !networkFileExists(path)) return nullptr;
     std::error_code ec;
     const auto mtime = std::filesystem::last_write_time(path, ec);
@@ -178,10 +180,10 @@ const NetworkFileInfo* Editor::slotFileInfo(const std::string& path) const {
 // Starting and viewing sessions
 // ---------------------------------------------------------------------------
 
-TrainingSession* Editor::startSession(const TrainTarget& slot, bool watch) {
+TrainingSession* SlotController::startSession(const TrainTarget& slot, bool watch) {
     std::string err;
     if (!validTrainTarget(_design, slot, &err)) {
-        showToast(err);
+        _ed.showToast(err);
         return nullptr;
     }
     _uiManager.applyEditBuffer();
@@ -192,17 +194,17 @@ TrainingSession* Editor::startSession(const TrainTarget& slot, bool watch) {
     TrainingSession::Setup s;
     if (watch) {
         if (path.empty() || !networkFileExists(path)) {
-            showToast("Nothing to watch: " + trainTargetLabel(_design, slot) + " is not trained");
+            _ed.showToast("Nothing to watch: " + trainTargetLabel(_design, slot) + " is not trained");
             return nullptr;
         }
         s.playback = loadControllerNetwork(path, layout, &err);
         if (!s.playback) {
-            showToast(err);
+            _ed.showToast(err);
             return nullptr;
         }
     } else if (path.empty()) {
         // First training of this slot: give it a file next to the design.
-        path = defaultSlotPath(_design, getFilename(), slot);
+        path = defaultSlotPath(_design, _ed.filename(), slot);
         if (std::string* ref = slotPathRef(_design, slot)) *ref = path;
     } else if (networkFileExists(path)) {
         // Continue from the saved network (seeds the population, like --load-network).
@@ -213,7 +215,7 @@ TrainingSession* Editor::startSession(const TrainTarget& slot, bool watch) {
                 s.seedInfo = info;
             }
         } else {
-            showToast("Starting fresh: " + err);
+            _ed.showToast("Starting fresh: " + err);
         }
     }
 
@@ -229,22 +231,22 @@ TrainingSession* Editor::startSession(const TrainTarget& slot, bool watch) {
         _sessions.start(sessionLabel(_design, slot, watch), std::move(s),
                         watch ? TrainingSession::Speed::Realtime : TrainingSession::Speed::Fast, &err);
     if (!ts) {
-        showToast("Cannot start: " + err);
+        _ed.showToast("Cannot start: " + err);
         return nullptr;
     }
     const int perWorld = (pop + ts->worldCap() - 1) / std::max(1, ts->worldCap());
     if (!watch && _design.selfCollision && perWorld > kMaxCollisionSlots)
-        showToast("Few physics worlds left: " + std::to_string(perWorld - kMaxCollisionSlots) +
-                  " robots per world train without self-collision. Close a session or lower the population.");
+        _ed.showToast("Few physics worlds left: " + std::to_string(perWorld - kMaxCollisionSlots) +
+                      " robots per world train without self-collision. Close a session or lower the population.");
     else if (!watch && _sessions.duplicateTarget(*ts))
-        showToast(trainTargetLabel(_design, slot) + " is already training in another session: they share its file");
+        _ed.showToast(trainTargetLabel(_design, slot) + " is already training in another session: they share its file");
     else
-        showToast(std::string(watch ? "Watching " : "Training ") + trainTargetLabel(_design, slot) +
-                  " in the background");
+        _ed.showToast(std::string(watch ? "Watching " : "Training ") + trainTargetLabel(_design, slot) +
+                      " in the background");
     return ts;
 }
 
-void Editor::sendRunToBackground() {
+void SlotController::sendRunToBackground() {
     if (!_simRunner.isRunning()) return;
     if (TrainingSession* f = _sessions.focused()) {  // already a session: just leave the main view
         (void)f;
@@ -257,11 +259,11 @@ void Editor::sendRunToBackground() {
     const std::string summary = slotSetupSummary(_simRunner.config(), _simRunner.terrain());
     if (TrainingSession* ts = _sessions.adopt(trainTargetLabel(_simRunner.design(), t), _simRunner, path))
         ts->setSummary(summary);
-    _replay.clear();
-    showToast("Run continues in the background (Skills & Sessions, K)");
+    _ed.preview().replay().clear();
+    _ed.showToast("Run continues in the background (Skills & Sessions, K)");
 }
 
-void Editor::viewSession(int id) {
+void SlotController::viewSession(int id) {
     TrainingSession* s = _sessions.find(id);
     if (!s) return;
     _uiManager.applyEditBuffer();
@@ -269,16 +271,16 @@ void Editor::viewSession(int id) {
     if (_simRunner.isRunning() && !_sessions.focused()) sendRunToBackground();
     if (s->inForeground()) return;
     _sessions.focus(s, _simRunner);
-    _replay.clear();
-    _trail.clear();
-    select(SelType::None, -1);
+    _ed.preview().replay().clear();
+    _ed.clearTrail();
+    _ed.select(SelType::None, -1);
 }
 
-void Editor::backToDesign() {
+void SlotController::backToDesign() {
     if (!_sessions.focused()) return;
     _sessions.focus(nullptr, _simRunner);
-    _replay.clear();
-    _trail.clear();
+    _ed.preview().replay().clear();
+    _ed.clearTrail();
 }
 
 // ---------------------------------------------------------------------------
@@ -286,9 +288,9 @@ void Editor::backToDesign() {
 // ---------------------------------------------------------------------------
 
 // Train-tab buttons that stay usable while a run is shown.
-bool Editor::sessionAction(const std::string& a) {
+bool SlotController::sessionAction(const std::string& a) {
     if (a == "terrainMirror") {
-        mirrorTerrain();
+        _ed.mirrorTerrain();
         return true;
     }
     if (a == "skills") {
@@ -306,12 +308,12 @@ bool Editor::sessionAction(const std::string& a) {
     return false;
 }
 
-void Editor::openSkillTrainer(const std::string& select) {
+void SlotController::openSkillTrainer(const std::string& select) {
     _uiManager.applyEditBuffer();
     _uiManager.showSkillTrainer(select);
 }
 
-DesignSubsystem* Editor::skillsSub() {
+DesignSubsystem* SlotController::skillsSub() {
     DesignSubsystem* sub = _design.findSubsystem(_skillsSub);
     if (!sub) {
         _skillsSub = 0;
@@ -320,11 +322,11 @@ DesignSubsystem* Editor::skillsSub() {
     return sub;
 }
 
-void Editor::setSkillsController(int id) {
+void SlotController::setSkillsController(int id) {
     if (_design.findSubsystem(id)) _skillsSub = id;
 }
 
-std::vector<TrainTarget> Editor::controllerSlots(int subId) const {
+std::vector<TrainTarget> SlotController::controllerSlots(int subId) const {
     std::vector<TrainTarget> out;
     const DesignSubsystem* sub = _design.findSubsystem(subId);
     if (!sub) return out;
@@ -337,7 +339,7 @@ std::vector<TrainTarget> Editor::controllerSlots(int subId) const {
     return out;
 }
 
-TrainTarget Editor::addSkill() {
+TrainTarget SlotController::addSkill() {
     if (_simRunner.isRunning()) return {};
     deactivateSkillFitness(true);
     DesignSubsystem* sub = skillsSub();
@@ -360,17 +362,17 @@ TrainTarget Editor::addSkill() {
     return TrainTarget{sub->id, TrainTarget::Role::Skill, (int)sub->skills.size() - 1};
 }
 
-void Editor::resetSlotNetwork(const TrainTarget& slot) {
+void SlotController::resetSlotNetwork(const TrainTarget& slot) {
     const std::string path = slotFile(slot);
     if (path.empty() || !networkFileExists(path)) {
-        showToast("Nothing to reset: no trained network");
+        _ed.showToast("Nothing to reset: no trained network");
         return;
     }
     if (TrainingSession* s = sessionForSlot(slot)) {
         const auto st = s->snapshot().state;
         if (st == SessionSnapshot::State::Starting || st == SessionSnapshot::State::Running ||
             st == SessionSnapshot::State::Paused) {
-            showToast("Stop its training session first (it would save over the reset)");
+            _ed.showToast("Stop its training session first (it would save over the reset)");
             return;
         }
     }
@@ -381,15 +383,16 @@ void Editor::resetSlotNetwork(const TrainTarget& slot) {
     std::filesystem::remove(bak, ec);
     std::filesystem::rename(path, bak, ec);
     if (ec) {
-        showToast("Reset failed: " + ec.message());
+        _ed.showToast("Reset failed: " + ec.message());
         return;
     }
     _fileInfoCache.erase(path);
-    showToast("Reset " + trainTargetLabel(_design, slot) + ": next training starts from scratch (old network kept as " +
-              std::filesystem::path(bak).filename().string() + ")");
+    _ed.showToast("Reset " + trainTargetLabel(_design, slot) +
+                  ": next training starts from scratch (old network kept as " +
+                  std::filesystem::path(bak).filename().string() + ")");
 }
 
-void Editor::removeSkill(const TrainTarget& slot) {
+void SlotController::removeSkill(const TrainTarget& slot) {
     if (_simRunner.isRunning() || slot.role != TrainTarget::Role::Skill) return;
     DesignSubsystem* sub = _design.findSubsystem(slot.subsystem);
     if (!sub || slot.skill < 0 || slot.skill >= (int)sub->skills.size()) return;
@@ -404,17 +407,17 @@ void Editor::removeSkill(const TrainTarget& slot) {
             --_trainTarget.skill;
     }
     setTrainTarget(_trainTarget);
-    showToast("Removed skill " + name + " (its network file is kept)");
+    _ed.showToast("Removed skill " + name + " (its network file is kept)");
 }
 
-bool Editor::renameSkill(const TrainTarget& slot, const std::string& name) {
+bool SlotController::renameSkill(const TrainTarget& slot, const std::string& name) {
     DesignSkill* sk = skillOf(_design, slot);
     const std::string n = trimmed(name);
     if (!sk || n.empty()) return false;
     const DesignSubsystem* sub = _design.findSubsystem(slot.subsystem);
     for (int k = 0; k < (int)sub->skills.size(); ++k)
         if (k != slot.skill && sub->skills[k].name == n) {
-            showToast("Another skill is already called " + n);
+            _ed.showToast("Another skill is already called " + n);
             return false;
         }
     _design.testSkillRenamed(slot.subsystem, sk->name, n);
@@ -422,65 +425,65 @@ bool Editor::renameSkill(const TrainTarget& slot, const std::string& name) {
     return true;
 }
 
-void Editor::useEditorTerrainForSlot(const TrainTarget& slot) {
+void SlotController::useEditorTerrainForSlot(const TrainTarget& slot) {
     SlotSetup* st = slotSetupRef(_design, slot);
     if (!st) return;
-    if (_terrain.generator.enabled) {
-        st->terrainGen = formatGeneratorSpec(_terrain.generator);
+    if (_ed.terrainEditor().terrain().generator.enabled) {
+        st->terrainGen = formatGeneratorSpec(_ed.terrainEditor().terrain().generator);
         st->terrain.clear();
-    } else if (!_terrainFile.empty()) {
-        st->terrain = _terrainFile;
+    } else if (!_ed.terrainEditor().filename().empty()) {
+        st->terrain = _ed.terrainEditor().filename();
         st->terrainGen.clear();
     } else {
-        showToast("Save the terrain to a file first (Terrain > Save), or use a generated one");
+        _ed.showToast("Save the terrain to a file first (Terrain > Save), or use a generated one");
         return;
     }
     st->terrainFlip = false;  // the course exactly as shown in the editor
-    showToast(trainTargetLabel(_design, slot) + " now trains on " +
-              (st->terrain.empty() ? st->terrainGen : std::filesystem::path(st->terrain).filename().string()));
+    _ed.showToast(trainTargetLabel(_design, slot) + " now trains on " +
+                  (st->terrain.empty() ? st->terrainGen : std::filesystem::path(st->terrain).filename().string()));
 }
 
-void Editor::useDesignTerrainForSlot(const TrainTarget& slot) {
+void SlotController::useDesignTerrainForSlot(const TrainTarget& slot) {
     if (SlotSetup* st = slotSetupRef(_design, slot)) {
         st->terrain.clear();
         st->terrainGen.clear();
     }
 }
 
-bool Editor::slotHasOwnTerrain(const TrainTarget& slot) const {
+bool SlotController::slotHasOwnTerrain(const TrainTarget& slot) const {
     const SlotSetup* st = slotSetupRef(_design, slot);
     return st && st->ownTerrain();
 }
 
-bool Editor::slotTerrainFlipped(const TrainTarget& slot) const {
+bool SlotController::slotTerrainFlipped(const TrainTarget& slot) const {
     const SlotSetup* st = slotSetupRef(_design, slot);
     return st && st->terrainFlip;
 }
 
-bool Editor::slotHasOwnFitness(const TrainTarget& slot) const {
+bool SlotController::slotHasOwnFitness(const TrainTarget& slot) const {
     const DesignSkill* sk = skillOf(_design, slot);
     return sk && (!sk->fitnessJson.empty() || (_skillFitnessActive && slot == _trainTarget));
 }
 
 // Mirrors this slot's course only: the design's terrain and every other
 // network keep their direction.
-void Editor::flipSlotTerrain(const TrainTarget& slot) {
+void SlotController::flipSlotTerrain(const TrainTarget& slot) {
     SlotSetup* st = slotSetupRef(_design, slot);
     if (!st) return;
     st->terrainFlip = !st->terrainFlip;
-    showToast(trainTargetLabel(_design, slot) + "'s course now " + courseDirection(slotTerrain(slot)));
+    _ed.showToast(trainTargetLabel(_design, slot) + "'s course now " + courseDirection(slotTerrain(slot)));
 }
 
 // ---------------------------------------------------------------------------
 // A slot's own training parameters (stored as trainingParamsToJson + gravity)
 // ---------------------------------------------------------------------------
 
-bool Editor::slotHasOwnTraining(const TrainTarget& slot) const {
+bool SlotController::slotHasOwnTraining(const TrainTarget& slot) const {
     const SlotSetup* st = slotSetupRef(_design, slot);
     return st && !st->trainingJson.empty();
 }
 
-void Editor::setSlotOwnTraining(const TrainTarget& slot, bool on) {
+void SlotController::setSlotOwnTraining(const TrainTarget& slot, bool on) {
     SlotSetup* st = slotSetupRef(_design, slot);
     if (!st) return;
     if (!on) {
@@ -492,24 +495,24 @@ void Editor::setSlotOwnTraining(const TrainTarget& slot, bool on) {
     EvolutionConfig c = _simParams.toEvolutionConfig();
     c.population = _simParams.population;  // stored without the ES even bump
     c.gravity = Vec2(0, _simParams.gravityY);
-    c.env.procedural = _terrainRandomize;
+    c.env.procedural = _ed.terrainEditor().randomize();
     st->trainingJson = trainingParamsToJson(c, true);
 }
 
-void Editor::editSlotTraining(const TrainTarget& slot, const std::function<void(EvolutionConfig&)>& edit) {
+void SlotController::editSlotTraining(const TrainTarget& slot, const std::function<void(EvolutionConfig&)>& edit) {
     SlotSetup* st = slotSetupRef(_design, slot);
     if (!st) return;
     if (st->trainingJson.empty()) setSlotOwnTraining(slot, true);
     EvolutionConfig c = _simParams.toEvolutionConfig();
     c.population = _simParams.population;
     c.gravity = Vec2(0, _simParams.gravityY);
-    c.env.procedural = _terrainRandomize;
+    c.env.procedural = _ed.terrainEditor().randomize();
     trainingParamsFromJson(st->trainingJson, c);
     edit(c);
     st->trainingJson = trainingParamsToJson(c, true);
 }
 
-void Editor::setSlotTrainingField(const TrainTarget& slot, const std::string& field, double v) {
+void SlotController::setSlotTrainingField(const TrainTarget& slot, const std::string& field, double v) {
     editSlotTraining(slot, [&](EvolutionConfig& c) {
         // Same limits as the Train tab (applyEditForGlobal).
         if (field == "trainPop")
@@ -525,17 +528,17 @@ void Editor::setSlotTrainingField(const TrainTarget& slot, const std::string& fi
     });
 }
 
-void Editor::cycleSlotStrategy(const TrainTarget& slot) {
+void SlotController::cycleSlotStrategy(const TrainTarget& slot) {
     editSlotTraining(slot, [](EvolutionConfig& c) {
         c.strategy = c.strategy == EvoStrategyType::NEAT ? EvoStrategyType::OpenAI_ES : EvoStrategyType::NEAT;
     });
 }
 
-void Editor::toggleSlotTerrainRandomize(const TrainTarget& slot) {
+void SlotController::toggleSlotTerrainRandomize(const TrainTarget& slot) {
     editSlotTraining(slot, [](EvolutionConfig& c) { c.env.procedural = !c.env.procedural; });
 }
 
-int Editor::trainUntrained() {
+int SlotController::trainUntrained() {
     DesignSubsystem* sub = skillsSub();
     const int subId = sub->id;
     int n = 0;
@@ -553,29 +556,29 @@ int Editor::trainUntrained() {
         ++n;
     }
     if (n == 0)
-        showToast("Nothing to start: every skill of " + sub->name + " is trained or training");
+        _ed.showToast("Nothing to start: every skill of " + sub->name + " is trained or training");
     else if (n > 1)
-        showToast("Training " + std::to_string(n) + " skills in the background");
+        _ed.showToast("Training " + std::to_string(n) + " skills in the background");
     return n;
 }
 
-void Editor::editSlotFitness(const TrainTarget& slot) {
+void SlotController::editSlotFitness(const TrainTarget& slot) {
     if (_simRunner.isRunning()) {
-        showToast("Stop the main window's run to edit fitness");
+        _ed.showToast("Stop the main window's run to edit fitness");
         return;
     }
     setTrainTarget(slot);  // a skill target edits its own fitness
     _uiManager.editFitnessFromSkillTrainer();
 }
 
-TrainingSession* Editor::sessionForSlot(const TrainTarget& slot) {
+TrainingSession* SlotController::sessionForSlot(const TrainTarget& slot) {
     TrainingSession* best = nullptr;
     for (auto& s : _sessions.sessions())
         if (s->target() == slot && s->designName() == _design.name) best = s.get();  // newest wins
     return best;
 }
 
-void Editor::stopSession(int id) {
+void SlotController::stopSession(int id) {
     TrainingSession* s = _sessions.find(id);
     if (!s) return;
     if (s->inForeground())
@@ -584,26 +587,26 @@ void Editor::stopSession(int id) {
         s->stopRun();
 }
 
-void Editor::restartSession(int id) {
+void SlotController::restartSession(int id) {
     TrainingSession* s = _sessions.find(id);
     if (!s) return;
     if (s->inForeground()) backToDesign();
     s->restart();
 }
 
-void Editor::closeSession(int id) {
+void SlotController::closeSession(int id) {
     if (_sessionCamId == id) _sessionCamValid = false;
     _sessions.remove(id, _simRunner);
 }
 
-void Editor::saveSessionBest(int id) {
+void SlotController::saveSessionBest(int id) {
     TrainingSession* s = _sessions.find(id);
     if (!s) return;
     std::string err;
     const std::string p = s->slotPath();
     bool ok;
     if (p.empty()) {
-        showToast("This session has no network file");
+        _ed.showToast("This session has no network file");
         return;
     }
     if (s->inForeground()) {
@@ -612,16 +615,16 @@ void Editor::saveSessionBest(int id) {
     } else {
         ok = s->saveChampion("", &err);
     }
-    showToast(ok ? "Saved best to " + std::filesystem::path(p).filename().string() : "Save failed: " + err);
+    _ed.showToast(ok ? "Saved best to " + std::filesystem::path(p).filename().string() : "Save failed: " + err);
 }
 
 // ---------------------------------------------------------------------------
 // Saving the design's networks with it
 // ---------------------------------------------------------------------------
 
-void Editor::relocateSlotFiles(const std::string& designFile) {
+void SlotController::relocateSlotFiles(const std::string& designFile) {
     namespace fs = std::filesystem;
-    const fs::path oldDir = defaultSlotDir(_designFileOnDisk);
+    const fs::path oldDir = defaultSlotDir(_ed.designFileOnDisk());
     if (oldDir == defaultSlotDir(designFile)) return;  // same folder: nothing moves
     int copied = 0;
     for (const TrainTarget& t : allTrainTargets(_design)) {
@@ -651,7 +654,7 @@ void Editor::relocateSlotFiles(const std::string& designFile) {
         std::cout << "Copied " << copied << " network file(s) to " << defaultSlotDir(designFile).string() << "\n";
 }
 
-void Editor::saveSlotNetworks(const std::string& designFile) {
+void SlotController::saveSlotNetworks(const std::string& designFile) {
     std::vector<std::string> saved, failed;
     // Background / focused sessions of this design whose best is not on disk yet.
     // Several sessions on one slot: the best champion wins.
@@ -729,18 +732,18 @@ void Editor::saveSlotNetworks(const std::string& designFile) {
     if (!saved.empty()) std::cout << "Saved trained networks: " << join(saved) << "\n";
     if (!failed.empty()) std::cerr << "Could not save networks: " << join(failed) << "\n";
     if (!failed.empty())
-        showToast("Could not save networks: " + join(failed));
+        _ed.showToast("Could not save networks: " + join(failed));
     else if (!saved.empty())
-        showToast("Saved " + std::to_string(saved.size()) + " trained network(s): " + join(saved));
+        _ed.showToast("Saved " + std::to_string(saved.size()) + " trained network(s): " + join(saved));
 }
 
-void Editor::watchSessionInMain(int id) {
+void SlotController::watchSessionInMain(int id) {
     _uiManager.hideSkillTrainer();
     viewSession(id);
 }
 
 // The Skills & Sessions window's live view of a session.
-void Editor::drawSessionView(int id, bool replay, const UIRect& r) {
+void SlotController::drawSessionView(int id, bool replay, const UIRect& r) {
     TrainingSession* s = _sessions.find(id);
     if (!s) return;
     if (_sessionCamId != id) {
@@ -751,22 +754,13 @@ void Editor::drawSessionView(int id, bool replay, const UIRect& r) {
     const bool fg = s->inForeground();
     if (!fg) lock = s->lockForUi();  // its thread waits while we read it
     SimulationRunner& run = fg ? _simRunner : s->runner();
-    ChampionReplay& rep = fg ? _replay : s->replay();
+    ChampionReplay& rep = fg ? _ed.preview().replay() : s->replay();
     if (!run.isRunning() && !run.champion()) return;
     // A background session's replay is simulated here (the main view's one in render()).
     if (replay && !fg && run.champion()) rep.update(run, run.config().timeStep);
-    const Robot* robot = replay ? rep.robot() : liveLeader(&run);
-    drawRunView(run, robot, replay, r, _sessionCam, _sessionCamValid);
+    const Robot* robot = replay ? rep.robot() : _ed.liveLeader(&run);
+    _ed.preview().drawRunView(run, robot, replay, r, _sessionCam, _sessionCamValid);
     _renderer.pushUI();  // back to UI coordinates for the window's widgets
-}
-
-// Terrain > Mirror: flips the course direction (a generated terrain keeps
-// being generated, with dir=left toggled).
-void Editor::mirrorTerrain() {
-    flipTerrainInPlace(_terrain);
-    terrainChanged();
-    showToast(std::string("Terrain mirrored: the course now runs ") +
-              (_terrain.hasFinish() && _terrain.finishX < _terrain.spawnX ? "left" : "right"));
 }
 
 }  // namespace mech
@@ -774,7 +768,7 @@ void Editor::mirrorTerrain() {
 namespace mech {
 
 // UI pass: "Viewing <session>" strip at the top of the canvas.
-void Editor::drawSessionBanner() {
+void SlotController::drawSessionBanner() {
     TrainingSession* s = _sessions.focused();
     if (!s) return;
     auto lm = _uiManager.layout();
@@ -795,11 +789,11 @@ namespace mech {
 
 // Worlds the main window's next run may use, given what sessions hold (Box2D
 // allows 128 per process). False (with a toast) when there is no room at all.
-bool Editor::fitMainRunToWorldBudget(const EvolutionConfig& cfg) {
+bool SlotController::fitMainRunToWorldBudget(const EvolutionConfig& cfg) {
     const int validation = cfg.env.procedural ? std::max(1, cfg.env.validationTerrains) : 0;
     const int free = SessionManager::kWorldBudget - PhysicsWorld::liveCount() - validation;
     if (free < 1) {
-        showToast("No physics worlds left: stop or close a training session first");
+        _ed.showToast("No physics worlds left: stop or close a training session first");
         return false;
     }
     _simRunner.setWorldCap(std::min(64, free));

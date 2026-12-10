@@ -34,12 +34,12 @@ bool PropertiesPanel::handleScroll(double yoff, const LayoutMetrics& lm, Editor&
 static Color rowIcon(const Editor& editor, SelType t, int id) {
     switch (t) {
         case SelType::Part: {
-            auto* p = editor.getDesign() ? editor.getDesign()->findPart(id) : nullptr;
+            auto* p = editor.design().findPart(id);
             static const char* kShapeId[] = {"box", "circle", "capsule", "polygon"};
             return libraryItemColor(p ? kShapeId[p->shape] : "box");
         }
         case SelType::Joint: {
-            auto* j = editor.getDesign() ? editor.getDesign()->findJoint(id) : nullptr;
+            auto* j = editor.design().findJoint(id);
             return libraryItemColor(!j || j->type == DesignJoint::Type::Hinge ? "joint"
                                     : j->type == DesignJoint::Type::Piston    ? "piston"
                                                                               : "wheel");
@@ -71,9 +71,9 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
         drawUILine(renderer, ln.x0, ln.y0, ln.x1, ln.y1, ln.color);
     }
     for (auto& f : lyt.fields) {
-        bool active =
-            editor.isEditingField() && editor.getEditFieldName() == f.name && editor.getEditPartId() == f.partId;
-        ui::drawTextField(renderer, f.rect, f.value, active ? editor.fieldEdit() : nullptr, layout.winH,
+        bool active = editor.ui().isEditingField() && editor.ui().getEditFieldName() == f.name &&
+                      editor.ui().getEditPartId() == f.partId;
+        ui::drawTextField(renderer, f.rect, f.value, active ? &editor.ui().fieldEdit() : nullptr, layout.winH,
                           layout.uiScale);
         if (f.name == "multiMass") {
             drawText(renderer, px + layout.wPct(100) + layout.wPct(4), f.labelY + layout.hPct(2), layout.fontTiny(),
@@ -81,10 +81,10 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
         }
     }
     for (auto& r : lyt.rows) {
-        const bool sel = editor.getSelType() == r.type && editor.getSelId() == r.id;
+        const bool sel = editor.selection().type == r.type && editor.selection().id == r.id;
         const bool under = r.rect.contains(mx, uiY);
-        if (under) editor.setUiHover(r.type, r.id);  // highlights the item in the canvas
-        const bool canvasHov = editor.canvasHoverType() == r.type && editor.canvasHoverId() == r.id;
+        if (under) editor.manipulator().setUiHover(r.type, r.id);  // highlights the item in the canvas
+        const bool canvasHov = editor.manipulator().hoverType() == r.type && editor.manipulator().hoverId() == r.id;
         const bool hov = under || sel || canvasHov;
         if (hov) drawUIRect(renderer, r.rect, Color{sel ? 0.28 : 0.20, sel ? 0.35 : 0.21, sel ? 0.45 : 0.28});
         drawUIRect(renderer, r.rect.x + layout.wPct(2), r.rect.y + layout.hPct(3), layout.wPct(8), layout.hPct(8),
@@ -100,34 +100,34 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
         if (b.id.rfind("act:", 0) == 0) {
             highlighted = editor.designActionOn(b.id.substr(4));
         } else if (b.id == "jointMotorToggle") {
-            auto* j = editor.getDesign() ? editor.getDesign()->findJoint(editor.getSelId()) : nullptr;
+            auto* j = editor.design().findJoint(editor.selection().id);
             highlighted = j ? j->motorEnabled : false;
         } else if (b.id == "jointLimitToggle") {
-            auto* j = editor.getDesign() ? editor.getDesign()->findJoint(editor.getSelId()) : nullptr;
+            auto* j = editor.design().findJoint(editor.selection().id);
             highlighted = j ? j->limitEnabled : false;
         } else if (b.id == "selfCollisionToggle") {
-            highlighted = editor.getDesign() && editor.getDesign()->selfCollision;
+            highlighted = editor.design().selfCollision;
         } else if (b.id == "terrainRandomToggle") {
-            highlighted = editor.terrainRandomize();
+            highlighted = editor.terrainEditor().randomize();
         } else if (b.id == "rayWorldToggle") {
-            auto* rs = editor.getDesign() ? editor.getDesign()->findRaySensor(editor.getSelId()) : nullptr;
+            auto* rs = editor.design().findRaySensor(editor.selection().id);
             highlighted = rs ? rs->worldAligned : false;
         } else if (b.id == "terrainEditToggle") {
-            highlighted = editor.terrainEditMode();
+            highlighted = editor.terrainEditor().editMode();
         } else if (b.id == "strategyToggle") {
-            auto* sp = editor.getSimParams();
+            auto* sp = &editor.simParams();
             highlighted = sp && sp->strategy == EvoStrategyType::OpenAI_ES;
         } else if (b.id == "elitismToggle") {
-            auto* sp = editor.getSimParams();
+            auto* sp = &editor.simParams();
             highlighted = sp ? sp->elitism : false;
         } else if (b.id == "esMirroredToggle") {
-            auto* sp = editor.getSimParams();
+            auto* sp = &editor.simParams();
             highlighted = sp ? sp->esMirrored : false;
         } else if (b.id == "esAdamToggle") {
-            auto* sp = editor.getSimParams();
+            auto* sp = &editor.simParams();
             highlighted = sp ? sp->esUseAdam : false;
         } else if (b.id == "esRankNormToggle") {
-            auto* sp = editor.getSimParams();
+            auto* sp = &editor.simParams();
             highlighted = sp ? sp->esRankNorm : false;
         }
         ui::drawButton(renderer, b.rect, b.label, highlighted, layout.uiScale, layout.winH);
@@ -154,8 +154,8 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
     }
     // --screenshot-tooltip NAME: a field name, or a button id.
     bool forced = false;
-    if (!editor.debugTooltipField.empty()) {
-        const std::string& want = editor.debugTooltipField;
+    if (!editor.screenshots().tooltipField.empty()) {
+        const std::string& want = editor.screenshots().tooltipField;
         for (auto& f : lyt.fields)
             if (f.name == want) {
                 hovered = "f:" + want;
@@ -205,10 +205,10 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button, int action, 
     for (auto& f : lyt.fields) {
         if (running) break;
         if (f.rect.contains(mx, uiY)) {
-            bool alreadyActive =
-                editor.isEditingField() && editor.getEditFieldName() == f.name && editor.getEditPartId() == f.partId;
+            bool alreadyActive = editor.ui().isEditingField() && editor.ui().getEditFieldName() == f.name &&
+                                 editor.ui().getEditPartId() == f.partId;
             if (!alreadyActive) editor.beginEditField(f.name, f.value, f.partId, false);
-            editor.fieldEdit()->mouseDown(f.rect, mx, layout.fontSmall(), alreadyActive && (mods & GLFW_MOD_SHIFT));
+            editor.ui().fieldEdit().mouseDown(f.rect, mx, layout.fontSmall(), alreadyActive && (mods & GLFW_MOD_SHIFT));
             return true;
         }
     }
@@ -226,69 +226,69 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button, int action, 
                 editor.designAction(b.id.substr(4));
                 return true;
             } else if (b.id == "strategyToggle") {
-                auto* sp = editor.getSimParams();
+                auto* sp = &editor.simParams();
                 if (sp)
                     sp->strategy =
                         (sp->strategy == EvoStrategyType::NEAT ? EvoStrategyType::OpenAI_ES : EvoStrategyType::NEAT);
                 return true;
             } else if (b.id == "elitismToggle") {
-                auto* sp = editor.getSimParams();
+                auto* sp = &editor.simParams();
                 if (sp) sp->elitism = !sp->elitism;
                 return true;
             } else if (b.id == "esMirroredToggle") {
-                auto* sp = editor.getSimParams();
+                auto* sp = &editor.simParams();
                 if (sp) sp->esMirrored = !sp->esMirrored;
                 return true;
             } else if (b.id == "esAdamToggle") {
-                auto* sp = editor.getSimParams();
+                auto* sp = &editor.simParams();
                 if (sp) sp->esUseAdam = !sp->esUseAdam;
                 return true;
             } else if (b.id == "esRankNormToggle") {
-                auto* sp = editor.getSimParams();
+                auto* sp = &editor.simParams();
                 if (sp) sp->esRankNorm = !sp->esRankNorm;
                 return true;
             } else if (b.id == "jointLimitToggle") {
-                auto* j = editor.getDesign() ? editor.getDesign()->findJoint(editor.getSelId()) : nullptr;
+                auto* j = editor.design().findJoint(editor.selection().id);
                 if (j) j->limitEnabled = !j->limitEnabled;
                 return true;
             } else if (b.id == "selfCollisionToggle") {
-                if (auto* d = editor.getDesign()) d->selfCollision = !d->selfCollision;
+                if (auto* d = &editor.design()) d->selfCollision = !d->selfCollision;
                 return true;
             } else if (b.id == "rayWorldToggle") {
-                auto* s = editor.getDesign() ? editor.getDesign()->findRaySensor(editor.getSelId()) : nullptr;
+                auto* s = editor.design().findRaySensor(editor.selection().id);
                 if (s) s->worldAligned = !s->worldAligned;
                 return true;
             } else if (b.id == "terrainTypeCycle") {
                 const TerrainDesign& t = editor.terrain();
                 int cur = t.generator.enabled ? (int)t.generator.type : (int)TerrainGenType::Flat;
-                editor.setTerrainType((TerrainGenType)((cur + 1) % kTerrainGenTypeCount));
+                editor.terrainEditor().setType((TerrainGenType)((cur + 1) % kTerrainGenTypeCount));
                 return true;
             } else if (b.id == "openFitness") {
-                editor.showFitnessEditor();
+                editor.ui().showFitnessEditor();
                 return true;
             } else if (b.id == "clearSeed") {
                 editor.clearNetwork();
                 return true;
             } else if (b.id == "terrainEditToggle") {
-                editor.toggleTerrainEdit();
+                editor.terrainEditor().toggleEditMode();
                 return true;
             } else if (b.id == "addObstacle") {
-                editor.addTerrainObstacle();
+                editor.terrainEditor().addObstacle();
                 return true;
             } else if (b.id == "addFinish") {
-                editor.addTerrainFinish();
+                editor.terrainEditor().addFinish();
                 return true;
             } else if (b.id == "terrainRandomToggle") {
-                editor.toggleTerrainRandomize();
+                editor.terrainEditor().toggleRandomize();
                 return true;
             } else if (b.id == "terrainNewSeed") {
-                editor.newTerrainSeed();
+                editor.terrainEditor().newSeed();
                 return true;
             } else if (b.id == "toggleShape") {
-                editor.togglePartShape(editor.getSelId());
+                editor.togglePartShape(editor.selection().id);
                 return true;
             } else if (b.id == "jointMotorToggle") {
-                auto* j = editor.getDesign() ? editor.getDesign()->findJoint(editor.getSelId()) : nullptr;
+                auto* j = editor.design().findJoint(editor.selection().id);
                 if (j) j->motorEnabled = !j->motorEnabled;
                 return true;
             } else if (b.id.rfind("delete", 0) == 0) {

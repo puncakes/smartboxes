@@ -133,7 +133,7 @@ void UIManager::confirmFileDialog(const std::string& fn, bool save) {
             _editor->loadFitness(fn);
     } else if (_fileDialog.purpose() == FileDialogPurpose::Network) {
         if (!_networkSlot.empty()) {
-            _editor->setSlotFile(_networkSlot, fn, save);
+            _editor->slots().setSlotFile(_networkSlot, fn, save);
             _networkSlot.clear();
         } else if (save)
             _editor->saveNetwork(fn);
@@ -141,9 +141,9 @@ void UIManager::confirmFileDialog(const std::string& fn, bool save) {
             _editor->loadNetwork(fn);
     } else if (_fileDialog.purpose() == FileDialogPurpose::Terrain) {
         if (save)
-            _editor->saveTerrain(fn);
+            _editor->terrainEditor().save(fn);
         else
-            _editor->loadTerrain(fn);
+            _editor->terrainEditor().load(fn);
     } else {
         if (save)
             _editor->saveDesign(fn);
@@ -214,6 +214,60 @@ void UIManager::tabField(int dir) {
 // ------------------------------------------------------------
 // Input handling – delegates to subcomponents in priority order
 // ------------------------------------------------------------
+// Left click on a side panel's collapse button, its resize edge, or a collapsed strip.
+bool UIManager::panelControlsClick(bool isPress, double mx, double uiY, const LayoutMetrics& lm) {
+    if (!isPress && _panelDrag != PanelSide::None) {
+        _panelDrag = PanelSide::None;
+        return true;
+    }
+    if (isPress) {
+        for (PanelSide side : {PanelSide::Left, PanelSide::Right}) {
+            if (panelButtonRect(lm, side).contains(mx, uiY)) {
+                const bool collapsed = side == PanelSide::Left ? lm.leftCollapsed : lm.rightCollapsed;
+                setPanelCollapsed(side, !collapsed);
+                closeMenu();
+                return true;
+            }
+        }
+        if (_openMenu == OpenMenu::None) {
+            PanelSide s = splitterAt(lm, mx, uiY);
+            if (s != PanelSide::None) {
+                _panelDrag = s;
+                applyEditBuffer();
+                return true;
+            }
+        }
+        // Collapsed strips swallow clicks (only the button is active).
+        if ((lm.leftCollapsed && mx < lm.leftPanelW()) || (lm.rightCollapsed && mx >= lm.rightPanelX0())) return true;
+    }
+    return false;
+}
+
+void UIManager::rightPanelClick(int button, int action, int mods, double mx, double my, const LayoutMetrics& lm) {
+    const bool isPress = (action == GLFW_PRESS);
+    const double uiY = lm.winH - my;
+    if (isPress && button == GLFW_MOUSE_BUTTON_LEFT) {
+        layoutRightTabs(lm);
+        for (int i = 0; i < kRightTabCount; ++i) {
+            if (_tabRects[i].contains(mx, uiY)) {
+                applyEditBuffer();
+                _rightTab = (RightTab)i;
+                closeMenu();
+                return;
+            }
+        }
+    }
+    if (_rightTab == RightTab::Render) {
+        bool changed = false;
+        if (_renderPanel.handleMouseButton(button, action, mx, my, lm, _editor->renderSettings(), changed)) closeMenu();
+        if (changed) _editor->markRenderSettingsChanged();
+        return;
+    }
+    if (isPress && button == GLFW_MOUSE_BUTTON_LEFT) {
+        if (_propertiesPanel.handleMouseButton(*_editor, button, action, mods, mx, my, lm, _rightTab)) closeMenu();
+    }
+}
+
 bool UIManager::onMouseButton(int button, int action, int mods, double mx, double my) {
     LayoutMetrics lm = layout();
     bool isPress = (action == GLFW_PRESS);
@@ -259,7 +313,7 @@ bool UIManager::onMouseButton(int button, int action, int mods, double mx, doubl
     // Status bar: "N sessions training" opens the Skills & Sessions window.
     if (button == GLFW_MOUSE_BUTTON_LEFT && isPress && _statusBar.sessionsRect.w > 0 &&
         _statusBar.sessionsRect.contains(mx, lm.winH - my) && _openMenu == OpenMenu::None) {
-        _editor->openSkillTrainer();
+        _editor->slots().openSkillTrainer();
         return true;
     }
 
@@ -269,34 +323,7 @@ bool UIManager::onMouseButton(int button, int action, int mods, double mx, doubl
     }
 
     // Side panels: collapse/expand buttons and edge dragging.
-    if (button == GLFW_MOUSE_BUTTON_LEFT) {
-        const double uiY = lm.winH - my;
-        if (!isPress && _panelDrag != PanelSide::None) {
-            _panelDrag = PanelSide::None;
-            return true;
-        }
-        if (isPress) {
-            for (PanelSide side : {PanelSide::Left, PanelSide::Right}) {
-                if (panelButtonRect(lm, side).contains(mx, uiY)) {
-                    const bool collapsed = side == PanelSide::Left ? lm.leftCollapsed : lm.rightCollapsed;
-                    setPanelCollapsed(side, !collapsed);
-                    closeMenu();
-                    return true;
-                }
-            }
-            if (_openMenu == OpenMenu::None) {
-                PanelSide s = splitterAt(lm, mx, uiY);
-                if (s != PanelSide::None) {
-                    _panelDrag = s;
-                    applyEditBuffer();
-                    return true;
-                }
-            }
-            // Collapsed strips swallow clicks (only the button is active).
-            if ((lm.leftCollapsed && mx < lm.leftPanelW()) || (lm.rightCollapsed && mx >= lm.rightPanelX0()))
-                return true;
-        }
-    }
+    if (button == GLFW_MOUSE_BUTTON_LEFT && panelControlsClick(isPress, mx, lm.winH - my, lm)) return true;
 
     // If library search is being edited and click is outside search field, commit it
     if (_libraryPanel.isEditingSearch() && isPress && button == GLFW_MOUSE_BUTTON_LEFT) {
@@ -318,35 +345,9 @@ bool UIManager::onMouseButton(int button, int action, int mods, double mx, doubl
         return true;
     }
 
-    // Right panel
+    // Right panel: tabs, then the open tab's content. Never passed on to the canvas.
     if (mx >= lm.rightPanelX0()) {
-        double uiY = lm.winH - my;
-        if (isPress && button == GLFW_MOUSE_BUTTON_LEFT) {
-            layoutRightTabs(lm);
-            for (int i = 0; i < kRightTabCount; ++i) {
-                if (_tabRects[i].contains(mx, uiY)) {
-                    applyEditBuffer();
-                    _rightTab = (RightTab)i;
-                    closeMenu();
-                    return true;
-                }
-            }
-        }
-        if (_rightTab == RightTab::Render) {
-            bool changed = false;
-            if (_renderPanel.handleMouseButton(button, action, mx, my, lm, _editor->renderSettings(), changed))
-                closeMenu();
-            if (changed) _editor->markRenderSettingsChanged();
-            return true;
-        }
-        if (isPress && button == GLFW_MOUSE_BUTTON_LEFT) {
-            bool handled = _propertiesPanel.handleMouseButton(*_editor, button, action, mods, mx, my, lm, _rightTab);
-            if (handled) {
-                closeMenu();
-                return true;
-            }
-        }
-        // any click in right panel consumes (don't pass to canvas)
+        rightPanelClick(button, action, mods, mx, my, lm);
         return true;
     }
 
@@ -537,7 +538,7 @@ void UIManager::render() {
 
     // Left panel – parts library
     if (!lm.leftCollapsed)
-        _libraryPanel.render(*_renderer, lm, _editor->getTool(), _editor->isSimRunning(), _editor->presetId());
+        _libraryPanel.render(*_renderer, lm, _editor->tools().tool, _editor->isSimRunning(), _editor->tools().presetId);
     else {
         drawUIRect(*_renderer, 0, lm.statusH(), lm.leftPanelW(), lm.winH - lm.topBarH() - lm.statusH(), Theme::PanelBg);
         drawUIRectOutline(*_renderer, 0, lm.statusH(), lm.leftPanelW(), lm.winH - lm.topBarH() - lm.statusH(),

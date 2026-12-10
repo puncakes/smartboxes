@@ -60,34 +60,37 @@ void applyScreenshotSelect(Editor& editor, std::string sel) {
     double dx = 0, dy = 0;
     if (std::sscanf(prefixed ? rest : sel.c_str(), "%d:m:%lf:%lf", &id, &dx, &dy) == 3) {
         // [t|j|x|y|s]ID:m:DX:DY: snapped move drag of a part / thruster / joint anchor / sensor
-        editor.debugMove(selTypeForPrefix(k), id, Vec2(dx, dy));
+        editor.manipulator().debugMove(selTypeForPrefix(k), id, Vec2(dx, dy));
     } else if (k == 'c' && std::sscanf(rest, "%d", &id) == 1) {
-        editor.debugSelect(SelType::Subsystem, id);  // controller (0 = main)
+        editor.select(SelType::Subsystem, id);  // controller (0 = main)
     } else if ((k == 'x' || k == 'y' || k == 's') && std::sscanf(rest, "%d", &id) == 1) {
-        editor.debugSelect(selTypeForPrefix(k), id);
+        editor.select(selTypeForPrefix(k), id);
     } else if (k == 'j') {  // joint: jID[:DX:DY] drags its axis handle
         const int n = std::sscanf(rest, "%d:%lf:%lf", &id, &dx, &dy);
-        if (n >= 1) editor.debugSelectJoint(id, n >= 3, Vec2(dx, dy));
+        if (n >= 1) editor.manipulator().debugSelectJoint(id, n >= 3, Vec2(dx, dy));
     } else if (k == 't') {  // thruster: tID[:DX:DY] drags its rotate handle
         const int n = std::sscanf(rest, "%d:%lf:%lf", &id, &dx, &dy);
-        if (n >= 1) editor.debugSelectThruster(id, n >= 3, Vec2(dx, dy));
+        if (n >= 1) editor.manipulator().debugSelectThruster(id, n >= 3, Vec2(dx, dy));
     } else if (std::sscanf(sel.c_str(), "%d:%d:%lf:%lf", &id, &handle, &dx, &dy) >= 1) {
-        editor.debugSelectPart(id, handle, Vec2(dx, dy));  // part: ID[:HANDLE:DX:DY]
+        editor.manipulator().debugSelectPart(id, handle, Vec2(dx, dy));  // part: ID[:HANDLE:DX:DY]
     }
     if (openChooser) editor.debugOpenParentChooser();
 }
 
 void applyScreenshotOptions(Editor& editor, const ScreenshotOptions& shot) {
-    if (!shot.path.empty()) editor.setScreenshot(shot.path, shot.frames, shot.run);
-    editor.debugTooltipField = shot.tooltip;
-    editor.debugSessions = shot.sessions;
-    editor.debugViewSession = shot.viewSession;
-    editor.debugSkills = shot.skills;
+    ScreenshotDriver& driver = editor.screenshots();
+    driver.path = shot.path;
+    driver.frames = shot.path.empty() ? 0 : shot.frames;
+    driver.autoRun = shot.run;
+    driver.tooltipField = shot.tooltip;
+    driver.sessions = shot.sessions;
+    driver.viewSession = shot.viewSession;
+    driver.skills = shot.skills;
     // --screenshot-test K1,K2,...
     for (size_t p = 0; p < shot.testKeys.size();) {
         size_t c = shot.testKeys.find(',', p);
         if (c == std::string::npos) c = shot.testKeys.size();
-        if (int k = parseKeyName(shot.testKeys.substr(p, c - p))) editor.debugTestKeys.push_back(k);
+        if (int k = parseKeyName(shot.testKeys.substr(p, c - p))) driver.testKeys.push_back(k);
         p = c + 1;
     }
     applyScreenshotSelect(editor, shot.select);
@@ -116,9 +119,9 @@ int runEditor(const CliOptions& o, const TerrainDesign& terrain) {
         std::cerr << "Failed to initialize editor\n";
         return 1;
     }
-    editor.setTerrain(terrain, o.terrainGenSpec.empty() ? o.terrainPath : std::string());
+    editor.terrainEditor().set(terrain, o.terrainGenSpec.empty() ? o.terrainPath : std::string());
     loadStartupDesign(editor, o);
-    if (o.editTerrain) editor.toggleTerrainEdit();
+    if (o.editTerrain) editor.terrainEditor().toggleEditMode();
     applyScreenshotOptions(editor, o.shot);
 
     std::cout << "=== Robot Editor Mode ===\n"

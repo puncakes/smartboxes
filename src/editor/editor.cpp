@@ -1,6 +1,7 @@
 #include "editor/editor.h"
 #include "render/tileset.h"
 #include "terrain/terrain_generator.h"
+#include "training/slot_setup.h"
 #include <fstream>
 #include <GLFW/glfw3.h>
 #include <iostream>
@@ -9,7 +10,13 @@
 
 namespace mech {
 
-Editor::Editor() = default;
+Editor::Editor()
+    : _slots(*this, _doc.design, _simRunner, _uiManager, _renderer, _sel, _simParams),
+      _terrainEditor(*this, _renderer, _simRunner, _uiManager, _cam),
+      _tools(*this, _doc.design, _renderer, _uiManager, _sel), _painter(_renderer, _render, _doc.design),
+      _manip(*this, _doc.design, _renderer, _uiManager, _sel, _cam),
+      _testDrive(*this, _doc.design, _simRunner, _uiManager),
+      _preview(*this, _renderer, _simRunner, _uiManager, _render) {}
 Editor::~Editor() {
     shutdown();
 }
@@ -41,8 +48,8 @@ void Editor::glfwCharCb(GLFWwindow* w, unsigned int cp) {
 void Editor::glfwWindowCloseCb(GLFWwindow* w) {
     auto* self = static_cast<Editor*>(glfwGetWindowUserPointer(w));
     if (!self) return;
-    self->refreshDirty();
-    if (self->_dirty) {
+    self->_doc.refreshDirty();
+    if (self->_doc.dirty) {
         glfwSetWindowShouldClose(w, GLFW_FALSE);
         self->requestQuit();
     }
@@ -63,15 +70,12 @@ bool Editor::init(int width, int height, const char* title) {
     glfwSetCharCallback(_renderer.window(), glfwCharCb);
     glfwSetWindowCloseCallback(_renderer.window(), glfwWindowCloseCb);
 
-    _design.buildDefault();
-    resetHistory();
+    _doc.design.buildDefault();
+    _doc.resetHistory();
 
-    _camX = 0;
-    _camY = 1.2;
-    _camHalfH = 7.0;
-    updateProjection();
+    _cam.reset();
 
-    _simParams.gravityY = _design.gravity.y;
+    _simParams.gravityY = _doc.design.gravity.y;
     _simParams.timeStep = 1.0 / 60.0;
 
     _uiManager.setRenderer(&_renderer);
@@ -104,23 +108,14 @@ void Editor::shutdown() {
     }
 }
 
-void Editor::updateProjection() {
-    double aspect = (_winH > 0) ? (double)_winW / (double)_winH : 1.0;
-    double halfW = _camHalfH * aspect;
-    _projLeft = _camX - halfW;
-    _projRight = _camX + halfW;
-    _projBottom = _camY - _camHalfH;
-    _projTop = _camY + _camHalfH;
-}
-
 Renderer::ActorTransform Editor::designXf() const {
     // Same condition as the renderer's mid-walkway actors: 2.5D on, ground drawn, tileset terrain.
     if (!_render.depthEffects || _render.alpha(RenderLayer::Ground) <= 0.0 || !findTileset(activeTerrain().tileset))
         return Renderer::ActorTransform{};
     auto lm = _uiManager.layout();
     const double canvasW = std::max(1.0, lm.canvasW()), canvasH = std::max(1.0, lm.canvasH());
-    const double halfW = _camHalfH * canvasW / canvasH;
-    return Renderer::actorTransformFor(_camX - halfW, _camX + halfW, _camY - _camHalfH, _camY + _camHalfH);
+    const double halfW = _cam.halfH * canvasW / canvasH;
+    return Renderer::actorTransformFor(_cam.x - halfW, _cam.x + halfW, _cam.y - _cam.halfH, _cam.y + _cam.halfH);
 }
 
 Vec2 Editor::screenToWorld(double sx, double sy) const {
@@ -136,11 +131,11 @@ Vec2 Editor::screenToCanvas(double sx, double sy) const {
     if (canvasW < 1) canvasW = 1;
     if (canvasH < 1) canvasH = 1;
     double canvasAspect = canvasW / canvasH;
-    double halfW = _camHalfH * canvasAspect;
-    double left = _camX - halfW;
-    double right = _camX + halfW;
-    double bottom = _camY - _camHalfH;
-    double top = _camY + _camHalfH;
+    double halfW = _cam.halfH * canvasAspect;
+    double left = _cam.x - halfW;
+    double right = _cam.x + halfW;
+    double bottom = _cam.y - _cam.halfH;
+    double top = _cam.y + _cam.halfH;
     double px = sx - canvasX;
     double py = (_winH - sy) - canvasY;
     double nx = px / canvasW;
@@ -150,63 +145,70 @@ Vec2 Editor::screenToCanvas(double sx, double sy) const {
     return Vec2(wx, wy);
 }
 
+double Editor::worldPerPixel() const {
+    double h = _uiManager.layout().canvasH();
+    if (h < 1) h = 1;
+    return (_cam.halfH * 2.0) / h / designXf().scale;  // design units (drawn scaled in the 2.5D look)
+}
+
+Vec2 Editor::canvasToUi(Vec2 c) const {
+    auto lm = _uiManager.layout();
+    const double cw = std::max(1.0, lm.canvasW()), ch = std::max(1.0, lm.canvasH());
+    const double halfW = _cam.halfH * cw / ch;
+    return Vec2(lm.canvasX() + (c.x - (_cam.x - halfW)) / (2.0 * halfW) * cw,
+                lm.canvasY() + (c.y - (_cam.y - _cam.halfH)) / (2.0 * _cam.halfH) * ch);
+}
+
+Vec2 Editor::designToUi(Vec2 p) const {
+    return canvasToUi(designXf().apply(p));
+}
+
 void Editor::select(SelType t, int id) {
     // Commit a pending property edit while it still targets the old selection.
     _uiManager.applyEditBuffer();
-    _selType = t;
-    _selId = id;
+    _sel.type = t;
+    _sel.id = id;
     if (t != SelType::MultiPart) {
-        _multiSelectedIds.clear();
-        _dragStartMultiPos.clear();
-        _dragStartJointAnchors.clear();
-        _pendingMultiClickId = -1;
-        _pendingCtrl = false;
-        _hasDraggedMulti = false;
+        _sel.multiIds.clear();
+        _manip.resetMultiDrag();
     }
     if (_uiManager.isEditingField()) _uiManager.cancelEdit();
-    _parentChooser.clear();
-    _pickParentSlot.clear();
+    _tools.parentChooser.clear();
+    _tools.pickParentSlot.clear();
 }
 void Editor::deleteSelected() {
     if (_simRunner.isRunning()) return;
-    if (_selType == SelType::Part) {
-        _design.removePart(_selId);
+    if (_sel.type == SelType::Part) {
+        _doc.design.removePart(_sel.id);
         select(SelType::None, -1);
-    } else if (_selType == SelType::Joint) {
-        _design.removeJoint(_selId);
+    } else if (_sel.type == SelType::Joint) {
+        _doc.design.removeJoint(_sel.id);
         select(SelType::None, -1);
-    } else if (_selType == SelType::Thruster) {
-        _design.removeThruster(_selId);
+    } else if (_sel.type == SelType::Thruster) {
+        _doc.design.removeThruster(_sel.id);
         select(SelType::None, -1);
-    } else if (_selType == SelType::Sensor) {
-        _design.removeSensor(_selId);
+    } else if (_sel.type == SelType::Sensor) {
+        _doc.design.removeSensor(_sel.id);
         select(SelType::None, -1);
-    } else if (_selType == SelType::RaySensor) {
-        _design.removeRaySensor(_selId);
+    } else if (_sel.type == SelType::RaySensor) {
+        _doc.design.removeRaySensor(_sel.id);
         select(SelType::None, -1);
-    } else if (_selType == SelType::Scanner) {
-        _design.removeScanner(_selId);
+    } else if (_sel.type == SelType::Scanner) {
+        _doc.design.removeScanner(_sel.id);
         select(SelType::None, -1);
-    } else if (_selType == SelType::MultiPart) {
+    } else if (_sel.type == SelType::MultiPart) {
         deleteSelectedMulti();
     }
 }
 void Editor::deleteSelectedMulti() {
-    if (_simRunner.isRunning() || _multiSelectedIds.empty()) return;
-    for (int id : _multiSelectedIds) _design.removePart(id);
+    if (_simRunner.isRunning() || _sel.multiIds.empty()) return;
+    for (int id : _sel.multiIds) _doc.design.removePart(id);
     clearMultiSelection();
     select(SelType::None, -1);
 }
-bool Editor::isPartMultiSelected(int id) const {
-    return std::find(_multiSelectedIds.begin(), _multiSelectedIds.end(), id) != _multiSelectedIds.end();
-}
 void Editor::clearMultiSelection() {
-    _multiSelectedIds.clear();
-    _dragStartMultiPos.clear();
-    _dragStartJointAnchors.clear();
-    _pendingMultiClickId = -1;
-    _pendingCtrl = false;
-    _hasDraggedMulti = false;
+    _sel.multiIds.clear();
+    _manip.resetMultiDrag();
 }
 void Editor::setSelectionFromMarquee(Vec2 startScreen, Vec2 endScreen) {
     double x1 = std::min(startScreen.x, endScreen.x);
@@ -218,8 +220,8 @@ void Editor::setSelectionFromMarquee(Vec2 startScreen, Vec2 endScreen) {
     Vec2 w2 = screenToWorld(x2, y2);
     double minX = std::min(w1.x, w2.x), maxX = std::max(w1.x, w2.x);
     double minY = std::min(w1.y, w2.y), maxY = std::max(w1.y, w2.y);
-    _multiSelectedIds.clear();
-    for (auto& p : _design.parts) {
+    _sel.multiIds.clear();
+    for (auto& p : _doc.design.parts) {
         bool inside = false;
         if (p.shape == DesignPart::Box) {
             double hw = p.width * 0.5, hh = p.height * 0.5;
@@ -246,42 +248,37 @@ void Editor::setSelectionFromMarquee(Vec2 startScreen, Vec2 endScreen) {
                 }
             }
         }
-        if (inside) _multiSelectedIds.push_back(p.id);
+        if (inside) _sel.multiIds.push_back(p.id);
     }
-    if (!_multiSelectedIds.empty()) {
-        _selType = SelType::MultiPart;
-        _selId = -1;
+    if (!_sel.multiIds.empty()) {
+        _sel.type = SelType::MultiPart;
+        _sel.id = -1;
     } else {
         select(SelType::None, -1);
     }
 }
-void Editor::handleMarqueeEnd() {
-    setSelectionFromMarquee(_selectStartScreen, _selectEndScreen);
-}
 
 void Editor::newDesign() {
-    _design.buildDefault();
+    _doc.design.buildDefault();
     select(SelType::None, -1);
     _uiManager.setDesignUntitled();
-    _designFileOnDisk.clear();
-    _mainSavedVersion = _simRunner.championVersion();
-    _simParams.gravityY = _design.gravity.y;
-    resetHistory();
-    resetTrainTarget();
+    _doc.fileOnDisk.clear();
+    _slots.markMainChampionSaved();
+    _simParams.gravityY = _doc.design.gravity.y;
+    _doc.resetHistory();
+    _slots.resetTrainTarget();
 }
 void Editor::saveDesign(const std::string& filename) {
-    storeSkillFitness();  // a skill's fitness being edited belongs to the design
+    _slots.storeSkillFitness();  // a skill's fitness being edited belongs to the design
     // The skills' networks belong to the design too: keep them next to it and
     // write any trained champion not saved yet (before the paths are stored).
-    relocateSlotFiles(filename);
-    saveSlotNetworks(filename);
+    _slots.relocateSlotFiles(filename);
+    _slots.saveSlotNetworks(filename);
     const DesignLinks links = currentLinks();
-    if (_design.saveToFile(filename, &links)) {
+    if (_doc.design.saveToFile(filename, &links)) {
         std::cout << "Saved design to " << filename << "\n";
-        _designFileOnDisk = filename;
-        _savedJson = _design.toJsonString();
-        _history.checkpoint(_savedJson);
-        _dirty = false;
+        _doc.fileOnDisk = filename;
+        _doc.markSaved();
         runPending();  // e.g. "Save" chosen in the unsaved-changes prompt before Quit
     } else {
         std::cerr << "Failed to save " << filename << "\n";
@@ -289,7 +286,7 @@ void Editor::saveDesign(const std::string& filename) {
 }
 void Editor::loadDesign(const std::string& filename, bool untitled, bool applyLinks) {
     DesignLinks links;
-    if (!_design.loadFromFile(filename, &links)) {
+    if (!_doc.design.loadFromFile(filename, &links)) {
         std::cerr << "Failed to load " << filename << "\n";
         return;
     }
@@ -298,12 +295,12 @@ void Editor::loadDesign(const std::string& filename, bool untitled, bool applyLi
         _uiManager.setDesignUntitled();
     else
         _uiManager.setDesignFilename(filename);
-    _designFileOnDisk = untitled ? "" : filename;
-    _mainSavedVersion = _simRunner.championVersion();  // the last design's champion is not this one's
+    _doc.fileOnDisk = untitled ? "" : filename;
+    _slots.markMainChampionSaved();  // the last design's champion is not this one's
     select(SelType::None, -1);
-    deactivateSkillFitness(false);  // the previous design's skill fitness is not this one's
-    _simParams.gravityY = _design.gravity.y;
-    resetHistory();
+    _slots.deactivateSkillFitness(false);  // the previous design's skill fitness is not this one's
+    _simParams.gravityY = _doc.design.gravity.y;
+    _doc.resetHistory();
     // The embedded fitness function and training parameters are part of the design: always applied.
     if (!links.fitnessJson.empty()) {
         FitnessConfig fc;
@@ -316,14 +313,14 @@ void Editor::loadDesign(const std::string& filename, bool untitled, bool applyLi
     if (!links.trainingJson.empty()) {
         EvolutionConfig cfg = _simParams.toEvolutionConfig();
         cfg.population = _simParams.population;  // undo the ES even-population bump
-        cfg.env.procedural = _terrainRandomize;
+        cfg.env.procedural = _terrainEditor.randomize();
         if (trainingParamsFromJson(links.trainingJson, cfg)) {
             _simParams.setTraining(cfg);
-            _terrainRandomize = cfg.env.procedural;
+            _terrainEditor.setRandomize(cfg.env.procedural);
             std::cout << "Loaded training parameters from design\n";
         }
     }
-    resetTrainTarget();
+    _slots.resetTrainTarget();
     if (!applyLinks) return;
 
     auto exists = [](const std::string& f) {
@@ -332,14 +329,14 @@ void Editor::loadDesign(const std::string& filename, bool untitled, bool applyLi
         return false;
     };
     if (!links.terrain.empty()) {
-        if (exists(links.terrain)) loadTerrain(links.terrain);
+        if (exists(links.terrain)) _terrainEditor.load(links.terrain);
     } else if (!links.terrainGen.empty()) {
         GeneratorParams gp;
         std::string err;
         if (parseGeneratorSpec(links.terrainGen, gp, &err)) {
-            _terrain = generateTerrain(gp);
-            _terrainFile.clear();
-            terrainChanged();
+            _terrainEditor.terrain() = generateTerrain(gp);
+            _terrainEditor.clearFilename();
+            _terrainEditor.changed();
         } else {
             std::cerr << "Bad linked terrain generator '" << links.terrainGen << "': " << err << "\n";
         }
@@ -350,20 +347,21 @@ void Editor::loadDesign(const std::string& filename, bool untitled, bool applyLi
 DesignLinks Editor::currentLinks() const {
     DesignLinks l;
     l.network = _networkFile;
-    l.fitnessJson = designFitness().toJson();
+    l.fitnessJson = _slots.designFitness().toJson();
     EvolutionConfig cfg = _simParams.toEvolutionConfig();
     cfg.population = _simParams.population;
-    cfg.env.procedural = _terrainRandomize;
+    cfg.env.procedural = _terrainEditor.randomize();
     l.trainingJson = trainingParamsToJson(cfg);
-    l.terrain = _terrainFile;
-    if (_terrainFile.empty() && _terrain.generator.enabled) l.terrainGen = formatGeneratorSpec(_terrain.generator);
+    l.terrain = _terrainEditor.filename();
+    if (_terrainEditor.filename().empty() && _terrainEditor.terrain().generator.enabled)
+        l.terrainGen = formatGeneratorSpec(_terrainEditor.terrain().generator);
     return l;
 }
 void Editor::saveDesignToCurrentFile() {
-    if (getFilename().empty())
-        showSaveDialog();  // untitled: Save As
+    if (filename().empty())
+        _uiManager.showSaveDialog();  // untitled: Save As
     else
-        saveDesign(getFilename());
+        saveDesign(filename());
 }
 void Editor::quit() {
     glfwSetWindowShouldClose(_renderer.window(), GLFW_TRUE);
@@ -378,27 +376,16 @@ void Editor::quit() {
 void Editor::checkpoint() {
     if (_simRunner.isRunning() || _uiManager.isEditingField()) return;
     if (glfwGetMouseButton(_renderer.window(), GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) return;
-    std::string json = _design.toJsonString();
-    _history.checkpoint(json);
-    _dirty = (json != _savedJson);
-    std::string tj = _terrain.toJson();
-    if (_terrainHistory.current().empty())
-        _terrainHistory.reset(tj);
+    _doc.checkpoint();
+    std::string tj = _terrainEditor.terrain().toJson();
+    if (_terrainEditor.history().current().empty())
+        _terrainEditor.history().reset(tj);
     else
-        _terrainHistory.checkpoint(tj);
+        _terrainEditor.history().checkpoint(tj);
 }
-void Editor::refreshDirty() {
-    _dirty = (_design.toJsonString() != _savedJson);
-}
-void Editor::resetHistory() {
-    _savedJson = _design.toJsonString();
-    _history.reset(_savedJson);
-    _dirty = false;
-}
-
 void Editor::requestNew() {
-    refreshDirty();
-    if (!_dirty) {
+    _doc.refreshDirty();
+    if (!_doc.dirty) {
         newDesign();
         return;
     }
@@ -406,17 +393,17 @@ void Editor::requestNew() {
     _uiManager.showUnsavedPrompt("Save changes to " + displayFilename() + " before starting a new design?");
 }
 void Editor::requestLoad() {
-    refreshDirty();
-    if (!_dirty) {
-        showLoadDialog();
+    _doc.refreshDirty();
+    if (!_doc.dirty) {
+        _uiManager.showLoadDialog();
         return;
     }
     _pending = PendingAction::Load;
     _uiManager.showUnsavedPrompt("Save changes to " + displayFilename() + " before loading another design?");
 }
 void Editor::requestQuit() {
-    refreshDirty();
-    if (!_dirty) {
+    _doc.refreshDirty();
+    if (!_doc.dirty) {
         quit();
         return;
     }
@@ -425,7 +412,7 @@ void Editor::requestQuit() {
 }
 void Editor::resolveUnsavedPrompt(ConfirmDialog::Choice choice) {
     switch (choice) {
-        case ConfirmDialog::Choice::Save: showSaveDialog(); break;  // pending runs after a successful save
+        case ConfirmDialog::Choice::Save: _uiManager.showSaveDialog(); break;  // pending runs after a successful save
         case ConfirmDialog::Choice::Discard: runPending(); break;
         default: _pending = PendingAction::None; break;
     }
@@ -436,38 +423,36 @@ void Editor::runPending() {
     switch (a) {
         case PendingAction::Quit: quit(); break;
         case PendingAction::New: newDesign(); break;
-        case PendingAction::Load: showLoadDialog(); break;
+        case PendingAction::Load: _uiManager.showLoadDialog(); break;
         default: break;
     }
 }
 
 void Editor::restoreSnapshot(const std::string& json) {
-    _design.fromJsonString(json);
-    _history.replaceCurrent(_design.toJsonString());
-    _simParams.gravityY = _design.gravity.y;
-    refreshTrainTarget();
-    _dirty = (_history.current() != _savedJson);
-    _jointFirstBody = -1;
+    _doc.restore(json);
+    _simParams.gravityY = _doc.design.gravity.y;
+    _slots.refreshTrainTarget();
+    _tools.jointFirstBody = -1;
     // Drop selections that no longer exist.
-    if (_selType == SelType::MultiPart) {
-        _multiSelectedIds.erase(std::remove_if(_multiSelectedIds.begin(), _multiSelectedIds.end(),
-                                               [&](int id) { return !_design.findPart(id); }),
-                                _multiSelectedIds.end());
-        if (_multiSelectedIds.empty())
+    if (_sel.type == SelType::MultiPart) {
+        _sel.multiIds.erase(std::remove_if(_sel.multiIds.begin(), _sel.multiIds.end(),
+                                           [&](int id) { return !_doc.design.findPart(id); }),
+                            _sel.multiIds.end());
+        if (_sel.multiIds.empty())
             select(SelType::None, -1);
-        else if (_multiSelectedIds.size() == 1)
-            select(SelType::Part, _multiSelectedIds[0]);
+        else if (_sel.multiIds.size() == 1)
+            select(SelType::Part, _sel.multiIds[0]);
         return;
     }
     bool exists = true;
-    switch (_selType) {
-        case SelType::Part: exists = _design.findPart(_selId) != nullptr; break;
-        case SelType::Joint: exists = _design.findJoint(_selId) != nullptr; break;
-        case SelType::Thruster: exists = _design.findThruster(_selId) != nullptr; break;
-        case SelType::Sensor: exists = _design.findSensor(_selId) != nullptr; break;
-        case SelType::RaySensor: exists = _design.findRaySensor(_selId) != nullptr; break;
-        case SelType::Scanner: exists = _design.findScanner(_selId) != nullptr; break;
-        case SelType::Subsystem: exists = _design.findSubsystem(_selId) != nullptr; break;
+    switch (_sel.type) {
+        case SelType::Part: exists = _doc.design.findPart(_sel.id) != nullptr; break;
+        case SelType::Joint: exists = _doc.design.findJoint(_sel.id) != nullptr; break;
+        case SelType::Thruster: exists = _doc.design.findThruster(_sel.id) != nullptr; break;
+        case SelType::Sensor: exists = _doc.design.findSensor(_sel.id) != nullptr; break;
+        case SelType::RaySensor: exists = _doc.design.findRaySensor(_sel.id) != nullptr; break;
+        case SelType::Scanner: exists = _doc.design.findScanner(_sel.id) != nullptr; break;
+        case SelType::Subsystem: exists = _doc.design.findSubsystem(_sel.id) != nullptr; break;
         default: break;
     }
     if (!exists) select(SelType::None, -1);
@@ -477,47 +462,32 @@ void Editor::undo() {
     _uiManager.applyEditBuffer();
     checkpoint();
     std::string json;
-    if (_terrainEdit) {
-        if (_terrainHistory.undo(json)) restoreTerrainSnapshot(json);
+    if (_terrainEditor.editMode()) {
+        if (_terrainEditor.history().undo(json)) _terrainEditor.restoreSnapshot(json);
         return;
     }
-    if (_history.undo(json)) restoreSnapshot(json);
+    if (_doc.history.undo(json)) restoreSnapshot(json);
 }
 void Editor::redo() {
     if (_simRunner.isRunning()) return;
     _uiManager.applyEditBuffer();
     checkpoint();
     std::string json;
-    if (_terrainEdit) {
-        if (_terrainHistory.redo(json)) restoreTerrainSnapshot(json);
+    if (_terrainEditor.editMode()) {
+        if (_terrainEditor.history().redo(json)) _terrainEditor.restoreSnapshot(json);
         return;
     }
-    if (_history.redo(json)) restoreSnapshot(json);
+    if (_doc.history.redo(json)) restoreSnapshot(json);
 }
 
-void Editor::showSaveDialog() {
-    _uiManager.showSaveDialog();
-}
-void Editor::showLoadDialog() {
-    _uiManager.showLoadDialog();
-}
-std::string Editor::getFilename() const {
+std::string Editor::filename() const {
     return _uiManager.getFilename();
 }
 std::string Editor::displayFilename() const {
-    auto f = getFilename();
+    auto f = filename();
     return f.empty() ? "untitled" : f;
 }
 
-void Editor::showFitnessEditor() {
-    _uiManager.showFitnessEditor();
-}
-void Editor::showFitnessSaveDialog() {
-    _uiManager.showFitnessSaveDialog();
-}
-void Editor::showFitnessLoadDialog() {
-    _uiManager.showFitnessLoadDialog();
-}
 void Editor::saveFitness(const std::string& filename) {
     if (_simParams.fitness.saveToFile(filename))
         std::cout << "Saved fitness function to " << filename << "\n";
@@ -532,12 +502,6 @@ void Editor::loadFitness(const std::string& filename) {
         std::cerr << "Failed to load fitness function " << filename << " (missing file, or unknown term type)\n";
 }
 
-void Editor::showNetworkSaveDialog() {
-    _uiManager.showNetworkSaveDialog();
-}
-void Editor::showNetworkLoadDialog() {
-    _uiManager.showNetworkLoadDialog();
-}
 void Editor::saveNetwork(const std::string& filename) {
     std::string err;
     if (_simRunner.saveChampion(filename, &err)) {
@@ -555,12 +519,13 @@ void Editor::loadNetwork(const std::string& filename) {
         return;
     }
     // Designs with controllers: the network seeds / plays the train target.
-    const bool classic = _design.classicController();
-    const ControllerLayout L = trainTargetLayout(_design, _trainTarget);
-    int needIn = classic ? std::max(4, _design.inputCountNeeded()) : L.networkInputs();
-    int needOut = classic ? std::max(1, _design.outputCountNeeded()) : L.networkOutputs();
+    const bool classic = _doc.design.classicController();
+    const ControllerLayout L = trainTargetLayout(_doc.design, _slots.trainTarget());
+    int needIn = classic ? std::max(4, _doc.design.inputCountNeeded()) : L.networkInputs();
+    int needOut = classic ? std::max(1, _doc.design.outputCountNeeded()) : L.networkOutputs();
     if (info.inputs != needIn || info.outputs != needOut) {
-        const std::string who = classic ? std::string("this design") : trainTargetLabel(_design, _trainTarget);
+        const std::string who =
+            classic ? std::string("this design") : trainTargetLabel(_doc.design, _slots.trainTarget());
         std::cerr << "Network " << filename << " has " << info.inputs << " inputs/" << info.outputs << " outputs, but "
                   << who << " needs " << needIn << "/" << needOut << " (sensors/motors differ)\n";
         showToast("Network does not fit " + who);
@@ -573,18 +538,18 @@ void Editor::loadNetwork(const std::string& filename) {
               << info.fitness << "). Run seeds from it; Watch plays it.\n";
 }
 void Editor::watchNetwork() {
-    if (!_simRunner.isRunning()) backToDesign();
+    if (!_simRunner.isRunning()) _slots.backToDesign();
     if (!_simRunner.hasSeedNetwork()) {
         std::cerr << "No network loaded (Simulate > Load Network...)\n";
         return;
     }
     _uiManager.applyEditBuffer();
-    EvolutionConfig cfg = slotConfig(_trainTarget);
+    EvolutionConfig cfg = _slots.slotConfig(_slots.trainTarget());
     cfg.env.procedural = false;  // playback: the course as shown
-    _simRunner.setTerrain(slotTerrain(_trainTarget));
-    _simRunner.setTrainTarget(_trainTarget);
-    if (!fitMainRunToWorldBudget(cfg)) return;
-    _simRunner.startPlayback(_design, cfg, _simRunner.seedNetwork()->clone());
+    _simRunner.setTerrain(_slots.slotTerrain(_slots.trainTarget()));
+    _simRunner.setTrainTarget(_slots.trainTarget());
+    if (!_slots.fitMainRunToWorldBudget(cfg)) return;
+    _simRunner.startPlayback(_doc.design, cfg, _simRunner.seedNetwork()->clone());
     if (!_simRunner.isRunning() && !_simRunner.lastError().empty()) showToast(_simRunner.lastError());
 }
 void Editor::clearNetwork() {
@@ -594,44 +559,44 @@ void Editor::clearNetwork() {
     std::cout << "Cleared loaded network; Run starts from random networks.\n";
 }
 
-void Editor::setTool(Tool t) {
-    _tool = t;
-    if (t != Tool::AddJoint) _jointFirstBody = -1;
-    if (t == Tool::AddJoint) _jointFirstBody = -1;
+// Terrain > Mirror: flips the course direction (a generated terrain keeps
+// being generated, with dir=left toggled).
+void Editor::mirrorTerrain() {
+    flipTerrainInPlace(_terrainEditor.terrain());
+    _terrainEditor.changed();
+    showToast(
+        std::string("Terrain mirrored: the course now runs ") +
+        (_terrainEditor.terrain().hasFinish() && _terrainEditor.terrain().finishX < _terrainEditor.terrain().spawnX
+             ? "left"
+             : "right"));
 }
+
 void Editor::setGravity(Vec2 g) {
-    _design.gravity = g;
+    _doc.design.gravity = g;
     _simParams.gravityY = g.y;
     if (_simRunner.isRunning()) _simRunner.setGravity(g);
 }
 void Editor::resetCamera() {
-    _camX = 0;
-    _camY = 1.2;
-    _camHalfH = 7;
-    updateProjection();
+    _cam.reset();
 }
 void Editor::zoomIn() {
-    _camHalfH *= 0.85;
-    if (_camHalfH < 1) _camHalfH = 1;
-    updateProjection();
+    _cam.zoom(0.85, 1.0, 25.0);
 }
 void Editor::zoomOut() {
-    _camHalfH *= 1.18;
-    if (_camHalfH > 25) _camHalfH = 25;
-    updateProjection();
+    _cam.zoom(1.18, 1.0, 25.0);
 }
 
 void Editor::startSimulation() {
-    backToDesign();  // a viewed (stopped) session keeps its runner
+    _slots.backToDesign();  // a viewed (stopped) session keeps its runner
     if (_simRunner.isRunning()) return;
-    storeSkillFitness();
+    _slots.storeSkillFitness();
     // The train target's settings: the Train tab's unless the slot has its own
     // (Skills & Sessions), so a run here matches a background session of it.
-    const EvolutionConfig cfg = slotConfig(_trainTarget);
-    _simRunner.setTerrain(slotTerrain(_trainTarget));
-    _simRunner.setTrainTarget(_trainTarget);
-    if (!fitMainRunToWorldBudget(cfg)) return;
-    _simRunner.startPopulation(_design, cfg);
+    const EvolutionConfig cfg = _slots.slotConfig(_slots.trainTarget());
+    _simRunner.setTerrain(_slots.slotTerrain(_slots.trainTarget()));
+    _simRunner.setTrainTarget(_slots.trainTarget());
+    if (!_slots.fitMainRunToWorldBudget(cfg)) return;
+    _simRunner.startPopulation(_doc.design, cfg);
     if (!_simRunner.isRunning() && !_simRunner.lastError().empty()) showToast(_simRunner.lastError());
 }
 void Editor::stopSimulation() {
@@ -651,43 +616,12 @@ void Editor::beginEditField(const std::string& fieldName, const std::string& cur
     _uiManager.applyEditBuffer();
     _uiManager.beginEditField(fieldName, currentValue, partId, selectAll);
 }
-bool Editor::isEditingField() const {
-    return _uiManager.isEditingField();
-}
 bool Editor::uiModalOpen() const {
     return (_uiManager.isEditingAny() && !_uiManager.isEditingField()) || _uiManager.getOpenMenu() != OpenMenu::None;
 }
-std::string Editor::getEditFieldName() const {
-    return _uiManager.getEditFieldName();
-}
-TextEdit* Editor::fieldEdit() {
-    return &_uiManager.fieldEdit();
-}
-int Editor::getEditPartId() const {
-    return _uiManager.getEditPartId();
-}
 
 void Editor::run() {
-    double last = glfwGetTime();
-    int frame = 0;
-    if (!debugTestKeys.empty())
-        startTestDrive();
-    else if (!_shotPath.empty() && _shotAutoRun)
-        startSimulation();
-    size_t debugKeyNext = 0;
-    if (debugSessions > 0) {
-        int n = 0;
-        for (const TrainTarget& t : allTrainTargets(_design)) {
-            if (n >= debugSessions) break;
-            if (t.role == TrainTarget::Role::Master) continue;  // skills first
-            if (TrainingSession* s = startSession(t, false)) {
-                s->setAutoSave(true);
-                ++n;
-            }
-        }
-    }
-    if (!debugSkills.empty()) openSkillTrainer(debugSkills == "-" ? "" : debugSkills);
-    bool debugViewPending = debugViewSession > 0;
+    _shot.start(*this);
     while (!glfwWindowShouldClose(_renderer.window())) {
         glfwPollEvents();
         // A prompt-triggered action is abandoned once its dialogs are gone
@@ -702,28 +636,9 @@ void Editor::run() {
             _renderer.setSize(w, h);
             _uiManager.setWindowSize(w, h);
             _uiManager.updateUIScale();
-            updateProjection();
         }
-        if (!_shotPath.empty() && ++frame >= _shotFrames) {
-            _shotCapture = true;
-        }
-        // View a session once it has run a few generations (screenshots).
-        if (debugViewPending && frame > _shotFrames / 2) {
-            viewSession(debugViewSession);
-            debugViewPending = false;
-        }
-        // Test-drive key presses, evenly spaced over the screenshot frames.
-        if (debugKeyNext < debugTestKeys.size() &&
-            frame >= (int)((debugKeyNext + 1) * _shotFrames / (debugTestKeys.size() + 1))) {
-            const int key = debugTestKeys[debugKeyNext++];
-            _debugDown.push_back(key);
-            testDriveKey(key, GLFW_PRESS);
-        }
+        _shot.beforeFrame(*this);
         render();
-        double now = glfwGetTime();
-        double dt = now - last;
-        if (dt < 0.016) {}
-        last = now;
     }
 }
 

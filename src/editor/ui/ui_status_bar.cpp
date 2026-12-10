@@ -12,22 +12,22 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
     double px = layout.wPct(8);
     double y = layout.hPct(6);
     std::string mode;
-    const SimulationRunner* runner = editor.getSimRunner();
-    if (editor.capturingTestKey())
+    const SimulationRunner* runner = &editor.runner();
+    if (editor.testDrive().capturingKey())
         mode = "PRESS A KEY - Esc cancels, Del removes";
     else if (editor.isSimRunning())
         mode = runner->isTest() ? "TEST DRIVE" : runner->isPlayback() ? "PLAYBACK" : "SIMULATING";
-    else if (editor.terrainEditMode())
+    else if (editor.terrainEditor().editMode())
         mode = "TERRAIN";
-    else if (!editor.pickParentSlot().empty()) {
-        const std::string& s = editor.pickParentSlot();
+    else if (!editor.tools().pickParentSlot.empty()) {
+        const std::string& s = editor.tools().pickParentSlot;
         mode = std::string("PICK ") +
                (s == "A"   ? "PARENT (A)"
                 : s == "B" ? "CHILD (B)"
                            : "PARENT") +
                " - click a part, Esc cancels";
     } else {
-        Tool t = editor.getTool();
+        Tool t = editor.tools().tool;
         if (t == Tool::Select)
             mode = "SELECT";
         else if (t == Tool::AddBox)
@@ -39,7 +39,7 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
         else if (t == Tool::AddPolygon)
             mode = "ADD POLYGON";
         else if (t == Tool::AddJoint || t == Tool::AddPiston || t == Tool::AddWheel) {
-            int jfb = editor.getJointFirstBody();
+            int jfb = editor.tools().jointFirstBody;
             const char* what = t == Tool::AddPiston ? "PISTON" : t == Tool::AddWheel ? "WHEEL" : "JOINT";
             mode = std::string("ADD ") + what + " [step " + std::to_string(jfb == -1 ? 1 : 2) + "/2]";
         } else if (t == Tool::AddSensor)
@@ -59,13 +59,13 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
     }
     ui::drawLabel(renderer, px, y, layout.fontSmall(), "Mode: " + mode, Color{0.75, 0.76, 0.82});
     px += layout.wPct(160);
-    Vec2 wp = editor.getLastWorldPos();
+    Vec2 wp = editor.lastWorldPos();
     std::ostringstream oss;
     oss << std::fixed << std::setprecision(2) << "World: (" << wp.x << "," << wp.y << ")";
     ui::drawLabel(renderer, px, y, layout.fontTiny(), oss.str(), Theme::MutedText);
     px += layout.wPct(150);
-    SelType st = editor.getSelType();
-    int sid = editor.getSelId();
+    SelType st = editor.selection().type;
+    int sid = editor.selection().id;
     if (st != SelType::None && st != SelType::MultiPart) {
         std::string selStr;
         if (st == SelType::Part)
@@ -83,7 +83,7 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
         ui::drawLabel(renderer, px, y, layout.fontTiny(), selStr, Color{0.95, 0.92, 0.55});
     } else if (st == SelType::MultiPart) {
         ui::drawLabel(renderer, px, y, layout.fontTiny(),
-                      "Multi-select " + std::to_string(editor.getMultiSelectedIds().size()) + " parts",
+                      "Multi-select " + std::to_string(editor.selection().multiIds.size()) + " parts",
                       Color{0.95, 0.92, 0.55});
     } else {
         ui::drawLabel(renderer, px, y, layout.fontTiny(), "No selection", Theme::MutedText);
@@ -100,7 +100,7 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
     std::string fpsStr = std::to_string((int)(1.0 / 0.016)) + " FPS";
     double tw = measureText(fpsStr, layout.fontTiny());
     sessionsRect = UIRect{};
-    if (const int n = editor.sessions().activeCount(); n > 0) {
+    if (const int n = editor.slots().sessions().activeCount(); n > 0) {
         const std::string ses = std::to_string(n) + (n == 1 ? " session training" : " sessions training");
         const double sw = measureText(ses, layout.fontTiny());
         const double sx = layout.winW - layout.rightPanelW() - tw - sw - 30;

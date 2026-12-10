@@ -83,7 +83,7 @@ void SkillTrainer::hide() {
 
 SkillTrainer::Geometry SkillTrainer::build(const LayoutMetrics& lm, Editor& editor) {
     Geometry g;
-    const RobotDesign& design = *editor.getDesign();
+    const RobotDesign& design = editor.design();
 
     // Resolve a selection asked for by show(): slot label or "s<id>".
     if (!_pendingSelect.empty()) {
@@ -91,7 +91,7 @@ SkillTrainer::Geometry SkillTrainer::build(const LayoutMetrics& lm, Editor& edit
         if (_pendingSelect[0] == 's' && _pendingSelect.size() > 1 && std::isdigit((unsigned char)_pendingSelect[1]))
             _sel = "s:" + _pendingSelect.substr(1);
         else if (parseTrainTarget(design, _pendingSelect, t)) {
-            editor.setSkillsController(t.subsystem);
+            editor.slots().setSkillsController(t.subsystem);
             _sel = "n:" + slotSpec(t);
         }
         _pendingSelect.clear();
@@ -129,7 +129,7 @@ SkillTrainer::Geometry SkillTrainer::build(const LayoutMetrics& lm, Editor& edit
     text(d.x + pad, titleY, lm.fontTitle(), "Skills & Training Sessions", Theme::TitleText);
     const double closeW = btnH;
     widget("close", Kind::Button, UIRect{d.x + d.w - pad - closeW, titleY - lm.hPct(4), closeW, btnH}, "x");
-    const DesignSubsystem* sub = design.findSubsystem(editor.skillsController());
+    const DesignSubsystem* sub = design.findSubsystem(editor.slots().skillsController());
     if (!sub) sub = &design.mainSub;
     if (design.subsystemIds().size() > 1) {
         const std::string lbl = "Controller: " + sub->name + "  >";
@@ -152,7 +152,7 @@ SkillTrainer::Geometry SkillTrainer::build(const LayoutMetrics& lm, Editor& edit
     double y = g.left.y + g.left.h - lm.hPct(16);
     text(g.left.x, y, lm.fontBody(), "Networks of " + sub->name, Theme::SubheadText);
     y -= lm.hPct(8);
-    const std::vector<TrainTarget> slots = editor.controllerSlots(sub->id);
+    const std::vector<TrainTarget> slots = editor.slots().controllerSlots(sub->id);
     const double listsH = y - (g.left.y + btnH + lm.hPct(30));
     const int netRowsWanted = std::max(2, (int)slots.size());
     const double netH = std::min(listsH * 0.5, rowH * netRowsWanted + 4);
@@ -169,7 +169,7 @@ SkillTrainer::Geometry SkillTrainer::build(const LayoutMetrics& lm, Editor& edit
         const bool ok = parseSlotSpec(_sel.substr(2), t) && validTrainTarget(design, t);
         if (!ok && !slots.empty()) _sel = "n:" + slotSpec(slots.front());
     }
-    if (_sel.rfind("s:", 0) == 0 && !editor.sessions().find(std::atoi(_sel.c_str() + 2)) && !slots.empty())
+    if (_sel.rfind("s:", 0) == 0 && !editor.slots().sessions().find(std::atoi(_sel.c_str() + 2)) && !slots.empty())
         _sel = "n:" + slotSpec(slots.front());
 
     for (int i = _netScroll; i < g.netCount && i < _netScroll + g.netRows; ++i) {
@@ -181,13 +181,13 @@ SkillTrainer::Geometry SkillTrainer::build(const LayoutMetrics& lm, Editor& edit
             widget("net", Kind::Row, r, (t.role == TrainTarget::Role::Skill ? "   " : "") + slotRowName(design, t),
                    _sel == "n:" + spec, true, spec);
         // Status: training > trained > not trained.
-        TrainingSession* ts = editor.sessionForSlot(t);
+        TrainingSession* ts = editor.slots().sessionForSlot(t);
         const SessionSnapshot snap = ts ? ts->snapshot() : SessionSnapshot{};
-        const std::string file = editor.slotFile(t);
+        const std::string file = editor.slots().slotFile(t);
         if (ts && sessionActive(snap) && !snap.playback) {
             w.right = "training, gen " + std::to_string(snap.generation);
             w.rightColor = kBusy;
-        } else if (const NetworkFileInfo* info = editor.slotFileInfo(file)) {
+        } else if (const NetworkFileInfo* info = editor.slots().slotFileInfo(file)) {
             w.right = "trained  " + num(info->fitness);
             w.rightColor = kGood;
         } else {
@@ -213,7 +213,7 @@ SkillTrainer::Geometry SkillTrainer::build(const LayoutMetrics& lm, Editor& edit
     g.sesList = UIRect{g.left.x, g.left.y, g.left.w, y - g.left.y};
     g.fills.push_back({g.sesList, kListBg});
     g.sesRows = std::max(1, (int)((g.sesList.h - 4) / rowH));
-    const auto& sessions = editor.sessions().sessions();
+    const auto& sessions = editor.slots().sessions().sessions();
     g.sesCount = (int)sessions.size();
     _sesScroll = std::clamp(_sesScroll, 0, std::max(0, g.sesCount - g.sesRows));
     if (sessions.empty())
@@ -249,7 +249,7 @@ SkillTrainer::Geometry SkillTrainer::build(const LayoutMetrics& lm, Editor& edit
 
 void SkillTrainer::buildNetworkDetails(Geometry& g, const LayoutMetrics& lm, Editor& editor, const std::string& spec) {
     TrainTarget t;
-    const RobotDesign& design = *editor.getDesign();
+    const RobotDesign& design = editor.design();
     if (!parseSlotSpec(spec, t) || !validTrainTarget(design, t)) return;
     const DesignSubsystem* sub = design.findSubsystem(t.subsystem);
     const bool locked = editor.isSimRunning();
@@ -308,8 +308,8 @@ void SkillTrainer::buildNetworkDetails(Geometry& g, const LayoutMetrics& lm, Edi
 
     // Saved network
     heading("SAVED NETWORK");
-    const std::string file = editor.slotFile(t);
-    if (const NetworkFileInfo* info = editor.slotFileInfo(file)) {
+    const std::string file = editor.slots().slotFile(t);
+    if (const NetworkFileInfo* info = editor.slots().slotFileInfo(file)) {
         {
             const bool armed = _armed == "resetNet" + spec;
             const std::string r = armed ? "Click again to reset" : "Reset network";
@@ -334,8 +334,8 @@ void SkillTrainer::buildNetworkDetails(Geometry& g, const LayoutMetrics& lm, Edi
 
     // Goal
     heading("GOAL (FITNESS)");
-    const FitnessConfig fit = editor.slotFitness(t);
-    const bool own = editor.slotHasOwnFitness(t);
+    const FitnessConfig fit = editor.slots().slotFitness(t);
+    const bool own = editor.slots().slotHasOwnFitness(t);
     text(x, y, fs, fit.formula(), Color{0.65, 0.85, 0.55});
     y -= lm.hPct(18);
     text(x, y, ft,
@@ -350,7 +350,7 @@ void SkillTrainer::buildNetworkDetails(Geometry& g, const LayoutMetrics& lm, Edi
     // Course
     heading("COURSE (TERRAIN)");
     std::string desc;
-    const TerrainDesign terrain = editor.slotTerrain(t, &desc);
+    const TerrainDesign terrain = editor.slots().slotTerrain(t, &desc);
     const std::string dir = !terrain.hasFinish()               ? "open ground, no finish line"
                             : terrain.finishX < terrain.spawnX ? "runs left  <-"
                                                                : "runs right  ->";
@@ -358,16 +358,16 @@ void SkillTrainer::buildNetworkDetails(Geometry& g, const LayoutMetrics& lm, Edi
     y -= lm.hPct(8) + btnH;
     {
         double bx = x;
-        const bool ownTerrain = editor.slotHasOwnTerrain(t);
+        const bool ownTerrain = editor.slots().slotHasOwnTerrain(t);
         const std::string a = "Same as design", b = "Use editor's terrain";
         widget("terrainDesign", Kind::Toggle, UIRect{bx, y, btnW(a), btnH}, a, !ownTerrain, !locked);
         bx += btnW(a) + lm.wPct(6);
         widget("terrainEditor", Kind::Button, UIRect{bx, y, btnW(b), btnH}, b, false, !locked);
         bx += btnW(b) + lm.wPct(14);
         const std::string f = "Flip direction";
-        widget("flip", Kind::Toggle, UIRect{bx, y, btnW(f), btnH}, f, editor.slotTerrainFlipped(t), !locked);
+        widget("flip", Kind::Toggle, UIRect{bx, y, btnW(f), btnH}, f, editor.slots().slotTerrainFlipped(t), !locked);
     }
-    if (const int mis = editor.slotDirectionMismatch(t)) {
+    if (const int mis = editor.slots().slotDirectionMismatch(t)) {
         y -= lm.hPct(24);
         g.fills.push_back({UIRect{x - 4, y - lm.hPct(5), w + 8, lm.hPct(20)}, kWarnBg});
         text(x, y, ft,
@@ -381,8 +381,8 @@ void SkillTrainer::buildNetworkDetails(Geometry& g, const LayoutMetrics& lm, Edi
     // Training parameters: the Train tab's, or this network's own.
     heading("TRAINING SETTINGS");
     {
-        const bool ownTrain = editor.slotHasOwnTraining(t);
-        const EvolutionConfig cfg = editor.slotConfig(t);
+        const bool ownTrain = editor.slots().slotHasOwnTraining(t);
+        const EvolutionConfig cfg = editor.slots().slotConfig(t);
         y -= btnH - lm.hPct(12);
         double bx = x;
         const std::string a = "Same as Train tab", b = "Own settings";
@@ -393,7 +393,7 @@ void SkillTrainer::buildNetworkDetails(Geometry& g, const LayoutMetrics& lm, Edi
         const std::string st = std::string("Strategy: ") + strategyName(cfg.strategy);
         widget("trainStrategy", Kind::Button, UIRect{bx, y, btnW(st), btnH}, st, false, !locked);
         bx += btnW(st) + lm.wPct(14);
-        if (editor.slotCanRandomize(t))
+        if (editor.slots().slotCanRandomize(t))
             widget("trainRandom", Kind::Check, UIRect{bx, y + btnH * 0.15, btnH * 0.7, btnH * 0.7}, "New seed each gen",
                    cfg.env.procedural, !locked);
         // Numbers: label + field, in one row.
@@ -436,7 +436,7 @@ void SkillTrainer::buildNetworkDetails(Geometry& g, const LayoutMetrics& lm, Edi
         const std::string a = "Start training";
         const double tw = btnW(a) + lm.wPct(20);
         widget("train", Kind::Button, UIRect{x, y - btnH + lm.hPct(12), tw, btnH + 0}, a);
-        const NetworkFileInfo* info = editor.slotFileInfo(file);
+        const NetworkFileInfo* info = editor.slots().slotFileInfo(file);
         const std::string cap = info ? "Continues from " + fileName(file) + " (fitness " + num(info->fitness) + ")"
                                      : "Starts from random networks";
         text(x + tw + lm.wPct(10), y - btnH + lm.hPct(12) + (btnH - 7 * ft) * 0.5, ft, cap, Theme::MutedText);
@@ -466,7 +466,7 @@ void SkillTrainer::buildNetworkDetails(Geometry& g, const LayoutMetrics& lm, Edi
 
     // Sessions of this network
     std::vector<const TrainingSession*> mine;
-    for (auto& s : editor.sessions().sessions())
+    for (auto& s : editor.slots().sessions().sessions())
         if (s->target() == t && s->designName() == design.name) mine.push_back(s.get());
     if (!mine.empty()) {
         heading("ITS SESSIONS");
@@ -493,7 +493,7 @@ void SkillTrainer::buildNetworkDetails(Geometry& g, const LayoutMetrics& lm, Edi
 }
 
 void SkillTrainer::buildSessionDetails(Geometry& g, const LayoutMetrics& lm, Editor& editor, int id) {
-    TrainingSession* s = editor.sessions().find(id);
+    TrainingSession* s = editor.slots().sessions().find(id);
     if (!s) return;
     const SessionSnapshot snap = s->snapshot();
     const bool live = sessionActive(snap);
@@ -537,7 +537,7 @@ void SkillTrainer::buildSessionDetails(Geometry& g, const LayoutMetrics& lm, Edi
         y -= lm.hPct(16);
         text(x, y, ft, "Error: " + snap.error, kBad);
     }
-    if (editor.getDesign()->name == s->designName()) {
+    if (editor.design().name == s->designName()) {
         const std::string a = "Go to network";
         widget("gotoNet", Kind::Button, UIRect{x + w - btnW(a), y - lm.hPct(6), btnW(a), btnH}, a);
     }
@@ -648,7 +648,7 @@ void SkillTrainer::render(Renderer& r, const LayoutMetrics& lm, Editor& editor) 
     // Session view (world drawing; restores the UI projection).
     if (g.viewSession >= 0) {
         drawUIRect(r, g.view, Color{0.07, 0.08, 0.10});
-        if (!g.viewEmpty) editor.drawSessionView(g.viewSession, _replay, g.view);
+        if (!g.viewEmpty) editor.slots().drawSessionView(g.viewSession, _replay, g.view);
         if (g.viewEmpty) {
             const std::string t = "Starting...";
             drawText(r, g.view.x + (g.view.w - measureText(t, lm.fontBody())) * 0.5, g.view.y + g.view.h * 0.5,
@@ -751,8 +751,9 @@ void SkillTrainer::render(Renderer& r, const LayoutMetrics& lm, Editor& editor) 
     }
 
     // Help strip: what the hovered control does (debug: --screenshot-tooltip ID).
-    if (hovered.empty() && !editor.debugTooltipField.empty() && skillTrainerHelp(editor.debugTooltipField))
-        hovered = editor.debugTooltipField;
+    if (hovered.empty() && !editor.screenshots().tooltipField.empty() &&
+        skillTrainerHelp(editor.screenshots().tooltipField))
+        hovered = editor.screenshots().tooltipField;
     const char* help = hovered.empty() ? nullptr : skillTrainerHelp(hovered);
     drawUIRect(r, g.help, Color{0.12, 0.13, 0.16});
     const std::string line = help ? help
@@ -799,9 +800,9 @@ void SkillTrainer::commitEdit(Editor& editor) {
     TrainTarget t;
     if (editing() && parseSlotSpec(_editSlot, t)) {
         if (_editId == "name")
-            editor.renameSkill(t, _edit.text);
+            editor.slots().renameSkill(t, _edit.text);
         else if (editValid())
-            editor.setSlotTrainingField(t, _editId, std::strtod(trimmed(_edit.text).c_str(), nullptr));
+            editor.slots().setSlotTrainingField(t, _editId, std::strtod(trimmed(_edit.text).c_str(), nullptr));
     }
     cancelEdit();
 }
@@ -818,9 +819,9 @@ void SkillTrainer::activate(Editor& editor, const Widget& w) {
         return;
     }
     if (w.id == "ctrl") {
-        const auto ids = editor.getDesign()->subsystemIds();
-        auto it = std::find(ids.begin(), ids.end(), editor.skillsController());
-        editor.setSkillsController((it == ids.end() || it + 1 == ids.end()) ? ids.front() : *(it + 1));
+        const auto ids = editor.design().subsystemIds();
+        auto it = std::find(ids.begin(), ids.end(), editor.slots().skillsController());
+        editor.slots().setSkillsController((it == ids.end() || it + 1 == ids.end()) ? ids.front() : *(it + 1));
         _sel.clear();
         _netScroll = 0;
         return;
@@ -834,17 +835,17 @@ void SkillTrainer::activate(Editor& editor, const Widget& w) {
         return;
     }
     if (w.id == "addSkill") {
-        const TrainTarget n = editor.addSkill();
+        const TrainTarget n = editor.slots().addSkill();
         _sel = "n:" + slotSpec(n);
         return;
     }
     if (w.id == "trainUntrained") {
-        editor.trainUntrained();
+        editor.slots().trainUntrained();
         return;
     }
     if (w.id == "gotoNet") {
-        if (TrainingSession* s = editor.sessions().find(id)) {
-            editor.setSkillsController(s->target().subsystem);
+        if (TrainingSession* s = editor.slots().sessions().find(id)) {
+            editor.slots().setSkillsController(s->target().subsystem);
             _sel = "n:" + slotSpec(s->target());
         }
         return;
@@ -855,35 +856,35 @@ void SkillTrainer::activate(Editor& editor, const Widget& w) {
             return;
         }
         if (w.id == "fitness") {
-            editor.editSlotFitness(t);
+            editor.slots().editSlotFitness(t);
             return;
         }
         if (w.id == "terrainDesign") {
-            editor.useDesignTerrainForSlot(t);
+            editor.slots().useDesignTerrainForSlot(t);
             return;
         }
         if (w.id == "terrainEditor") {
-            editor.useEditorTerrainForSlot(t);
+            editor.slots().useEditorTerrainForSlot(t);
             return;
         }
         if (w.id == "flip") {
-            editor.flipSlotTerrain(t);
+            editor.slots().flipSlotTerrain(t);
             return;
         }
         if (w.id == "trainSame") {
-            editor.setSlotOwnTraining(t, false);
+            editor.slots().setSlotOwnTraining(t, false);
             return;
         }
         if (w.id == "trainOwn") {
-            editor.setSlotOwnTraining(t, true);
+            editor.slots().setSlotOwnTraining(t, true);
             return;
         }
         if (w.id == "trainStrategy") {
-            editor.cycleSlotStrategy(t);
+            editor.slots().cycleSlotStrategy(t);
             return;
         }
         if (w.id == "trainRandom") {
-            editor.toggleSlotTerrainRandomize(t);
+            editor.slots().toggleSlotTerrainRandomize(t);
             return;
         }
         if (w.id == "resetNet") {
@@ -891,11 +892,11 @@ void SkillTrainer::activate(Editor& editor, const Widget& w) {
                 _armed = armKey;
                 return;
             }
-            editor.resetSlotNetwork(t);
+            editor.slots().resetSlotNetwork(t);
             return;
         }
         if (w.id == "train" || w.id == "play") {
-            if (TrainingSession* s = editor.startSession(t, w.id == "play")) {
+            if (TrainingSession* s = editor.slots().startSession(t, w.id == "play")) {
                 _sel = "s:" + std::to_string(s->id());
                 _replay = false;
             }
@@ -906,12 +907,12 @@ void SkillTrainer::activate(Editor& editor, const Widget& w) {
                 _armed = armKey;
                 return;
             }
-            editor.removeSkill(t);
+            editor.slots().removeSkill(t);
             _sel = "n:" + slotSpec(TrainTarget{t.subsystem, TrainTarget::Role::Master, -1});
             return;
         }
     }
-    TrainingSession* s = editor.sessions().find(id);
+    TrainingSession* s = editor.slots().sessions().find(id);
     if (!s) return;
     if (w.id == "viewLive")
         _replay = false;
@@ -920,24 +921,24 @@ void SkillTrainer::activate(Editor& editor, const Widget& w) {
     else if (w.id == "pause")
         s->setPaused(!s->paused());
     else if (w.id == "stop")
-        editor.stopSession(id);
+        editor.slots().stopSession(id);
     else if (w.id == "restart")
-        editor.restartSession(id);
+        editor.slots().restartSession(id);
     else if (w.id == "fast")
         s->setSpeed(s->speed() == TrainingSession::Speed::Fast ? TrainingSession::Speed::Realtime
                                                                : TrainingSession::Speed::Fast);
     else if (w.id == "autoSave")
         s->setAutoSave(!s->autoSave());
     else if (w.id == "save")
-        editor.saveSessionBest(id);
+        editor.slots().saveSessionBest(id);
     else if (w.id == "watchMain")
-        editor.watchSessionInMain(id);
+        editor.slots().watchSessionInMain(id);
     else if (w.id == "closeSession") {
         if (!w.right.empty() && !wasArmed) {
             _armed = armKey;
             return;
         }  // unsaved best: confirm
-        editor.closeSession(id);
+        editor.slots().closeSession(id);
         _sel.clear();
     }
 }

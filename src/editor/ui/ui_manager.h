@@ -198,6 +198,9 @@ private:
     void tabField(int dir);  // commit and move to next/prev field
     void updateFieldValidity();
     void confirmFileDialog(const std::string& filename, bool save);  // routes by purpose
+    // onMouseButton steps.
+    bool panelControlsClick(bool isPress, double mx, double uiY, const LayoutMetrics& lm);
+    void rightPanelClick(int button, int action, int mods, double mx, double my, const LayoutMetrics& lm);
     friend class LibraryPanel;
 };
 

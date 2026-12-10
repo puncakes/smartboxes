@@ -16,7 +16,7 @@ controllers/skills, background training sessions, champion replay).
 ## Token economy
 - Don't read `build/`, `cmake-build-*/`, `vcpkg_installed/`, `gfx/*.png`; skip `README.md` (user docs, duplicated here).
 - Navigate with the Layout table + Grep; read files by line range. Biggest: `properties_layout.cpp`,
-  `ui_skill_trainer.cpp`, `editor_handles.cpp`, `editor_sessions.cpp`, `robot_design_json.cpp`, `robot.cpp` (780–1130 lines).
+  `ui_skill_trainer.cpp`, `part_manipulator.cpp`, `slot_sessions.cpp`, `robot_design_json.cpp`, `robot.cpp` (780–1130 lines).
 - Build quietly: `cmake --build --preset windows-debug 2>&1 | grep -E "error|warning:" | head -40`
   (full log only if that is empty but the build failed).
 - Keep smoke tests small and filtered: `--headless --generations 5 --population 30 | grep Generation`;
@@ -49,8 +49,8 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
 - **Screenshots** (no interaction): `--design X --terrain-gen stairs --screenshot out.png
   [--screenshot-run --screenshot-frames 300]`, plus:
   - `--screenshot-select SEL[:open]` — `ID[:HANDLE:DX:DY]` part (optionally dragging a handle; ids in
-    `editor_handles.cpp`), `[t|j|x|y|s]ID:m:DX:DY` snapped move drag of a part / thruster / joint anchor / sensor
-    (`editor_snap.cpp`), `tID[:DX:DY]` thruster rotate, `jID[:DX:DY]` piston/wheel axis,
+    `canvas/part_manipulator.h`), `[t|j|x|y|s]ID:m:DX:DY` snapped move drag of a part / thruster / joint anchor / sensor
+    (`canvas/part_snap.cpp`), `tID[:DX:DY]` thruster rotate, `jID[:DX:DY]` piston/wheel axis,
     `xID`/`yID`/`sID` contact sensor / ray sensor / scanner, `cID` controller (0 = main).
     `:open` opens the parent chooser.
   - `--screenshot-tab robot|train|terrain|render`, `--screenshot-menu file|edit|simulate|view|terrain`
@@ -73,8 +73,13 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
 | `training/` | `training_session` (`SessionManager`, one thread per session), `slot_setup` (controller-slot lookups in a design, course flipping, default network paths; shared by the editor and `app/`) |
 | `evolution/` | `IEvolutionStrategy` / `INetwork`, `strategy_factory`, `EvoStrategyType`, `fitness_config`, `evolution_config`, `network_io` (one network as `neuralmech-network` JSON) |
 | `evolution/neat/`, `evolution/openai_es/` | NEAT (genome, k-means speciation, GA) and OpenAI-ES (`mlp_network`) |
-| `render/` | `Renderer` in two files: `renderer` (window, frames, primitives) and `terrain_renderer` (terrain, 2.5D depth, shadows, markers); `color.h` (`Color`, taken by every draw call), `tileset` (terrain textures, 2.5D), `render_settings` (GL-free, persisted to `render_settings.json`) |
-| `editor/` | `editor` (lifecycle, selection, file I/O, undo, run loop), `editor_input`, `editor_render`, `editor_preview` (best-robot window), `editor_terrain`, `editor_handles`, `editor_actions` (`act:` buttons, numeric field edits), `editor_controllers` (subsystems, skills, train target, slot files), `editor_sessions` (Skills & Sessions commands), `editor_test_drive` (manual control and its panel: test keys + defaults → `RobotBrain::Override`), `editor_types.h` (`SelType`, `Tool`) |
+| `render/` | `Renderer` in two files: `renderer` (window, frames, primitives) and `terrain_renderer` (terrain, 2.5D depth, shadows, markers); `color.h` (`Color`, taken by every draw call), `robot_painter` (`RobotPainter`: robots and design items drawn the same way in every view), `tileset` (terrain textures, 2.5D), `render_settings` (GL-free, persisted to `render_settings.json`) |
+| `editor/` | `Editor` = coordinator: window, core objects, run loop and the steps that cut across components (selection changes, file I/O, undo, starting runs). `editor.cpp`, `editor_input` (event routing, canvas press / release / click), `editor_render` (the frame; `renderWorld` = the draw order below), `editor_actions` (`act:` buttons, numeric field edits), `editor_types.h` (`SelType`, `Tool`). Components hold references to the core objects they use plus `Editor& _ed` for coordinator calls; reach one from outside via `editor.<accessor>()` |
+| `editor/document/` | `DesignDocument` (design + undo history + dirty state), `design_history` |
+| `editor/canvas/` | `EditorCamera`, `Selection`, `CanvasTools` (`tools()`: active tool, placing items, clipboard, re-parenting), `PartManipulator` (`manipulator()`: hover, handles, drags; snapping in `part_snap.cpp`) |
+| `editor/terrain/` | `TerrainEditor` (`terrainEditor()`: the terrain, generator settings, terrain edit mode, its own undo history) |
+| `editor/training/` | `SlotController` (`slots()`: train target, slot files, per-slot setup, sessions, Skills & Sessions commands; `slot_controller.cpp` + `slot_sessions.cpp`), `TestDrive` (`testDrive()`: test keys + defaults → `RobotBrain::Override`), `PreviewWindow` (`preview()`: best-robot window, session views) |
+| `editor/debug/` | `ScreenshotDriver` (`screenshots()`: everything behind `--screenshot*`) |
 | `editor/ui/` | Hand-rolled UI: bitmap font (`ui_text`), widgets, menu bar, panels, file dialog, fitness editor, Skills & Sessions window (`ui_skill_trainer`, K), status bar; `*_layout` files compute geometry |
 | `util/` | `mini_json` (JSON parser/writer), `png_decode` (PNG reader), `thread_pool`, `key_names` (GLFW-free key names for test keys) |
 
@@ -96,6 +101,10 @@ plus a tail controller, networks in `examples/skills/`), `fitness_*.json`, `terr
   (`editor_actions.cpp`).
 - **Tooltip** (required for every new field/button), in `editor/ui/ui_help.cpp`: `fieldHelp` (by field
   name), `buttonHelp` (by id), `renderWidgetHelp`, `fitnessButtonHelp`, `skillTrainerHelp`.
+- **Editor behaviour**: put it in the component that owns the state it changes (see `editor/` rows of the Layout table);
+  add a method to `Editor` only for a step that involves several components. A component reaches others through
+  `_ed.<accessor>()`, never by including another component's internals. `act:` buttons are tried in order by
+  `Editor::designAction()`: `SlotController::sessionAction` / `controllerAction`, `TestDrive::action`, then the design ones.
 - **Top-menu item**: `{label, action}` in `MenuBar::items()` (`ui_menu_bar.cpp`).
 - **UI drawing**: named `Theme::` colours (`editor/ui/ui_types.h`; `Color` is in `render/color.h`) with the `Color`/`UIRect`
   overloads of `drawUIRect` / `drawUIRectOutline` / `drawUILine` / `drawText` (`ui_text.h`);
@@ -114,7 +123,7 @@ plus a tail controller, networks in `examples/skills/`), `fitness_*.json`, `terr
   saved as `layoutHash` in network files and checked on load.
 - Per-slot course/training params are a `SlotSetup` (`DesignSkill::setup`, `DesignSubsystem::ctrlSetup`;
   keys `skillTerrain*`/`skillTraining`, `ctrlTerrain*`/`ctrlTraining`, written only when set). Resolve
-  via `Editor::slotTerrain` / `slotConfig`; never flip `_terrain` for a slot.
+  via `SlotController::slotTerrain` / `slotConfig`; never flip the editor's terrain for a slot.
 
 **Design JSON**
 - `mini_json` lookups are first-match: keys of objects embedded in `subsystems` must not collide with
@@ -125,7 +134,8 @@ plus a tail controller, networks in `examples/skills/`), `fitness_*.json`, `terr
 
 **Threads** (each training session steps its own `SimulationRunner` on its own thread)
 - Touch a session's runner only under `TrainingSession::lockForUi()` (or while swapped into the
-  editor's `_simRunner` by `SessionManager::focus`).
+  editor's `_simRunner` by `SessionManager::focus`). `SlotController` (which owns the sessions) must stay declared
+  after `_simRunner` in `Editor`: sessions join their threads on destruction.
 - Process-wide state must stay thread-safe: Box2D world create/destroy via the `PhysicsWorld` mutex
   (max 128 worlds: `PhysicsWorld::liveCount()`, `SimulationRunner::setWorldCap`); NEAT innovation
   statics via their mutex in `neat_genome.cpp`; `mech::rng` is `thread_local`.
@@ -141,7 +151,7 @@ plus a tail controller, networks in `examples/skills/`), `fitness_*.json`, `terr
   `RobotDesign::testKeys` (JSON `testKeys`, `tk*` keys; target = skill by name, network file, or `tkAuto` = master /
   own network) and `testDefaults` (JSON `testDefaults`, `td*` keys; driver per controller while no key is active:
   auto, skill, file or none = idle) map to per-controller `RobotBrain::Override`s. Both are edited only from the
-  test panel (`Builder::testPanel`, replaces the right panel while driving; `act:test*` in `editor_test_drive.cpp`).
+  test panel (`Builder::testPanel`, replaces the right panel while driving; `act:test*` in `editor/training/test_drive.cpp`).
   Only test drives call `setOverrides`; training never does, so its results are unchanged.
 - `world->joints` entries are never removed (robots hold indices): use `PhysicsWorld::breakJoint()` /
   `reviveJoint()`.
@@ -158,6 +168,6 @@ plus a tail controller, networks in `examples/skills/`), `fitness_*.json`, `terr
 - 2.5D depth is render-only: the physics line is the walkway's front edge; `Renderer::setDepthView()`
   sets the vanishing point per view. Draw order: `queueContactShadow` → `drawTerrainBack` → robots
   inside `beginActors()`/`endActors()` → `drawTerrainFront` + ground markers → `drawTerrainForeground`.
-- Screen-space overlays tied to a robot map through `actorTransform()` (editor: `_mainActorXf`). The
+- Screen-space overlays tied to a robot map through `actorTransform()` (editor: `Editor::mainActorXf()`, UI pixels via `canvasToUi()`). The
   edited design is drawn via `Editor::designXf()`: `screenToWorld()` / `worldPerPixel()` are in design
   coordinates; terrain editing must use `screenToCanvas()` (raw world).

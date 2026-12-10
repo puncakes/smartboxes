@@ -217,7 +217,7 @@ bool LibraryPanel::handleMouseButton(Editor& editor, int button, int action, int
     if (lyt.searchField.contains(mx, uiY)) {
         bool wasActive = _search.active;
         if (!wasActive) {
-            editor.uiManager().applyEditBuffer();  // only one field edits at a time
+            editor.ui().applyEditBuffer();  // only one field edits at a time
             _search.begin(_searchQuery, TextFilter::Any, false);
         }
         _search.mouseDown(lyt.searchField, mx, layout.fontSmall(), wasActive && (mods & GLFW_MOD_SHIFT));
@@ -240,8 +240,8 @@ bool LibraryPanel::handleMouseButton(Editor& editor, int button, int action, int
             if (row.contains(mx, uiY)) {
                 const LibraryItem* itPtr = cat.items[i];
                 if (!itPtr->isAction) {
-                    editor.setTool(itPtr->tool);
-                    if (itPtr->tool == Tool::PlacePreset) editor.setPreset(itPtr->id);
+                    editor.tools().setTool(itPtr->tool);
+                    if (itPtr->tool == Tool::PlacePreset) editor.tools().presetId = itPtr->id;
                 }
                 return true;
             }

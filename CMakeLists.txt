@@ -51,6 +51,7 @@ set(SOURCES
   src/terrain/terrain_generator.cpp
   src/render/renderer.cpp
   src/render/terrain_renderer.cpp
+  src/render/robot_painter.cpp
   src/render/tileset.cpp
   src/render/render_settings.cpp
   src/sim/simulation_runner.cpp
@@ -62,19 +63,21 @@ set(SOURCES
   src/robot/robot_design_json.cpp
   src/editor/ui/ui_text.cpp
   src/editor/editor.cpp
-  src/editor/editor_handles.cpp
-  src/editor/editor_snap.cpp
+  src/editor/canvas/part_manipulator.cpp
+  src/editor/canvas/part_snap.cpp
   src/editor/editor_actions.cpp
-  src/editor/editor_controllers.cpp
-  src/editor/editor_test_drive.cpp
+  src/editor/debug/screenshot_driver.cpp
+  src/editor/canvas/canvas_tools.cpp
+  src/editor/training/slot_controller.cpp
+  src/editor/training/test_drive.cpp
   src/training/training_session.cpp
   src/training/slot_setup.cpp
-  src/editor/editor_sessions.cpp
+  src/editor/training/slot_sessions.cpp
   src/editor/editor_input.cpp
   src/editor/editor_render.cpp
-  src/editor/editor_preview.cpp
-  src/editor/editor_terrain.cpp
-  src/editor/design_history.cpp
+  src/editor/training/preview_window.cpp
+  src/editor/terrain/terrain_editor.cpp
+  src/editor/document/design_history.cpp
   src/editor/ui/ui_widgets.cpp
   src/editor/ui/text_edit.cpp
   src/editor/ui/ui_file_dialog.cpp

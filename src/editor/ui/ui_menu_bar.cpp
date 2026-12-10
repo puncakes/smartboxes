@@ -42,7 +42,7 @@ std::vector<MenuBar::Item> MenuBar::items(OpenMenu menu, bool simRunning) {
         case OpenMenu::File:
             return {
                 {"New", [](Editor& e) { e.requestNew(); }},
-                {"Save As...", [](Editor& e) { e.showSaveDialog(); }},
+                {"Save As...", [](Editor& e) { e.ui().showSaveDialog(); }},
                 {"Save", [](Editor& e) { e.saveDesignToCurrentFile(); }},
                 {"Load...", [](Editor& e) { e.requestLoad(); }},
                 sep,
@@ -53,10 +53,10 @@ std::vector<MenuBar::Item> MenuBar::items(OpenMenu menu, bool simRunning) {
                 {"Undo [Ctrl+Z]", [](Editor& e) { e.undo(); }},
                 {"Redo [Ctrl+Y]", [](Editor& e) { e.redo(); }},
                 sep,
-                {"Copy [Ctrl+C]", [](Editor& e) { e.copySelection(); }},
-                {"Paste [Ctrl+V]", [](Editor& e) { e.pasteClipboard(false); }},
-                {"Duplicate [Ctrl+D]", [](Editor& e) { e.duplicateSelection(); }},
-                {"Select All [Ctrl+A]", [](Editor& e) { e.selectAll(); }},
+                {"Copy [Ctrl+C]", [](Editor& e) { e.tools().copySelection(); }},
+                {"Paste [Ctrl+V]", [](Editor& e) { e.tools().pasteClipboard(false); }},
+                {"Duplicate [Ctrl+D]", [](Editor& e) { e.tools().duplicateSelection(); }},
+                {"Select All [Ctrl+A]", [](Editor& e) { e.tools().selectAll(); }},
                 sep,
                 {"Delete [Del]", [](Editor& e) { e.deleteSelected(); }},
             };
@@ -66,12 +66,12 @@ std::vector<MenuBar::Item> MenuBar::items(OpenMenu menu, bool simRunning) {
                 {"Reset [R]", [](Editor& e) { e.resetSimulation(); }},
                 {"Gravity Earth", [](Editor& e) { e.setGravity(Vec2(0, -9.81)); }},
                 {"Gravity Low", [](Editor& e) { e.setGravity(Vec2(0, -3.0)); }},
-                {"Fitness Function...", [](Editor& e) { e.showFitnessEditor(); }},
-                {"Skills & Sessions [K]", [](Editor& e) { e.openSkillTrainer(); }},
+                {"Fitness Function...", [](Editor& e) { e.ui().showFitnessEditor(); }},
+                {"Skills & Sessions [K]", [](Editor& e) { e.slots().openSkillTrainer(); }},
                 {"Test Drive / Stop (hotkeys)", [](Editor& e) { e.designAction("testDrive"); }},
                 sep,
-                {"Save Best Network...", [](Editor& e) { e.showNetworkSaveDialog(); }},
-                {"Load Network...", [](Editor& e) { e.showNetworkLoadDialog(); }},
+                {"Save Best Network...", [](Editor& e) { e.ui().showNetworkSaveDialog(); }},
+                {"Load Network...", [](Editor& e) { e.ui().showNetworkLoadDialog(); }},
                 {"Watch Loaded Network", [](Editor& e) { e.watchNetwork(); }},
                 {"Clear Loaded Network", [](Editor& e) { e.clearNetwork(); }},
             };
@@ -80,24 +80,24 @@ std::vector<MenuBar::Item> MenuBar::items(OpenMenu menu, bool simRunning) {
             const char* kTypeLabels[kTerrainGenTypeCount] = {"Flat",   "Hills", "Stairs", "Gaps",
                                                              "Rubble", "Slope", "Mixed"};
             for (int i = 0; i < kTerrainGenTypeCount; ++i)
-                out.push_back({kTypeLabels[i], [i](Editor& e) { e.setTerrainType((TerrainGenType)i); }});
+                out.push_back({kTypeLabels[i], [i](Editor& e) { e.terrainEditor().setType((TerrainGenType)i); }});
             out.insert(out.end(), {
                                       sep,
-                                      {"New Seed", [](Editor& e) { e.newTerrainSeed(); }},
-                                      {"Harder (+0.1)", [](Editor& e) { e.adjustTerrainDifficulty(0.1); }},
-                                      {"Easier (-0.1)", [](Editor& e) { e.adjustTerrainDifficulty(-0.1); }},
+                                      {"New Seed", [](Editor& e) { e.terrainEditor().newSeed(); }},
+                                      {"Harder (+0.1)", [](Editor& e) { e.terrainEditor().adjustDifficulty(0.1); }},
+                                      {"Easier (-0.1)", [](Editor& e) { e.terrainEditor().adjustDifficulty(-0.1); }},
                                       {"Mirror (run left/right)", [](Editor& e) { e.mirrorTerrain(); }},
                                       sep,
-                                      {"Cycle Tileset", [](Editor& e) { e.cycleTerrainTileset(); }},
+                                      {"Cycle Tileset", [](Editor& e) { e.terrainEditor().cycleTileset(); }},
                                       sep,
-                                      {"Load Terrain...", [](Editor& e) { e.showTerrainLoadDialog(); }},
+                                      {"Load Terrain...", [](Editor& e) { e.ui().showTerrainLoadDialog(); }},
                                       {"Load Underground Test",
-                                       [](Editor& e) { e.loadTerrain("examples/terrain_underground.json"); }},
-                                      {"Save Terrain As...", [](Editor& e) { e.showTerrainSaveDialog(); }},
+                                       [](Editor& e) { e.terrainEditor().load("examples/terrain_underground.json"); }},
+                                      {"Save Terrain As...", [](Editor& e) { e.ui().showTerrainSaveDialog(); }},
                                       sep,
-                                      {"Edit Terrain [Tab]", [](Editor& e) { e.toggleTerrainEdit(); }},
-                                      {"Add Obstacle", [](Editor& e) { e.addTerrainObstacle(); }},
-                                      {"Add Finish Line", [](Editor& e) { e.addTerrainFinish(); }},
+                                      {"Edit Terrain [Tab]", [](Editor& e) { e.terrainEditor().toggleEditMode(); }},
+                                      {"Add Obstacle", [](Editor& e) { e.terrainEditor().addObstacle(); }},
+                                      {"Add Finish Line", [](Editor& e) { e.terrainEditor().addFinish(); }},
                                   });
             return out;
         }
@@ -107,10 +107,10 @@ std::vector<MenuBar::Item> MenuBar::items(OpenMenu menu, bool simRunning) {
                 {"Zoom In", [](Editor& e) { e.zoomIn(); }},
                 {"Zoom Out", [](Editor& e) { e.zoomOut(); }},
                 {"Top View", nullptr},  // placeholder: closes the menu, no action yet
-                {"Toggle Preview [P]", [](Editor& e) { e.togglePreview(); }},
-                {"Preview Live/Replay [L]", [](Editor& e) { e.cyclePreviewMode(); }},
-                {"Reset Preview Window", [](Editor& e) { e.resetPreviewWindow(); }},
-                {"Render Options...", [](Editor& e) { e.showRenderOptions(); }},
+                {"Toggle Preview [P]", [](Editor& e) { e.preview().toggle(); }},
+                {"Preview Live/Replay [L]", [](Editor& e) { e.preview().cycleMode(); }},
+                {"Reset Preview Window", [](Editor& e) { e.preview().resetWindow(); }},
+                {"Render Options...", [](Editor& e) { e.ui().showRenderTab(); }},
             };
         default: return {};
     }

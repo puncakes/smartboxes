@@ -2,6 +2,7 @@
 // which skill / network file drives each controller (RobotDesign::testKeys)
 // and RobotDesign::testDefaults says what drives it when no key is active.
 // Keys and defaults are edited here, from the test panel, while driving.
+#include "editor/training/test_drive.h"
 #include "editor/editor.h"
 #include "editor/ui/ui_text.h"
 #include "robot/robot_brain.h"
@@ -36,13 +37,13 @@ bool splitSub(const std::string& s, int& sub, std::string& rest) {
 // Targets, bindings, defaults
 // ---------------------------------------------------------------------------
 
-std::vector<Editor::TestRow> Editor::testRows(int subsystem) const {
-    std::vector<TestRow> rows;
+std::vector<TestDrive::Row> TestDrive::rows(int subsystem) const {
+    std::vector<Row> rows;
     const DesignSubsystem* s = _design.findSubsystem(subsystem);
     if (!s) return rows;
     const bool switched = s->mode == DesignSubsystem::Mode::Switched;
     auto add = [&](const std::string& label, const std::string& skill, const std::string& net) {
-        TestRow r;
+        Row r;
         r.label = label;
         r.target.subsystem = subsystem;
         r.target.skill = skill;
@@ -59,7 +60,7 @@ std::vector<Editor::TestRow> Editor::testRows(int subsystem) const {
         for (const DesignSkill& sk : s->skills) add(sk.name, sk.name, "");
     auto file = [&](const std::string& p) {
         if (p.empty()) return;
-        for (const TestRow& r : rows)
+        for (const Row& r : rows)
             if (r.target.skill.empty() && r.target.network == p) return;
         add(fileStem(p), "", p);
     };
@@ -67,12 +68,12 @@ std::vector<Editor::TestRow> Editor::testRows(int subsystem) const {
         if (k.subsystem == subsystem && k.skill.empty()) file(k.network);
     if (const TestDefault* d = _design.testDefaultFor(subsystem))
         if (d->kind == TestDefault::Kind::Network) file(d->network);
-    if (_testCapture.active && _testCapture.key.subsystem == subsystem && _testCapture.key.skill.empty())
-        file(_testCapture.key.network);  // a file waiting for its key
+    if (_capture.active && _capture.key.subsystem == subsystem && _capture.key.skill.empty())
+        file(_capture.key.network);  // a file waiting for its key
     return rows;
 }
 
-std::string Editor::testKeyLabel(const TestKey& k) const {
+std::string TestDrive::keyLabel(const TestKey& k) const {
     const DesignSubsystem* s = _design.findSubsystem(k.subsystem);
     const std::string what = !k.skill.empty()                                  ? k.skill
                              : !k.network.empty()                              ? fileStem(k.network)
@@ -81,7 +82,7 @@ std::string Editor::testKeyLabel(const TestKey& k) const {
     return (s ? s->name : "?") + ": " + what;
 }
 
-std::string Editor::testDefaultLabel(int subsystem) const {
+std::string TestDrive::defaultLabel(int subsystem) const {
     const DesignSubsystem* s = _design.findSubsystem(subsystem);
     const TestDefault* d = _design.testDefaultFor(subsystem);
     if (!d || d->kind == TestDefault::Kind::Auto)
@@ -91,31 +92,31 @@ std::string Editor::testDefaultLabel(int subsystem) const {
     return "None (idle)";
 }
 
-bool Editor::capturingTestKeyFor(const TestKey& target) const {
-    return _testCapture.active && _testCapture.key.sameTarget(target);
+bool TestDrive::capturingKeyFor(const TestKey& target) const {
+    return _capture.active && _capture.key.sameTarget(target);
 }
 
-void Editor::cancelTestKeyCapture() {
-    _testCapturePrev = _testCapture;  // lets a click on the same key box toggle the capture off
-    _testCapture = TestCapture{};
+void TestDrive::cancelKeyCapture() {
+    _capturePrev = _capture;  // lets a click on the same key box toggle the capture off
+    _capture = Capture{};
 }
 
-bool Editor::testFileUsable(int subsystem, const std::string& path) {
+bool TestDrive::fileUsable(int subsystem, const std::string& path) {
     const DesignSubsystem* s = _design.findSubsystem(subsystem);
     if (!s || path.empty()) return false;
     std::string err;
     const TrainTarget slot{subsystem, TrainTarget::Role::Single, -1};
     if (loadControllerNetwork(path, trainTargetLayout(_design, slot), &err)) return true;
-    showToast("Not usable on " + s->name + ": " + err);
+    _ed.showToast("Not usable on " + s->name + ": " + err);
     return false;
 }
 
 // Result of the network file dialogs opened from the test panel.
-bool Editor::testDriveSlotFile(const std::string& spec, const std::string& path) {
+bool TestDrive::chooseFile(const std::string& spec, const std::string& path) {
     const bool key = spec.rfind("testkey:", 0) == 0, def = spec.rfind("testdefault:", 0) == 0;
     if (!key && !def) return false;
     const int sub = std::atoi(spec.c_str() + (key ? 8 : 12));
-    if (!testFileUsable(sub, path)) return true;
+    if (!fileUsable(sub, path)) return true;
     if (key) {
         // The next key press binds the file (Esc cancels).
         TestKey k;
@@ -123,21 +124,21 @@ bool Editor::testDriveSlotFile(const std::string& spec, const std::string& path)
         k.network = path;
         for (const TestKey& o : _design.testKeys)
             if (o.sameTarget(k)) k.hold = o.hold;
-        _testCapture = TestCapture{true, k};
+        _capture = Capture{true, k};
     } else {
         TestDefault d;
         d.subsystem = sub;
         d.kind = TestDefault::Kind::Network;
         d.network = path;
         _design.setTestDefault(d);
-        refreshTestDrive();
+        refresh();
     }
     return true;
 }
 
-void Editor::finishTestKeyCapture(int key) {
-    TestKey k = _testCapture.key;
-    _testCapture = TestCapture{};
+void TestDrive::finishKeyCapture(int key) {
+    TestKey k = _capture.key;
+    _capture = Capture{};
     k.key = key;
     auto& keys = _design.testKeys;
     // One binding per key, and one key per target of a controller.
@@ -145,93 +146,91 @@ void Editor::finishTestKeyCapture(int key) {
         std::remove_if(keys.begin(), keys.end(), [&](const TestKey& o) { return o.key == key || o.sameTarget(k); }),
         keys.end());
     keys.push_back(k);
-    dropStaleTestKeys();
-    if (!k.network.empty()) refreshTestDrive();  // a new file has to be loaded
-    showToast("Test key " + keyName(key) + ": " + testKeyLabel(k) + (k.hold ? " (hold)" : " (latch)"));
+    dropStaleKeys();
+    if (!k.network.empty()) refresh();  // a new file has to be loaded
+    _ed.showToast("Test key " + keyName(key) + ": " + keyLabel(k) + (k.hold ? " (hold)" : " (latch)"));
 }
 
-void Editor::removeTestKey(int key) {
+void TestDrive::removeKey(int key) {
     auto& keys = _design.testKeys;
     keys.erase(std::remove_if(keys.begin(), keys.end(), [&](const TestKey& k) { return k.key == key; }), keys.end());
-    dropStaleTestKeys();
+    dropStaleKeys();
 }
 
 // Pressed / latched state of keys that are no longer bound.
-void Editor::dropStaleTestKeys() {
+void TestDrive::dropStaleKeys() {
     auto bound = [&](int key) {
         return std::any_of(_design.testKeys.begin(), _design.testKeys.end(),
                            [&](const TestKey& k) { return k.key == key; });
     };
-    for (auto it = _testLatched.begin(); it != _testLatched.end();)
-        it = bound(it->second) ? std::next(it) : _testLatched.erase(it);
-    _testHeld.erase(std::remove_if(_testHeld.begin(), _testHeld.end(), [&](int k) { return !bound(k); }),
-                    _testHeld.end());
+    for (auto it = _latched.begin(); it != _latched.end();) it = bound(it->second) ? std::next(it) : _latched.erase(it);
+    _held.erase(std::remove_if(_held.begin(), _held.end(), [&](int k) { return !bound(k); }), _held.end());
 }
 
 // The networks of a running test drive, after its files changed (no respawn).
-void Editor::refreshTestDrive() {
-    if (!isTestDriving()) return;
-    if (!_simRunner.refreshTest(_design)) showToast(_simRunner.lastError());
+void TestDrive::refresh() {
+    if (!isDriving()) return;
+    if (!_simRunner.refreshTest(_design)) _ed.showToast(_simRunner.lastError());
 }
 
 // Test-panel buttons: "act:testDrive", "act:testRespawn",
 // "act:testKeySet:<sub>:<row>", "act:testKeyHold:<key>", "act:testKeyDel:<key>",
 // "act:testKeyFile:<sub>", "act:testDefaultOpen:<sub>",
-// "act:testDefault:<sub>:<auto|none|file|row>" (rows as in testRows()).
-bool Editor::testDriveAction(const std::string& a) {
+// "act:testDefault:<sub>:<auto|none|file|row>" (rows as in rows()).
+bool TestDrive::action(const std::string& a) {
     auto starts = [&](const char* p) { return a.rfind(p, 0) == 0; };
     if (!starts("test")) return false;
-    const bool busy = _simRunner.isRunning() && !isTestDriving();  // a training run is shown
+    const bool busy = _simRunner.isRunning() && !isDriving();  // a training run is shown
     if (a == "testDrive") {
-        if (isTestDriving())
-            stopSimulation();
+        if (isDriving())
+            _ed.stopSimulation();
         else if (busy)
-            showToast("Stop the run before starting a test drive");
+            _ed.showToast("Stop the run before starting a test drive");
         else
-            startTestDrive();
+            start();
         return true;
     }
     if (busy) return true;
     if (a == "testRespawn") {
-        if (isTestDriving()) resetSimulation();
+        if (isDriving()) _ed.resetSimulation();
         return true;
     }
     int sub = 0;
     std::string rest;
     if (starts("testKeySet:") && splitSub(a.substr(11), sub, rest)) {
-        const auto rows = testRows(sub);
+        const auto list = rows(sub);
         const int row = std::atoi(rest.c_str());
-        if (row < 0 || row >= (int)rows.size()) return true;
-        const bool again = _testCapturePrev.active && _testCapturePrev.key.sameTarget(rows[row].target);
-        _testCapturePrev = TestCapture{};
-        _testDefaultOpen = -1;
-        if (!again) _testCapture = TestCapture{true, rows[row].target};
+        if (row < 0 || row >= (int)list.size()) return true;
+        const bool again = _capturePrev.active && _capturePrev.key.sameTarget(list[row].target);
+        _capturePrev = Capture{};
+        _defaultOpen = -1;
+        if (!again) _capture = Capture{true, list[row].target};
         return true;
     }
     if (starts("testKeyHold:")) {
         const int key = std::atoi(a.c_str() + 12);
         for (TestKey& k : _design.testKeys)
             if (k.key == key) k.hold = !k.hold;
-        dropStaleTestKeys();
-        _testLatched.clear();  // a latched key that became a hold key must not stick
+        dropStaleKeys();
+        _latched.clear();  // a latched key that became a hold key must not stick
         return true;
     }
     if (starts("testKeyDel:")) {
-        removeTestKey(std::atoi(a.c_str() + 11));
+        removeKey(std::atoi(a.c_str() + 11));
         return true;
     }
     if (starts("testKeyFile:")) {
-        _testDefaultOpen = -1;
+        _defaultOpen = -1;
         _uiManager.showNetworkSlotDialog("testkey:" + a.substr(12), false);
         return true;
     }
     if (starts("testDefaultOpen:")) {
         const int id = std::atoi(a.c_str() + 16);
-        _testDefaultOpen = _testDefaultOpen == id ? -1 : id;
+        _defaultOpen = _defaultOpen == id ? -1 : id;
         return true;
     }
     if (starts("testDefault:") && splitSub(a.substr(12), sub, rest)) {
-        _testDefaultOpen = -1;
+        _defaultOpen = -1;
         if (!_design.findSubsystem(sub)) return true;
         if (rest == "file") {
             _uiManager.showNetworkSlotDialog("testdefault:" + std::to_string(sub), false);
@@ -242,40 +241,40 @@ bool Editor::testDriveAction(const std::string& a) {
         if (rest == "none")
             d.kind = TestDefault::Kind::None;
         else if (rest != "auto") {
-            const auto rows = testRows(sub);
+            const auto list = rows(sub);
             const int row = std::atoi(rest.c_str());
-            if (row < 1 || row >= (int)rows.size()) return true;
-            d.kind = rows[row].target.skill.empty() ? TestDefault::Kind::Network : TestDefault::Kind::Skill;
-            d.skill = rows[row].target.skill;
-            d.network = rows[row].target.network;
+            if (row < 1 || row >= (int)list.size()) return true;
+            d.kind = list[row].target.skill.empty() ? TestDefault::Kind::Network : TestDefault::Kind::Skill;
+            d.skill = list[row].target.skill;
+            d.network = list[row].target.network;
         }
         _design.setTestDefault(d);
-        if (d.kind == TestDefault::Kind::Network) refreshTestDrive();
+        if (d.kind == TestDefault::Kind::Network) refresh();
         return true;
     }
     return true;
 }
 
-bool Editor::testDriveActionOn(const std::string& a, bool& on) const {
+bool TestDrive::actionOn(const std::string& a, bool& on) const {
     auto starts = [&](const char* p) { return a.rfind(p, 0) == 0; };
     if (!starts("test")) return false;
     on = false;
     int sub = 0;
     std::string rest;
     if (a == "testDrive")
-        on = isTestDriving();
+        on = isDriving();
     else if (starts("testKeySet:") && splitSub(a.substr(11), sub, rest)) {
         // The key box lights up while it waits for a key and while its key drives.
-        const auto rows = testRows(sub);
+        const auto list = rows(sub);
         const int row = std::atoi(rest.c_str());
-        if (row >= 0 && row < (int)rows.size())
-            on = capturingTestKeyFor(rows[row].target) || (rows[row].target.key && testKeyActive(rows[row].target));
+        if (row >= 0 && row < (int)list.size())
+            on = capturingKeyFor(list[row].target) || (list[row].target.key && keyActive(list[row].target));
     } else if (starts("testKeyHold:")) {
         const int key = std::atoi(a.c_str() + 12);
         for (const TestKey& k : _design.testKeys)
             if (k.key == key) on = k.hold;
     } else if (starts("testDefaultOpen:")) {
-        on = _testDefaultOpen == std::atoi(a.c_str() + 16);
+        on = _defaultOpen == std::atoi(a.c_str() + 16);
     } else if (starts("testDefault:") && splitSub(a.substr(12), sub, rest)) {
         const TestDefault* d = _design.testDefaultFor(sub);
         const TestDefault::Kind kind = d ? d->kind : TestDefault::Kind::Auto;
@@ -284,12 +283,12 @@ bool Editor::testDriveActionOn(const std::string& a, bool& on) const {
         else if (rest == "none")
             on = kind == TestDefault::Kind::None;
         else if (rest != "file" && d) {
-            const auto rows = testRows(sub);
+            const auto list = rows(sub);
             const int row = std::atoi(rest.c_str());
-            if (row >= 1 && row < (int)rows.size())
-                on = (kind == TestDefault::Kind::Skill && rows[row].target.skill == d->skill && !d->skill.empty()) ||
-                     (kind == TestDefault::Kind::Network && rows[row].target.skill.empty() &&
-                      rows[row].target.network == d->network);
+            if (row >= 1 && row < (int)list.size())
+                on = (kind == TestDefault::Kind::Skill && list[row].target.skill == d->skill && !d->skill.empty()) ||
+                     (kind == TestDefault::Kind::Network && list[row].target.skill.empty() &&
+                      list[row].target.network == d->network);
         }
     }
     return true;
@@ -299,41 +298,44 @@ bool Editor::testDriveActionOn(const std::string& a, bool& on) const {
 // Running
 // ---------------------------------------------------------------------------
 
-void Editor::startTestDrive() {
-    backToDesign();
+bool TestDrive::isDriving() const {
+    return _simRunner.isRunning() && _simRunner.isTest();
+}
+
+void TestDrive::start() {
+    _ed.slots().backToDesign();
     _uiManager.applyEditBuffer();
-    storeSkillFitness();
-    EvolutionConfig cfg = _simParams.toEvolutionConfig();
-    cfg.gravity = Vec2(0, _simParams.gravityY);
+    _ed.slots().storeSkillFitness();
+    EvolutionConfig cfg = _ed.baseRunConfig();
     cfg.env.procedural = false;  // the course as shown
-    _simRunner.setTerrain(_terrain);
-    if (!fitMainRunToWorldBudget(cfg)) return;
+    _simRunner.setTerrain(_ed.terrain());
+    if (!_ed.slots().fitMainRunToWorldBudget(cfg)) return;
     _simRunner.startTest(_design, cfg);
-    _testLatched.clear();
-    _testHeld.clear();
-    _testCapture = TestCapture{};
-    _testDefaultOpen = -1;
+    _latched.clear();
+    _held.clear();
+    _capture = Capture{};
+    _defaultOpen = -1;
     if (!_simRunner.isRunning()) {
-        if (!_simRunner.lastError().empty()) showToast(_simRunner.lastError());
+        if (!_simRunner.lastError().empty()) _ed.showToast(_simRunner.lastError());
         return;
     }
     const auto& tpl = _simRunner.brainTemplate();
-    if (tpl && !tpl->warnings.empty()) showToast(tpl->warnings.front());
+    if (tpl && !tpl->warnings.empty()) _ed.showToast(tpl->warnings.front());
 }
 
-bool Editor::testDriveKey(int key, int action) {
-    if (!isTestDriving() || _uiManager.isEditingAny()) return false;
+bool TestDrive::onKey(int key, int action) {
+    if (!isDriving() || _uiManager.isEditingAny()) return false;
     if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS) {
         // Esc closes the default chooser, then drops the latched keys, then ends the test drive.
-        if (_testDefaultOpen >= 0) {
-            _testDefaultOpen = -1;
+        if (_defaultOpen >= 0) {
+            _defaultOpen = -1;
             return true;
         }
-        if (!_testLatched.empty()) {
-            _testLatched.clear();
+        if (!_latched.empty()) {
+            _latched.clear();
             return true;
         }
-        stopSimulation();
+        _ed.stopSimulation();
         return true;
     }
     const TestKey* tk = nullptr;
@@ -342,72 +344,72 @@ bool Editor::testDriveKey(int key, int action) {
     if (!tk) return false;
     if (action != GLFW_PRESS) return true;  // repeats must not toggle latches
     if (tk->hold) {
-        _testHeld.erase(std::remove(_testHeld.begin(), _testHeld.end(), key), _testHeld.end());
-        _testHeld.push_back(key);
+        _held.erase(std::remove(_held.begin(), _held.end(), key), _held.end());
+        _held.push_back(key);
     } else {
-        auto it = _testLatched.find(tk->subsystem);
-        if (it != _testLatched.end() && it->second == key)
-            _testLatched.erase(it);  // same key again: release
+        auto it = _latched.find(tk->subsystem);
+        if (it != _latched.end() && it->second == key)
+            _latched.erase(it);  // same key again: release
         else
-            _testLatched[tk->subsystem] = key;
+            _latched[tk->subsystem] = key;
     }
     return true;
 }
 
-bool Editor::onTestKeyCapture(int key, int action) {
-    if (!_testCapture.active) return false;
+bool TestDrive::onKeyCapture(int key, int action) {
+    if (!_capture.active) return false;
     if (action != GLFW_PRESS) return true;
     if (key == GLFW_KEY_ESCAPE) {
-        _testCapture = TestCapture{};
-        showToast("Test key not changed");
+        _capture = Capture{};
+        _ed.showToast("Test key not changed");
         return true;
     }
     if (key == GLFW_KEY_BACKSPACE || key == GLFW_KEY_DELETE) {
         // Clear the binding of the target being edited.
-        const TestKey want = _testCapture.key;
-        _testCapture = TestCapture{};
+        const TestKey want = _capture.key;
+        _capture = Capture{};
         auto& keys = _design.testKeys;
         keys.erase(std::remove_if(keys.begin(), keys.end(), [&](const TestKey& o) { return o.sameTarget(want); }),
                    keys.end());
-        dropStaleTestKeys();
-        showToast("Test key removed");
+        dropStaleKeys();
+        _ed.showToast("Test key removed");
         return true;
     }
     if (reservedKey(key)) {
-        showToast("R respawns the robot; pick another key");
+        _ed.showToast("R respawns the robot; pick another key");
         return true;
     }
     if (!bindableKey(key)) {
-        showToast("Use a letter, digit, arrow, F-key or keypad digit (Esc cancels)");
+        _ed.showToast("Use a letter, digit, arrow, F-key or keypad digit (Esc cancels)");
         return true;
     }
-    finishTestKeyCapture(key);
+    finishKeyCapture(key);
     return true;
 }
 
 // Defaults + key state -> per-controller overrides, every frame before stepping.
-void Editor::updateTestDrive() {
-    if (!isTestDriving()) {
-        _testHeld.clear();
-        _testLatched.clear();
-        _testDefaultOpen = -1;
+void TestDrive::update() {
+    if (!isDriving()) {
+        _held.clear();
+        _latched.clear();
+        _defaultOpen = -1;
         // Keys are only bound from the test panel (a file key's dialog may still be open).
-        if (_testCapture.active && !_uiManager.isEditingAny()) _testCapture = TestCapture{};
+        if (_capture.active && !_uiManager.isEditingAny()) _capture = Capture{};
         return;
     }
     const auto& tpl = _simRunner.brainTemplate();
     if (!tpl || tpl->classic) return;
     // A hold key counts while it is physically down (polled, so a release
     // while the window lost focus never sticks).
-    GLFWwindow* win = _renderer.window();
+    GLFWwindow* win = _ed.renderer().window();
     const bool typing = _uiManager.isEditingAny();
-    _testHeld.erase(std::remove_if(_testHeld.begin(), _testHeld.end(),
-                                   [&](int key) {
-                                       const bool aid =
-                                           std::find(_debugDown.begin(), _debugDown.end(), key) != _debugDown.end();
-                                       return typing || (!aid && glfwGetKey(win, key) != GLFW_PRESS);
-                                   }),
-                    _testHeld.end());
+    _held.erase(std::remove_if(_held.begin(), _held.end(),
+                               [&](int key) {
+                                   const bool aid =
+                                       std::find(debugDown.begin(), debugDown.end(), key) != debugDown.end();
+                                   return typing || (!aid && glfwGetKey(win, key) != GLFW_PRESS);
+                               }),
+                _held.end());
 
     std::vector<RobotBrain::Override> ovr(tpl->ctrls.size());
     // What a skill / file target means for controller ci (false = cannot be resolved).
@@ -446,44 +448,44 @@ void Editor::updateTestDrive() {
             if (k.key == key) return &k;
         return nullptr;
     };
-    for (auto it = _testLatched.begin(); it != _testLatched.end();) {
+    for (auto it = _latched.begin(); it != _latched.end();) {
         const TestKey* k = binding(it->second);
         if (!k || k->hold || k->subsystem != it->first) {
-            it = _testLatched.erase(it);
+            it = _latched.erase(it);
             continue;
         }
         apply(*k);
         ++it;
     }
-    for (int key : _testHeld)  // later presses win
+    for (int key : _held)  // later presses win
         if (const TestKey* k = binding(key)) apply(*k);
     _simRunner.setManualOverrides(ovr);
 }
 
-bool Editor::testKeyActive(const TestKey& k) const {
-    if (!isTestDriving()) return false;
+bool TestDrive::keyActive(const TestKey& k) const {
+    if (!isDriving()) return false;
     if (k.hold) {
         // The last held key of the controller drives it.
-        for (auto it = _testHeld.rbegin(); it != _testHeld.rend(); ++it)
+        for (auto it = _held.rbegin(); it != _held.rend(); ++it)
             for (const TestKey& o : _design.testKeys)
                 if (o.key == *it && o.subsystem == k.subsystem) return o.key == k.key;
         return false;
     }
-    for (int key : _testHeld)
+    for (int key : _held)
         for (const TestKey& o : _design.testKeys)
             if (o.key == key && o.subsystem == k.subsystem) return false;  // a hold key overrides the latch
-    auto it = _testLatched.find(k.subsystem);
-    return it != _testLatched.end() && it->second == k.key;
+    auto it = _latched.find(k.subsystem);
+    return it != _latched.end() && it->second == k.key;
 }
 
 // Who drives a controller right now ("walk (master)", "gait2", "idle", ...);
 // *byKey = one of its test keys is in effect.
-std::string Editor::testDriverLabel(int subsystem, bool* byKey) const {
+std::string TestDrive::driverLabel(int subsystem, bool* byKey) const {
     bool key = false;
     for (const TestKey& k : _design.testKeys)
-        if (k.subsystem == subsystem && testKeyActive(k)) key = true;
+        if (k.subsystem == subsystem && keyActive(k)) key = true;
     if (byKey) *byKey = key;
-    const Robot* r = liveLeader();
+    const Robot* r = _ed.liveLeader();
     if (!r || !r->controller().active()) return "";
     const BrainTemplate* tpl = r->controller().tpl();
     const int ci = tpl->ctrlIndex(subsystem);
