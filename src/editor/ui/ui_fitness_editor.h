@@ -23,7 +23,7 @@ public:
         _visible = false;
         cancelEdit();
     }
-    bool isEditing() const { return _editRow >= 0 || _editDelay; }
+    bool isEditing() const { return _editRow >= 0 || _editFooter != Hit::None; }
 
     void render(Renderer& renderer, const LayoutMetrics& lm, Editor& editor);
     // All return true when consumed (modal consumes everything while visible).
@@ -44,6 +44,8 @@ private:
         CatalogItem,
         StopOnFall,
         ScoreDelay,
+        HandsOff,
+        Rounds,
         Preset,
         Save,
         Load,
@@ -89,10 +91,10 @@ private:
     void commitEdit(FitnessConfig& cfg);
     void cancelEdit() {
         _editRow = -1;
-        _editDelay = false;
+        _editFooter = Hit::None;
         _edit.end();
     }
-    void beginDelayEdit(const FitnessConfig& cfg, bool selectAll);
+    void beginFooterEdit(Hit field, const FitnessConfig& cfg, bool selectAll);
     ui::TooltipTimer _tip;
     void tabEdit(FitnessConfig& cfg, int dir);
 
@@ -101,7 +103,7 @@ private:
     int _catalogScroll = 0;
     int _editRow = -1;
     int _editField = FieldWeight;
-    bool _editDelay = false;  // editing the score delay field (not a term)
+    Hit _editFooter = Hit::None;  // footer field being edited (not a term): ScoreDelay or Rounds
     TextEdit _edit;
     mutable int _visibleTermRows = 1;  // from last build, for Tab scrolling
 };

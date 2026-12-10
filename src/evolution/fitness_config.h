@@ -36,6 +36,8 @@ enum class FitnessTermType {
     Idle,
     MoveLeft,  // appended: enum order is not persisted (JSON uses ids)
     HeightGain,
+    GoalProximity,
+    Drift,
 };
 
 struct FitnessTermInfo {
@@ -100,6 +102,8 @@ struct FitnessStats {
     double sumY = 0.0, sumUpright = 0.0;
     double sumJointEffort = 0.0, sumThrust = 0.0;
     double sumAbsAngVel = 0.0, sumAbsVy = 0.0, sumSpeedErr = 0.0;
+    double sumGoalProx = 0.0;  // per-step closeness to the finish line, each in [0,1]
+    double sumDrift = 0.0;  // per-step |x - start x| (m); frozen steps repeat the last one
     int steps = 0, contactSteps = 0;
     bool fallen = false;
     double fallTime = 0.0, time = 0.0;
@@ -125,6 +129,10 @@ struct FitnessStats {
     // Score delay: steps before scoring starts (not counted in time / steps).
     double warmupTime = 0.0;
     int warmupSteps = 0;
+
+    // Scoring rounds: a later round keeps the first round's height and angle references
+    // (baseY, startAngle), so ending a round crouched or tilted does not help the next one.
+    bool keepRef = false;
 };
 
 struct FitnessConfig {
@@ -135,6 +143,14 @@ struct FitnessConfig {
     // Seconds at the start of an episode that are not scored, so the robot can
     // settle after spawning. Start position / angle / height are taken when it ends.
     double scoreDelay = 0.0;
+    // During the score delay the network being trained does not drive the robot (its outputs
+    // are 0, like an idle controller in the test drive), so scoring starts from a pose it did
+    // not choose.
+    bool handsOffDelay = false;
+    // The episode is split into this many equal rounds without respawning. Each round starts
+    // with the score delay and is scored on its own; the fitness is the mean of the rounds.
+    int rounds = 1;
+    static constexpr int kMaxRounds = 20;
 
     void accumulate(FitnessStats& s, const FitnessSample& sample) const;
     // Episode ended early (whole population stopped): account for the remaining
@@ -143,12 +159,19 @@ struct FitnessConfig {
     void padToSteps(FitnessStats& s, int targetSteps, double dt) const;
     // Steps the runner's `while (t < duration) t += dt` loop performs.
     static int episodeSteps(double duration, double dt);
+    // Steps accumulate() spends in the score delay before scoring starts.
+    int delaySteps(double dt) const;
+    // Stats for the next scoring round of a robot whose round ended with `done`.
+    static FitnessStats nextRound(const FitnessStats& done);
     double evaluate(const FitnessStats& s) const;
     static double termValue(const FitnessTerm& t, const FitnessStats& s);
 
     double fallHeight() const;  // from first FallPenalty/SurvivalTime param, else 0.3
     double targetSpeed() const;  // from first TargetSpeed param, else 1.0
     double stuckWindow() const;  // from first Stuck param, else 1.0 s
+    // Goal Proximity half distance: first Goal Proximity param if > 0, else the course length
+    // (spawn to finish), at least 1 m.
+    double goalScale(const FitnessStats& s) const;
     const FitnessTerm* idleTerm() const;  // first enabled Idle term, or null
     void updateIdleDeath(FitnessStats& s, const FitnessSample& sample) const;  // a step of accumulate()
     // Dead = score frozen: fell with stop-on-fall on, or idle death.

@@ -125,7 +125,15 @@ const char* fitnessButtonHelp(const std::string& key) {
         {"scoreDelay",
          "Seconds at the start of each episode that are not scored, so the robot can settle after spawning. "
          "Start position, angle and height are measured when the delay ends (use with Height Gain for jumping). "
-         "The delay is part of the episode duration. 0 = score from the first step."},
+         "The delay is part of the episode duration (of every round). 0 = score from the first step."},
+        {"handsOffDelay",
+         "The network being trained does not drive the robot during the score delay: its outputs are 0, like an idle "
+         "controller in the test drive. Scoring then starts from a pose it did not choose, so it cannot crouch first "
+         "to cheat Height Gain, and a skill starts the way it does when a test key hands it the robot."},
+        {"rounds",
+         "Split the episode into this many equal rounds without respawning. Each round starts with the score delay "
+         "and is scored on its own; the fitness is the mean. A jump then has to be repeatable from wherever the last "
+         "one landed. Height and upright references stay those of round 1. 1 = score the whole episode."},
         {"save", "Save this fitness setup to a JSON file (use it with --fitness for headless training)."},
         {"load", "Load a fitness setup from a JSON file."},
         {"reset", "Go back to the default fitness: Max Height x 10."},
@@ -133,8 +141,10 @@ const char* fitnessButtonHelp(const std::string& key) {
         {"preset:Walk 1m/s",
          "Walk steadily at about 1 m/s while staying upright; penalizes falling, wobble, bouncing and thruster use."},
         {"preset:Efficient", "Go far while using as little motor effort and thrust as possible; penalizes falling."},
-        {"preset:Jump", "Lift the chest as far as possible above its settled height (0.5 s score delay) while staying "
-                        "upright; penalizes thruster use."},
+        {"preset:Jump", "Three standing jumps per episode (3 rounds, 0.5 s hands-off delay each): lift the chest above "
+                        "its settled height and land upright in place; penalizes falling, drifting and thruster use."},
+        {"preset:Go To", "Get to the finish line and stay there (Goal Proximity) while upright; penalizes falling, "
+                         "dragging the chest and motor effort."},
         {"preset:Terrain", "Cross the course to the finish line: progress, finish bonus, survival, with penalties for "
                            "getting stuck, falling and dragging the chest."},
         {"preset:Default", "The original objective: Max Height x 10."},

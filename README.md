@@ -116,6 +116,16 @@ Robots can train on more than flat ground. The default is the legacy flat 40 m g
   under the chest. Terrain terms: *Course Progress* (fraction of spawn→finish covered), *Finish
   Bonus*, *Stuck* (time without progress), *Chest Contact*. Use the *Terrain* preset. With *Stop scoring on fall*, a generation ends early once every robot
   has fallen (scores are unaffected).
+- **Going to a spot**: *Goal Proximity* (Terrain term) is the mean closeness to the finish line, 1 on it and 0.5
+  at *half dist* metres away on either side (0 = the spawn-to-finish distance, at least 1 m), so it also works with
+  the finish line at the spawn ("stay here"). Use the *Go To* preset. *Drift* (Stability term) is the mean
+  horizontal distance from where scoring started; give it a negative weight to keep a jump or a stand in place.
+- **Repeatable skills (jumping)**: in the fitness editor, *Hands-off* keeps the network being trained from driving
+  the robot during the *Score delay* (its outputs are 0, like an idle controller in the test drive), so it cannot
+  pre-crouch and starts the way it does when a test key hands it the robot. *Rounds* splits the episode into that
+  many rounds without respawning, each starting with the delay and scored on its own (fitness = mean), so every
+  jump starts from where the last one landed. The *Jump* preset uses both (3 rounds, 0.5 s delay). In the test
+  drive, set the controller's default driver to *None* so a key press finds the same idle robot.
 - **Idle Death** (Survival term): a robot whose chest stays within *min move* metres of one spot
   for *window* seconds dies — its score freezes and it is drawn as dead, whatever *Stop scoring on
   fall* says. The term is 1 once dead (use a negative weight, or 0 to only cull idle robots); a

@@ -57,6 +57,10 @@ const std::vector<FitnessTermInfo>& fitnessTermCatalog() {
          "Mean |chest vertical velocity|. Penalize for a smoother gait.", "Stability", false, "", -0.1, 0.0},
         {FitnessTermType::FootContact, "foot_contact", "Foot Contact", "[0,1]",
          "Fraction of steps any contact sensor touches. 0 if no sensors.", "Stability", false, "", 0.5, 0.0},
+        {FitnessTermType::Drift, "drift", "Drift", "m",
+         "Mean horizontal distance of the chest from where scoring started. Use a negative weight to keep a jump or "
+         "a stand in place.",
+         "Stability", false, "", -1.0, 0.0},
         {FitnessTermType::JointsBroken, "joints_broken", "Joints Broken", "count",
          "Joints that snapped (break force exceeded) during the episode. Use a negative weight.", "Stability", false,
          "", -2.0, 0.0},
@@ -69,6 +73,10 @@ const std::vector<FitnessTermInfo>& fitnessTermCatalog() {
         {FitnessTermType::FinishBonus, "finish_bonus", "Finish Bonus", "[0,2]",
          "1 for crossing the finish line, plus the fraction of the episode left when it was crossed.", "Terrain", false,
          "", 5.0, 0.0},
+        {FitnessTermType::GoalProximity, "goal_proximity", "Goal Proximity", "[0,1]",
+         "Mean closeness to the finish line: 1 on it, 0.5 at param m away (0 = the spawn-to-finish distance, at "
+         "least 1 m), either side. Rewards getting there early and staying. 0 if the terrain has none.",
+         "Terrain", true, "half dist (m)", 10.0, 0.0},
         {FitnessTermType::Stuck, "stuck", "Stuck", "[0,1]",
          "Fraction of time spent in windows (param seconds) gaining < 0.1 m. Use a negative weight.", "Terrain", true,
          "window (s)", -2.0, 1.0},
@@ -120,6 +128,13 @@ double FitnessConfig::stuckWindow() const {
     return 1.0;
 }
 
+double FitnessConfig::goalScale(const FitnessStats& s) const {
+    for (auto& t : terms)
+        if (t.type == FitnessTermType::GoalProximity && t.param > 0.0) return t.param;
+    const double len = std::fabs(s.finishX - s.courseStart);
+    return std::isfinite(len) ? std::max(1.0, len) : 1.0;
+}
+
 double FitnessConfig::targetSpeed() const {
     for (auto& t : terms)
         if (t.type == FitnessTermType::TargetSpeed) return t.param;
@@ -131,10 +146,12 @@ static void startScoring(FitnessStats& s, const FitnessSample& in) {
     s.started = true;
     s.startPos = in.chestPos;
     s.lastPos = in.chestPos;
-    s.startAngle = in.chestAngle;
     s.groundOffset = in.hasGround ? in.groundOffset : 0.0;
     s.maxY = in.chestPos.y - s.groundOffset;
-    s.baseY = s.maxY;
+    if (!s.keepRef) {
+        s.startAngle = in.chestAngle;
+        s.baseY = s.maxY;
+    }
     s.courseStart = in.startX;
     s.finishX = in.finishX;
     // Course direction: towards the finish line, right when there is none.
@@ -190,6 +207,7 @@ void FitnessConfig::accumulate(FitnessStats& s, const FitnessSample& in) const {
     if (isDead(s)) {
         // Frozen: no further rewards/penalties, but count as standing still for speed tracking.
         s.sumSpeedErr += std::fabs(target);
+        s.sumDrift += std::fabs(s.lastPos.x - s.startPos.x);
         return;
     }
 
@@ -215,6 +233,11 @@ void FitnessConfig::accumulate(FitnessStats& s, const FitnessSample& in) const {
     s.sumAbsAngVel += std::fabs(in.chestAngVel);
     s.sumAbsVy += std::fabs(in.chestVel.y);
     s.sumSpeedErr += std::fabs(std::fabs(in.chestVel.x) - target);
+    s.sumDrift += std::fabs(in.chestPos.x - s.startPos.x);
+    if (std::isfinite(s.finishX)) {
+        const double scale = goalScale(s);
+        s.sumGoalProx += scale / (scale + std::fabs(in.chestPos.x - s.finishX));
+    }
     if (in.anyContact) s.contactSteps++;
     s.energyUsed += in.energyUsed;
     s.jointsBroken = std::max(s.jointsBroken, in.jointsBroken);
@@ -265,6 +288,8 @@ double FitnessConfig::termValue(const FitnessTerm& t, const FitnessStats& s) {
         case FitnessTermType::EnergyUsed: return s.energyUsed / 100.0;
         case FitnessTermType::JointsBroken: return (double)s.jointsBroken;
         case FitnessTermType::GripTime: return s.gripSteps / n;
+        case FitnessTermType::GoalProximity: return s.sumGoalProx / n;
+        case FitnessTermType::Drift: return s.sumDrift / n;
     }
     return 0.0;
 }
@@ -276,13 +301,32 @@ int FitnessConfig::episodeSteps(double duration, double dt) {
     return n;
 }
 
+int FitnessConfig::delaySteps(double dt) const {
+    if (dt <= 0.0) return 0;
+    int n = 0;
+    for (double t = 0.0; t < scoreDelay - 1e-9; t += dt) ++n;  // same float accumulation as accumulate()
+    return n;
+}
+
+FitnessStats FitnessConfig::nextRound(const FitnessStats& done) {
+    FitnessStats s;
+    if (done.started) {
+        s.keepRef = true;
+        s.baseY = done.baseY;
+        s.startAngle = done.startAngle;
+    }
+    return s;
+}
+
 void FitnessConfig::padToSteps(FitnessStats& s, int targetSteps, double dt) const {
     if (!s.started || dt <= 0.0) return;
     const double target = std::fabs(targetSpeed());
+    const double drift = std::fabs(s.lastPos.x - s.startPos.x);
     for (int i = s.steps + s.warmupSteps; i < targetSteps; ++i) {  // frozen steps, as in accumulate()
         s.time += dt;
         s.steps++;
         s.sumSpeedErr += target;
+        s.sumDrift += drift;
     }
 }
 
@@ -320,6 +364,8 @@ std::string FitnessConfig::toJson() const {
     std::ostringstream o;
     o << "{\n  \"version\": 1,\n  \"stopOnFall\": " << (stopScoringOnFall ? 1 : 0) << ",\n";
     if (scoreDelay > 0.0) o << "  \"scoreDelay\": " << scoreDelay << ",\n";
+    if (handsOffDelay) o << "  \"handsOffDelay\": 1,\n";
+    if (rounds > 1) o << "  \"rounds\": " << rounds << ",\n";
     o << "  \"terms\": [\n";
     for (size_t i = 0; i < terms.size(); ++i) {
         auto& t = terms[i];
@@ -340,6 +386,8 @@ bool FitnessConfig::fromJson(const std::string& text) {
     out.terms.clear();
     out.stopScoringOnFall = json::toInt(json::extractValue(text, "stopOnFall"), 0) != 0;
     out.scoreDelay = std::max(0.0, json::toDouble(json::extractValue(text, "scoreDelay"), 0.0));
+    out.handsOffDelay = json::toInt(json::extractValue(text, "handsOffDelay"), 0) != 0;
+    out.rounds = std::clamp(json::toInt(json::extractValue(text, "rounds"), 1), 1, kMaxRounds);
     bool ok = true;
     json::forEachArrayObject(text, "terms", [&](const std::string& obj) {
         auto* info = fitnessTermInfoById(json::extractValue(obj, "type"));
@@ -379,7 +427,7 @@ bool FitnessConfig::loadFromFile(const std::string& path) {
 }
 
 const std::vector<std::string>& FitnessConfig::presetNames() {
-    static const std::vector<std::string> names = {"Walk 1m/s", "Efficient", "Jump", "Terrain", "Default"};
+    static const std::vector<std::string> names = {"Walk 1m/s", "Efficient", "Jump", "Terrain", "Go To", "Default"};
     return names;
 }
 
@@ -411,12 +459,20 @@ FitnessConfig FitnessConfig::preset(const std::string& name) {
             {T::ThrusterUsage, true, -1.0, 0.0},
         };
     } else if (name == "Jump") {
-        // Score from the settled pose, so the spawn drop does not count as height.
-        c.scoreDelay = 0.25;
+        // Three jumps per episode, each from the pose the robot was left in: the network is
+        // hands-off during the delay, so it cannot pre-crouch and has to land ready for the next one.
+        c.scoreDelay = 0.5;
+        c.handsOffDelay = true;
+        c.rounds = 3;
         c.terms = {
-            {T::HeightGain, true, 10.0, 0.0},
-            {T::Upright, true, 1.0, 0.0},
-            {T::ThrusterUsage, true, -2.0, 0.0},
+            {T::HeightGain, true, 10.0, 0.0},    {T::Upright, true, 1.0, 0.0}, {T::FallPenalty, true, -3.0, 0.3},
+            {T::Drift, true, -2.0, 0.0},         {T::ThrusterUsage, true, -2.0, 0.0},
+        };
+    } else if (name == "Go To") {
+        c.terms = {
+            {T::GoalProximity, true, 10.0, 0.0}, {T::Upright, true, 1.0, 0.0},
+            {T::FallPenalty, true, -3.0, 0.3},   {T::ChestContact, true, -2.0, 0.0},
+            {T::JointEffort, true, -0.1, 0.0},
         };
     }
     return c;  // "Default": legacy Max Height x10

@@ -21,6 +21,7 @@ struct ScreenshotDriver {
     int sessions = 0;  // --screenshot-sessions: train the first N skills (or slots) in the background
     int viewSession = 0;  // --screenshot-view: view session K in the main window, halfway through
     std::string skills;  // --screenshot-skills: open the Skills & Sessions window ("-" = default row)
+    std::string fitness;  // --screenshot-fitness: open the fitness editor ("-" = as is, else load that preset)
     std::vector<int> testKeys;  // --screenshot-test: start a test drive and press these keys (holds stay down)
 
     void start(Editor& editor);  // once, before the first frame

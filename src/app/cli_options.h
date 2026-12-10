@@ -10,7 +10,7 @@ struct ScreenshotOptions {
     std::string path;  // "" = no screenshot
     int frames = 60;  // frames to render first
     bool run = false;  // start a run before the screenshot
-    std::string select, tooltip, tab, menu, skills, testKeys;
+    std::string select, tooltip, tab, menu, skills, testKeys, fitness;
     int sessions = 0, viewSession = 0;
 };
 

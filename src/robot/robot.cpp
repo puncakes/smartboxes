@@ -225,6 +225,9 @@ void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& desig
     _memory.assign(std::max(0, _brain.memoryCells), 0.0);
     _time = 0.0;
     _phase = 0.0;
+    _step = 0;
+    _round = 0;
+    _roundSum = 0.0;
     _clockRate = 1.0;
     _energy = _brain.energyCapacity;
     _energyUsedStep = 0.0;
@@ -525,13 +528,23 @@ static constexpr double kMotorGain = 1.0;
 static constexpr double kThrusterGain = 1.0;
 static constexpr double kImpulseFlash = 0.1;  // s the flame shows after an impulse
 
+// The trainee is idle during the score delay of each round (FitnessConfig::handsOffDelay).
+bool Robot::handsOff() const {
+    if (_handsOffSteps <= 0) return false;
+    // The last round also takes the steps left over by the division.
+    const int inRound = _roundSteps > 0 ? _step - std::min(_step / _roundSteps, _rounds - 1) * _roundSteps : _step;
+    return inRound < _handsOffSteps;
+}
+
 void Robot::think() {
+    const bool idle = handsOff();
     if (!_controller.active()) {
-        applyOutputs(_network->compute(getInputs()));
+        // Zero outputs: what an idle controller gives in the test drive.
+        applyOutputs(idle ? std::vector<double>(_outLayout.size(), 0.0) : _network->compute(getInputs()));
         return;
     }
     const double dt = world ? world->timeStep : 1.0 / 60.0;
-    applyOutputs(_controller.step(sensorInputs(), dt, _network.get()));
+    applyOutputs(_controller.step(sensorInputs(), dt, idle ? nullptr : _network.get()));
 }
 
 // ---------------------------------------------------------------------------
@@ -701,6 +714,7 @@ void Robot::applyOutputs(const std::vector<double>& outputs) {
 
     // ---- Per-step state ----
     _time += dt;
+    ++_step;
     if (_brain.clockCount > 0)
         _phase = std::fmod(_phase + 2.0 * M_PI * _brain.clockHz * _clockRate * dt, 2.0 * M_PI * 64.0);
     for (auto& rt : _thrusterRt) {
@@ -763,17 +777,34 @@ void Robot::updateScore(const FitnessConfig& cfg, const TerrainDesign* terrain) 
     }
 
     cfg.accumulate(_stats, in);
-    setFitness(cfg.evaluate(_stats));
+    // Scoring rounds: bank the round that just ended and start the next one from here.
+    if (_roundSteps > 0 && _round + 1 < _rounds && _stats.steps + _stats.warmupSteps >= _roundSteps) {
+        _roundSum += cfg.evaluate(_stats);
+        ++_round;
+        _stats = FitnessConfig::nextRound(_stats);
+    }
+    setFitness((_roundSum + cfg.evaluate(_stats)) / (_round + 1));
     _fallen = _stats.fallen;
-    _scoringStopped = cfg.isDead(_stats);
+    // A robot that died in an earlier round is scored again in the next one.
+    _scoringStopped = cfg.isDead(_stats) && _round + 1 >= _rounds;
+}
+
+void Robot::setEpisode(const FitnessConfig& cfg, double duration) {
+    const double dt = world ? world->timeStep : 1.0 / 60.0;
+    _episodeSteps = FitnessConfig::episodeSteps(duration, dt);
+    _rounds = std::clamp(cfg.rounds, 1, FitnessConfig::kMaxRounds);
+    _roundSteps = _rounds > 1 ? _episodeSteps / _rounds : 0;
+    if (_roundSteps <= 0) _rounds = 1, _roundSteps = 0;  // episode too short to split
+    _handsOffSteps = cfg.handsOffDelay ? cfg.delaySteps(dt) : 0;
 }
 
 void Robot::finalizeScore(const FitnessConfig& cfg, double duration) {
     if (duration > 0.0) {
         const double dt = world ? world->timeStep : 1.0 / 60.0;
-        cfg.padToSteps(_stats, FitnessConfig::episodeSteps(duration, dt), dt);
+        // Only the round being scored can have ended early.
+        cfg.padToSteps(_stats, FitnessConfig::episodeSteps(duration, dt) - _round * _roundSteps, dt);
     }
-    setFitness(cfg.evaluate(_stats));
+    setFitness((_roundSum + cfg.evaluate(_stats)) / (_round + 1));
 }
 
 }  // namespace mech

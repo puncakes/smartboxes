@@ -61,6 +61,7 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
     `--screenshot-view K` (show session K), `--screenshot-skills SEL` (Skills & Sessions window with
     slot `main:skill:walk` or session `s1` selected; `-` = default)
   - `--screenshot-test K1,K2` (start a test drive, press those test keys at evenly spaced frames)
+  - `--screenshot-fitness P` (open the fitness editor; `P` = a preset to load first, e.g. `Jump`, or `-`)
 
 ## Layout (`src/`)
 | Path | Purpose |
@@ -155,6 +156,10 @@ or a scratch file when a test needs one.
 **Simulation**
 - Per-step robot state (clock, energy, cooldowns, grips, joint breaking) advances in
   `Robot::applyOutputs()`, called once per step by every loop. `ChampionReplay` never calls `updateScore()`.
+- Episode layout: call `Robot::setEpisode(fitness, duration)` after building a robot wherever it runs scored
+  episodes or replays one (never for test drives). It sets up the fitness' scoring rounds (`FitnessConfig::rounds`:
+  fresh `FitnessStats` per round, fitness = mean) and hands-off score delay (`handsOffDelay`: `think()` idles the
+  trainee). Both count steps per robot, so batched stepping gives the same result; at their defaults nothing changes.
 - Test drive (`SimulationRunner::startTest` / `refreshTest`, `BrainTemplate::buildTest`): every network frozen.
   `RobotDesign::testKeys` (JSON `testKeys`, `tk*` keys; target = skill by name, network file, or `tkAuto` = master /
   own network) and `testDefaults` (JSON `testDefaults`, `td*` keys; driver per controller while no key is active:

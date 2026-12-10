@@ -58,6 +58,8 @@ void Builder::trainTab() {
             std::string f = training.fitness.formula();
             if (training.fitness.stopScoringOnFall) f += "  [stop on fall]";
             if (training.fitness.scoreDelay > 0.0) f += "  [delay " + formatFixed(training.fitness.scoreDelay) + "s]";
+            if (training.fitness.handsOffDelay && training.fitness.scoreDelay > 0.0) f += "  [hands-off]";
+            if (training.fitness.rounds > 1) f += "  [" + std::to_string(training.fitness.rounds) + " rounds]";
             // Wrap the formula over a few lines at term boundaries.
             const double maxW = lm.rightPanelW() - lm.wPct(24);
             std::string line;

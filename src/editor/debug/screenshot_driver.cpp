@@ -30,6 +30,8 @@ void saveFramebuffer(GLFWwindow* window, const std::string& path) {
 }  // namespace
 
 void ScreenshotDriver::start(Editor& editor) {
+    // The preset first: a run started below uses it.
+    if (!fitness.empty() && fitness != "-") editor.training().fitness = FitnessConfig::preset(fitness);
     if (!testKeys.empty())
         editor.testDrive().start();
     else if (!path.empty() && autoRun)
@@ -46,6 +48,7 @@ void ScreenshotDriver::start(Editor& editor) {
         }
     }
     if (!skills.empty()) editor.slots().openSkillTrainer(skills == "-" ? "" : skills);
+    if (!fitness.empty()) editor.ui().showFitnessEditor();
     _viewPending = viewSession > 0;
 }
 

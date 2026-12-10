@@ -86,6 +86,7 @@ void applyScreenshotOptions(Editor& editor, const ScreenshotOptions& shot) {
     driver.sessions = shot.sessions;
     driver.viewSession = shot.viewSession;
     driver.skills = shot.skills;
+    driver.fitness = shot.fitness;
     // --screenshot-test K1,K2,...
     for (size_t p = 0; p < shot.testKeys.size();) {
         size_t c = shot.testKeys.find(',', p);

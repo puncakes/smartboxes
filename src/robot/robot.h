@@ -52,6 +52,11 @@ public:
     // (clock, energy, cooldowns, grips, joint breaking). Call once per physics step.
     void applyOutputs(const std::vector<double>& outputs);
 
+    // How an episode of `duration` seconds is scored: the fitness' scoring rounds and its
+    // hands-off score delay (think() then idles the trainee during the delay of each round).
+    // Call after building, wherever a robot runs scored episodes or replays one; without it
+    // (test drives) the episode is one round and the trainee always drives.
+    void setEpisode(const FitnessConfig& cfg, double duration);
     // Accumulate one step of fitness stats and refresh fitness().
     // terrain may be null (flat legacy ground assumed).
     void updateScore(const FitnessConfig& cfg, const TerrainDesign* terrain = nullptr);
@@ -166,6 +171,15 @@ private:
     double _finishDir = 1.0;  // +1: finish right of spawn, -1: left
     double _totalMass = 1.0;
     int _jointsBroken = 0;
+
+    // Episode layout (setEpisode) and where the robot is in it.
+    int _step = 0;  // control steps taken (advanced by applyOutputs)
+    int _episodeSteps = 0;
+    int _rounds = 1, _roundSteps = 0;  // _roundSteps: 0 = one round
+    int _handsOffSteps = 0;  // steps at the start of each round the trainee does not drive
+    int _round = 0;  // round being scored
+    double _roundSum = 0.0;  // fitness of the finished rounds
+    bool handsOff() const;
 
     struct RaySensorRt {
         Body* host = nullptr;

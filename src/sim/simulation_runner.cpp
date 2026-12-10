@@ -166,6 +166,7 @@ double SimulationRunner::evaluateOn(PhysicsWorld& world, const INetwork& net, co
     r.setNetwork(net.clone());
     r.setBrain(_brainTpl);
     r.buildFromDesignOffset(world, _design, terrain.spawnOffset(_design), 0, 0, terrain.finishX);
+    r.setEpisode(_config.fitness, _config.duration);
     const int steps = FitnessConfig::episodeSteps(_config.duration, _config.timeStep);
     for (int i = 0; i < steps; ++i) {
         r.think();
@@ -196,6 +197,7 @@ void SimulationRunner::rebuildFromGa() {
             r.setNetwork(_strategy->networkAt(i).clone());
             r.setBrain(_brainTpl);
             r.buildFromDesignOffset(*_worlds[s], _design, spawn, (int)i, (int)(i - _worldBegin[s]), _terrain.finishX);
+            r.setEpisode(_config.fitness, _config.duration);
             _population.push_back(std::move(r));
         }
     }
@@ -209,6 +211,7 @@ void SimulationRunner::rebuildPlayback() {
     if (_playbackNet) r.setNetwork(_playbackNet->clone());  // test drive: no trainee
     r.setBrain(_brainTpl);
     r.buildFromDesignOffset(*_worlds[0], _design, _terrain.spawnOffset(_design), 0, 0, _terrain.finishX);
+    if (!_test) r.setEpisode(_config.fitness, _config.duration);  // a test drive has no episodes
     _population.push_back(std::move(r));
     if (_test) _population[0].controller().setOverrides(_overrides);
 }

@@ -14,6 +14,8 @@ namespace {
 using ui::fitText;
 
 const char* const kDelayLabel = "Score delay (s)";
+const char* const kHandsOffLabel = "Hands-off";
+const char* const kRoundsLabel = "Rounds";
 
 bool hasTerm(const FitnessConfig& cfg, FitnessTermType t) {
     for (auto& term : cfg.terms)
@@ -128,7 +130,7 @@ FitnessEditor::Geometry FitnessEditor::build(const LayoutMetrics& lm, const Fitn
     g.widgets.push_back({Hit::StopOnFall, 0, UIRect{d.x + pad, row1Y + (btnH - cbSize) * 0.5, cbSize, cbSize}});
 
     const auto& presets = FitnessConfig::presetNames();
-    double presetW = lm.wPct(78);
+    double presetW = lm.wPct(72);
     double px = d.x + d.w - pad - presets.size() * (presetW + lm.wPct(6)) + lm.wPct(6);
     for (int i = 0; i < (int)presets.size(); ++i)
         g.widgets.push_back({Hit::Preset, i, UIRect{px + i * (presetW + lm.wPct(6)), row1Y, presetW, btnH}});
@@ -144,6 +146,12 @@ FitnessEditor::Geometry FitnessEditor::build(const LayoutMetrics& lm, const Fitn
     // Score delay field (its label is drawn to the left of it).
     bx += lm.wPct(20) + measureText(kDelayLabel, lm.fontSmall()) + lm.wPct(8);
     g.widgets.push_back({Hit::ScoreDelay, 0, UIRect{bx, row2Y + (btnH - fieldH) * 0.5, lm.wPct(56), fieldH}});
+    // What the delay is for: hands-off tick box and the number of scoring rounds (labels drawn beside them).
+    bx += lm.wPct(56) + lm.wPct(14);
+    g.widgets.push_back({Hit::HandsOff, 0, UIRect{bx, row2Y + (btnH - cbSize) * 0.5, cbSize, cbSize}});
+    bx += cbSize + lm.wPct(6) + measureText(kHandsOffLabel, lm.fontSmall()) + lm.wPct(14) +
+          measureText(kRoundsLabel, lm.fontSmall()) + lm.wPct(8);
+    g.widgets.push_back({Hit::Rounds, 0, UIRect{bx, row2Y + (btnH - fieldH) * 0.5, lm.wPct(34), fieldH}});
     g.widgets.push_back({Hit::Close, 0, UIRect{d.x + d.w - pad - bw, row2Y, bw, btnH}});
     return g;
 }
@@ -309,8 +317,22 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
                 double fs = lm.fontSmall();
                 drawText(r, w.rect.x - measureText(kDelayLabel, fs) - lm.wPct(8), w.rect.y + (w.rect.h - 7 * fs) * 0.5,
                          fs, kDelayLabel, Color{0.85, 0.86, 0.90});
-                ui::drawTextField(r, w.rect, formatFixed(cfg.scoreDelay), _editDelay ? &_edit : nullptr, lm.winH,
-                                  lm.uiScale);
+                ui::drawTextField(r, w.rect, formatFixed(cfg.scoreDelay),
+                                  _editFooter == Hit::ScoreDelay ? &_edit : nullptr, lm.winH, lm.uiScale);
+                break;
+            }
+            case Hit::HandsOff: {
+                drawTermCheckbox(r, w.rect, cfg.handsOffDelay, w.rect.contains(mx, uiY));
+                drawText(r, w.rect.x + w.rect.w + lm.wPct(6), w.rect.y + (w.rect.h - 7 * lm.fontSmall()) * 0.5,
+                         lm.fontSmall(), kHandsOffLabel, Color{0.85, 0.86, 0.90});
+                break;
+            }
+            case Hit::Rounds: {
+                double fs = lm.fontSmall();
+                drawText(r, w.rect.x - measureText(kRoundsLabel, fs) - lm.wPct(8), w.rect.y + (w.rect.h - 7 * fs) * 0.5,
+                         fs, kRoundsLabel, Color{0.85, 0.86, 0.90});
+                ui::drawTextField(r, w.rect, std::to_string(cfg.rounds), _editFooter == Hit::Rounds ? &_edit : nullptr,
+                                  lm.winH, lm.uiScale);
                 break;
             }
             case Hit::Preset:
@@ -329,9 +351,9 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
                 std::string note = editor.isSimRunning() ? "Applies on next Run / Reset" : "Applies on next Run";
                 double fs = lm.fontTiny();
                 double noteX = w.rect.x - measureText(note, fs) - lm.wPct(10);
-                double minX = d.x;  // keep clear of the score delay field
+                double minX = d.x;  // keep clear of the fields left of it
                 for (auto& o : g.widgets)
-                    if (o.hit == Hit::ScoreDelay) minX = o.rect.x + o.rect.w + lm.wPct(10);
+                    if (o.hit == Hit::Rounds) minX = o.rect.x + o.rect.w + lm.wPct(10);
                 if (noteX >= minX) drawText(r, noteX, w.rect.y + (w.rect.h - 7 * fs) * 0.5, fs, note, Theme::HintText);
                 break;
             }
@@ -352,6 +374,8 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
         switch (w.hit) {
             case Hit::StopOnFall: tipKey = "stopOnFall"; break;
             case Hit::ScoreDelay: tipKey = "scoreDelay"; break;
+            case Hit::HandsOff: tipKey = "handsOffDelay"; break;
+            case Hit::Rounds: tipKey = "rounds"; break;
             case Hit::Preset: tipKey = "preset:" + presets[w.index]; break;
             case Hit::Save: tipKey = "save"; break;
             case Hit::Load: tipKey = "load"; break;
@@ -382,16 +406,19 @@ void FitnessEditor::beginEdit(int row, int field, const FitnessConfig& cfg, bool
     _edit.begin(formatFixed(termField(t, field)), TextFilter::Numeric, selectAll);
 }
 
-void FitnessEditor::beginDelayEdit(const FitnessConfig& cfg, bool selectAll) {
+void FitnessEditor::beginFooterEdit(Hit field, const FitnessConfig& cfg, bool selectAll) {
     _editRow = -1;
-    _editDelay = true;
-    _edit.begin(formatFixed(cfg.scoreDelay), TextFilter::Numeric, selectAll);
+    _editFooter = field;
+    _edit.begin(field == Hit::Rounds ? std::to_string(cfg.rounds) : formatFixed(cfg.scoreDelay), TextFilter::Numeric,
+                selectAll);
 }
 
 void FitnessEditor::commitEdit(FitnessConfig& cfg) {
     double v;
-    if (_editDelay && evalNumber(_edit.text, v))
+    if (_editFooter == Hit::ScoreDelay && evalNumber(_edit.text, v))
         cfg.scoreDelay = std::max(0.0, v);
+    else if (_editFooter == Hit::Rounds && evalNumber(_edit.text, v))
+        cfg.rounds = (int)std::clamp(std::round(v), 1.0, (double)FitnessConfig::kMaxRounds);
     else if (_editRow >= 0 && _editRow < (int)cfg.terms.size() && evalNumber(_edit.text, v))
         termField(cfg.terms[_editRow], _editField) = v;
     // invalid input: keep old value
@@ -400,7 +427,7 @@ void FitnessEditor::commitEdit(FitnessConfig& cfg) {
 
 // Tab order: weight -> param -> param 2 (where the term has them) -> next row's weight.
 void FitnessEditor::tabEdit(FitnessConfig& cfg, int dir) {
-    if (_editDelay) {
+    if (_editFooter != Hit::None) {
         commitEdit(cfg);
         return;
     }
@@ -445,11 +472,12 @@ bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, in
                          : hit == Hit::Param  ? FieldParam
                          : hit == Hit::Param2 ? FieldParam2
                                               : -1;
-    const UIRect* delayRect = nullptr;
+    const bool footerField = hit == Hit::ScoreDelay || hit == Hit::Rounds;
+    const UIRect* footerRect = nullptr;
     for (auto& w : g.widgets)
-        if (w.hit == Hit::ScoreDelay) delayRect = &w.rect;
-    if (_editDelay && hit == Hit::ScoreDelay && delayRect) {
-        _edit.mouseDown(*delayRect, mx, lm.fontSmall(), (mods & GLFW_MOD_SHIFT) != 0);
+        if (footerField && w.hit == hit) footerRect = &w.rect;
+    if (footerRect && _editFooter == hit) {  // click inside the field being edited: move the caret
+        _edit.mouseDown(*footerRect, mx, lm.fontSmall(), (mods & GLFW_MOD_SHIFT) != 0);
         return true;
     }
     bool clickedActiveField = _editRow >= 0 && idx == _editRow && hitField == _editField;
@@ -481,9 +509,11 @@ bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, in
             break;
         }
         case Hit::StopOnFall: cfg.stopScoringOnFall = !cfg.stopScoringOnFall; break;
+        case Hit::HandsOff: cfg.handsOffDelay = !cfg.handsOffDelay; break;
         case Hit::ScoreDelay:
-            beginDelayEdit(cfg, false);
-            if (delayRect) _edit.mouseDown(*delayRect, mx, lm.fontSmall(), false);
+        case Hit::Rounds:
+            beginFooterEdit(hit, cfg, false);
+            if (footerRect) _edit.mouseDown(*footerRect, mx, lm.fontSmall(), false);
             break;
         case Hit::Preset:
             cfg = FitnessConfig::preset(FitnessConfig::presetNames()[idx]);

@@ -96,6 +96,7 @@ CliAction parseCliOptions(int argc, char** argv, CliOptions& o) {
         if (is("--screenshot-tab")) o.shot.tab = value;
         if (is("--screenshot-menu")) o.shot.menu = value;
         if (is("--screenshot-skills")) o.shot.skills = value;
+        if (is("--screenshot-fitness")) o.shot.fitness = value;
         if (is("--screenshot-test")) o.shot.testKeys = value;
         if (is("--screenshot-sessions")) o.shot.sessions = std::atoi(value);
         if (is("--screenshot-view")) o.shot.viewSession = std::atoi(value);
@@ -148,6 +149,7 @@ void printUsage() {
               << "  --screenshot-view K  View session K in the main window (halfway through)\n"
               << "  --screenshot-skills SEL  Open the Skills & Sessions window; SEL = a slot (main:skill:walk), sK "
                  "(session K) or -\n"
+              << "  --screenshot-fitness P  Open the fitness editor; P = a preset to load first (Jump) or -\n"
               << "  --screenshot-menu M  Open top menu M: file | edit | simulate | view | terrain\n"
               << "  --screenshot-test K1,K2  Start a test drive and press those test keys at evenly spaced frames\n"
               << "  --check-design F Print the design's network inputs/outputs (stderr) and its\n"
