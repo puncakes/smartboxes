@@ -104,6 +104,7 @@ std::vector<SpecieStats> GeneticAlgorithm::calcSpecieStats(int& offspringCount) 
     int specieCount = (int)specieList.size();
     std::vector<SpecieStats> specieStatsArr(specieCount);
 
+    // 1. Mean fitness of every species.
     for (int i = 0; i < specieCount; i++) {
         SpecieStats inst;
         double total = 0.0;
@@ -113,6 +114,7 @@ std::vector<SpecieStats> GeneticAlgorithm::calcSpecieStats(int& offspringCount) 
         totalMeanFitness += inst.meanFitness;
     }
 
+    // 2. Target sizes: the population shared out in proportion to mean fitness (evenly when all are 0).
     int totalTargetSizeInt = 0;
 
     if (totalMeanFitness == 0.0) {
@@ -131,6 +133,7 @@ std::vector<SpecieStats> GeneticAlgorithm::calcSpecieStats(int& offspringCount) 
         }
     }
 
+    // 3. Rounding left the total off by a few: hand out (in order) or take back (at random) the difference.
     int targetSizeDeltaInt = totalTargetSizeInt - _populationSize;
 
     if (targetSizeDeltaInt < 0) {
@@ -153,7 +156,7 @@ std::vector<SpecieStats> GeneticAlgorithm::calcSpecieStats(int& offspringCount) 
         }
     }
 
-    // ensure champ has non-zero target
+    // 4. The best genome's species always survives: give it a slot, taken from another species.
     if (_bestSpecieIdx >= 0 && _bestSpecieIdx < specieCount && specieStatsArr[_bestSpecieIdx].targetSizeInt == 0) {
         specieStatsArr[_bestSpecieIdx].targetSizeInt = 1;
         int idx = rng.nextInt(0, specieCount - 1);
@@ -161,6 +164,7 @@ std::vector<SpecieStats> GeneticAlgorithm::calcSpecieStats(int& offspringCount) 
         if (idx < specieCount && specieStatsArr[idx].targetSizeInt > 0) specieStatsArr[idx].targetSizeInt--;
     }
 
+    // 5. Per species: elites kept, offspring to make (asexual / sexual split) and size of the parent pool.
     offspringCount = 0;
     for (int i = 0; i < specieCount; i++) {
         SpecieStats& inst = specieStatsArr[i];

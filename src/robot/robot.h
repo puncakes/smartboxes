@@ -175,6 +175,26 @@ private:
     std::vector<RaySensorRt> _raySensors;
     mutable std::vector<RayVis> _rayVis;
 
+    // sensorInputs() helpers: the value of one channel (robot.cpp, "Inputs").
+    const Joint* jointAt(int i) const;  // i-th joint of the design (null if missing)
+    const SensorRt* sensorAt(int i) const;  // i-th contact sensor (null if missing)
+    double groundProbe(Vec2 from) const;
+    double jointMotionInput(const InputChannel& ch) const;
+    double thrusterInput(const InputChannel& ch) const;
+    double rayProximityInput(const InputChannel& ch) const;
+    double contactForceInput(const InputChannel& ch, double dt) const;
+    double contactSlopeInput(const InputChannel& ch) const;
+    double accelInput(const InputChannel& ch, double chestAngle, double dt) const;
+    double scannerInput(const InputChannel& ch) const;
+    double compassInput(const InputChannel& ch, Vec2 chestPos, double chestAngle) const;
+
+    // applyOutputs() helpers (robot.cpp, "Outputs"): index = the channel's item index.
+    void driveJoint(int index, double o, bool outOfEnergy);
+    void driveThruster(int index, double o, bool outOfEnergy);
+    void driveGrip(int index, double o);
+    void breakOverloadedJoints();
+    void spendEnergy(double dt);  // motors + thrust + impulses of this step against the battery
+
     void clearParts();
     void addPart(Body* b);
 };

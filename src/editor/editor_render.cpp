@@ -104,39 +104,39 @@ ShapeView viewOf(const DesignPart& p) {
                                                                                   : ShapeView::Circle;
     return ShapeView{k, p.pos, p.angle, p.width, p.height, p.radius, &p.verts};
 }
-void fillShape(Renderer& R, const ShapeView& v, double r, double g, double b, double a) {
+void fillShape(Renderer& R, const ShapeView& v, const Color& color) {
     switch (v.kind) {
-        case ShapeView::Box: R.drawBox(v.pos, v.angle, v.w, v.h, r, g, b, a); break;
-        case ShapeView::Circle: R.drawCircle(v.pos, v.r, r, g, b, a); break;
-        case ShapeView::Capsule: R.drawCapsule(v.pos, v.angle, v.w, v.h, r, g, b, a); break;
-        case ShapeView::Polygon: R.drawPolygon(v.pos, v.angle, *v.verts, r, g, b, a); break;
+        case ShapeView::Box: R.drawBox(v.pos, v.angle, v.w, v.h, color); break;
+        case ShapeView::Circle: R.drawCircle(v.pos, v.r, color); break;
+        case ShapeView::Capsule: R.drawCapsule(v.pos, v.angle, v.w, v.h, color); break;
+        case ShapeView::Polygon: R.drawPolygon(v.pos, v.angle, *v.verts, color); break;
     }
 }
-void outlineShape(Renderer& R, const ShapeView& v, double r, double g, double b, double a, double t) {
+void outlineShape(Renderer& R, const ShapeView& v, const Color& color, double t) {
     switch (v.kind) {
-        case ShapeView::Box: R.drawBoxOutline(v.pos, v.angle, v.w, v.h, r, g, b, a, t); break;
-        case ShapeView::Circle: R.drawCircleOutline(v.pos, v.r, r, g, b, a, t); break;
-        case ShapeView::Capsule: R.drawCapsuleOutline(v.pos, v.angle, v.w, v.h, r, g, b, a, t); break;
-        case ShapeView::Polygon: R.drawPolygonOutline(v.pos, v.angle, *v.verts, r, g, b, a, t); break;
+        case ShapeView::Box: R.drawBoxOutline(v.pos, v.angle, v.w, v.h, color, t); break;
+        case ShapeView::Circle: R.drawCircleOutline(v.pos, v.r, color, t); break;
+        case ShapeView::Capsule: R.drawCapsuleOutline(v.pos, v.angle, v.w, v.h, color, t); break;
+        case ShapeView::Polygon: R.drawPolygonOutline(v.pos, v.angle, *v.verts, color, t); break;
     }
 }
 }  // namespace
 
-void Editor::drawBody(const Body& b, double r, double g, double bb, double a) {
-    fillShape(_renderer, viewOf(b), r, g, bb, a);
+void Editor::drawBody(const Body& b, const Color& color) {
+    fillShape(_renderer, viewOf(b), color);
 }
-void Editor::drawBodyOutline(const Body& b, double r, double g, double bb, double a, double thickness) {
-    outlineShape(_renderer, viewOf(b), r, g, bb, a, thickness);
+void Editor::drawBodyOutline(const Body& b, const Color& color, double thickness) {
+    outlineShape(_renderer, viewOf(b), color, thickness);
 }
-void Editor::drawDesignPart(const DesignPart& p, double r, double g, double bb, double a) {
-    fillShape(_renderer, viewOf(p), r, g, bb, a);
+void Editor::drawDesignPart(const DesignPart& p, const Color& color) {
+    fillShape(_renderer, viewOf(p), color);
 }
-void Editor::drawDesignPartOutline(const DesignPart& p, double r, double g, double bb, double a, double thickness) {
-    outlineShape(_renderer, viewOf(p), r, g, bb, a, thickness);
+void Editor::drawDesignPartOutline(const DesignPart& p, const Color& color, double thickness) {
+    outlineShape(_renderer, viewOf(p), color, thickness);
 }
 
-void Editor::drawJoint(Vec2 anchorA, Vec2 anchorB, double r, double g, double bb, double a, double thickness) {
-    _renderer.drawLine(anchorA, anchorB, r, g, bb, a, thickness);
+void Editor::drawJoint(Vec2 anchorA, Vec2 anchorB, const Color& color, double thickness) {
+    _renderer.drawLine(anchorA, anchorB, color, thickness);
 }
 
 void Editor::drawThruster(Vec2 pos, Vec2 dir, double force, bool selected, double alphaMul) {
@@ -157,14 +157,14 @@ void Editor::drawThruster(Vec2 pos, Vec2 dir, double force, bool selected, doubl
     double baseR = selected ? 0.12 : 0.09;
     double baseG = selected ? 1.0 : 0.9;
     double baseB = selected ? 0.4 : 0.35;
-    _renderer.drawCircle(pos, baseR, baseG, baseB, 0.15, a);
+    _renderer.drawCircle(pos, baseR, Color{baseG, baseB, 0.15, a});
     // Scale the direction arrow by force magnitude so stronger thrusters draw longer.
     double arrowLen = 0.45 * std::min(magForce / 0.5, 1.0) + 0.15;
     Vec2 tip = pos + thrustDir * arrowLen;
-    _renderer.drawLine(pos, tip, selected ? 1.0 : 0.95, selected ? 0.4 : 0.32, 0.1, a, selected ? 3 : 2);
+    _renderer.drawLine(pos, tip, Color{selected ? 1.0 : 0.95, selected ? 0.4 : 0.32, 0.1, a}, selected ? 3 : 2);
     Vec2 side(-thrustDir.y, thrustDir.x);
-    _renderer.drawLine(tip, tip - thrustDir * 0.14 + side * 0.07, 1, 0.5, 0.1, a, 2);
-    _renderer.drawLine(tip, tip - thrustDir * 0.14 - side * 0.07, 1, 0.5, 0.1, a, 2);
+    _renderer.drawLine(tip, tip - thrustDir * 0.14 + side * 0.07, Color{1, 0.5, 0.1, a}, 2);
+    _renderer.drawLine(tip, tip - thrustDir * 0.14 - side * 0.07, Color{1, 0.5, 0.1, a}, 2);
 }
 
 void Editor::drawRobotSimDetails(const Robot& robot, double alphaMul) {
@@ -177,8 +177,8 @@ void Editor::drawRobotSimDetails(const Robot& robot, double alphaMul) {
             if (j->broken) {
                 // Snapped joint: red X where it was attached.
                 const double k = 0.09;
-                _renderer.drawLine(wa + Vec2(-k, -k), wa + Vec2(k, k), 1.0, 0.25, 0.2, ja, 2.5);
-                _renderer.drawLine(wa + Vec2(-k, k), wa + Vec2(k, -k), 1.0, 0.25, 0.2, ja, 2.5);
+                _renderer.drawLine(wa + Vec2(-k, -k), wa + Vec2(k, k), Color{1.0, 0.25, 0.2, ja}, 2.5);
+                _renderer.drawLine(wa + Vec2(-k, k), wa + Vec2(k, -k), Color{1.0, 0.25, 0.2, ja}, 2.5);
                 continue;
             }
             if (j->type == Joint::Piston || j->type == Joint::Wheel) {
@@ -188,8 +188,8 @@ void Editor::drawRobotSimDetails(const Robot& robot, double alphaMul) {
                     // Spoke shows the wheel's rotation.
                     const Vec2 c = j->b->position;
                     const double r = j->b->shape == Body::Circle ? j->b->radius * 0.8 : 0.1;
-                    _renderer.drawLine(c, c + Vec2(std::cos(j->b->angle), std::sin(j->b->angle)) * r, 0.15, 0.15, 0.18,
-                                       ja, 2.0);
+                    _renderer.drawLine(c, c + Vec2(std::cos(j->b->angle), std::sin(j->b->angle)) * r,
+                                       Color{0.15, 0.15, 0.18, ja}, 2.0);
                 }
                 continue;
             }
@@ -198,11 +198,11 @@ void Editor::drawRobotSimDetails(const Robot& robot, double alphaMul) {
                 signedColor(j->motorSpeed / j->maxMotorSpeed, lr, lg, lb);
                 la = 0.9;
             }
-            drawJoint(wa, j->b->getWorldPoint(j->localAnchorB), lr, lg, lb, la * ja, _render.jointThickness);
+            drawJoint(wa, j->b->getWorldPoint(j->localAnchorB), Color{lr, lg, lb, la * ja}, _render.jointThickness);
             if (_render.jointMotorColor)
-                _renderer.drawCircle(wa, 0.08, lr, lg, lb, ja);
+                _renderer.drawCircle(wa, 0.08, Color{lr, lg, lb, ja});
             else
-                _renderer.drawCircle(wa, 0.08, 1.0, 0.85, 0.2, ja);
+                _renderer.drawCircle(wa, 0.08, Color{1.0, 0.85, 0.2, ja});
         }
     }
     for (uint32_t ti : robot.thrusterIndexList()) {
@@ -214,22 +214,23 @@ void Editor::drawRobotSimDetails(const Robot& robot, double alphaMul) {
     if (sa > 0.0) {
         for (const Body* s : robot.sensorList()) {
             if (s->touching)
-                drawSensor(s->position, s->radius, 0.25, 0.95, 0.35, sa);
+                drawSensor(s->position, s->radius, Color{0.25, 0.95, 0.35, sa});
             else
-                drawSensor(s->position, s->radius, 0.50, 0.52, 0.58, sa);
+                drawSensor(s->position, s->radius, Color{0.50, 0.52, 0.58, sa});
         }
         // Sticky grips that are holding: bright ring around the gripping part.
         for (const Body* b : robot.grippingBodies())
-            _renderer.drawCircleOutline(b->position, 0.18, 0.3, 1.0, 0.5, sa, 3.0);
+            _renderer.drawCircleOutline(b->position, 0.18, Color{0.3, 1.0, 0.5, sa}, 3.0);
     }
     if (robot.energyEnabled()) {
         // Energy bar above the chest.
         if (const Body* c = robot.bodyById(robot.chestId())) {
             const double w = 0.6, h = 0.06, f = std::clamp(robot.energyFraction(), 0.0, 1.0);
             const Vec2 p = c->position + Vec2(0, 0.55);
-            _renderer.drawBox(p, 0, w, h, 0.12, 0.12, 0.15, 0.8 * alphaMul);
+            _renderer.drawBox(p, 0, w, h, Color{0.12, 0.12, 0.15, 0.8 * alphaMul});
             const double fr = f < 0.25 ? 1.0 : 0.3, fg = f < 0.25 ? 0.35 : 0.9;
-            if (f > 0) _renderer.drawBox(p + Vec2(-(w - w * f) * 0.5, 0), 0, w * f, h, fr, fg, 0.3, 0.95 * alphaMul);
+            if (f > 0)
+                _renderer.drawBox(p + Vec2(-(w - w * f) * 0.5, 0), 0, w * f, h, Color{fr, fg, 0.3, 0.95 * alphaMul});
         }
     }
 }
@@ -246,18 +247,18 @@ void Editor::drawSliderJoint(Vec2 anchorA, Vec2 anchorB, double axisWorldAngle, 
         for (int i = 1; i <= n; ++i) {
             const double t = (double)i / n;
             const Vec2 p = anchorA + d * t + (i < n ? side * ((i % 2) ? 0.05 : -0.05) : Vec2(0, 0));
-            _renderer.drawLine(prev, p, 0.85, 0.85, 0.4, a, 1.5);
+            _renderer.drawLine(prev, p, Color{0.85, 0.85, 0.4, a}, 1.5);
             prev = p;
         }
-        _renderer.drawCircle(anchorB, 0.05, 0.85, 0.85, 0.4, a);
+        _renderer.drawCircle(anchorB, 0.05, Color{0.85, 0.85, 0.4, a});
         return;
     }
     const double ang = std::atan2(dir.y, dir.x);
     const Vec2 mid = (anchorA + anchorB) * 0.5;
     const double len = std::max(0.08, (anchorB - anchorA).length());
-    _renderer.drawBox(anchorA + dir * 0.0, ang, 0.22, 0.1, 0.45, 0.5, 0.6, 0.85 * a);  // sleeve
-    _renderer.drawBox(mid, ang, len, 0.045, 0.85, 0.85, 0.9, a);  // rod
-    _renderer.drawCircle(anchorB, 0.045, 0.95, 0.8, 0.3, a);
+    _renderer.drawBox(anchorA + dir * 0.0, ang, 0.22, 0.1, Color{0.45, 0.5, 0.6, 0.85 * a});  // sleeve
+    _renderer.drawBox(mid, ang, len, 0.045, Color{0.85, 0.85, 0.9, a});  // rod
+    _renderer.drawCircle(anchorB, 0.045, Color{0.95, 0.8, 0.3, a});
 }
 
 void Editor::queueRobotShadow(const Robot& robot, double alphaMul) {
@@ -368,11 +369,11 @@ void Editor::drawRobotBodies(const Robot& robot, bool highlight, double alphaMul
             g = lum * 0.45 + 0.08;
             bb = lum * 0.45 + 0.08;
         }
-        drawBody(*b, r, g, bb, a);
+        drawBody(*b, Color{r, g, bb, a});
         if (_render.outlines) {
             double orr = std::min(1.0, r * 0.5 + 0.5), og = std::min(1.0, g * 0.5 + 0.5),
                    ob = std::min(1.0, bb * 0.5 + 0.5);
-            drawBodyOutline(*b, orr, og, ob, a, _render.outlineThickness);
+            drawBodyOutline(*b, Color{orr, og, ob, a}, _render.outlineThickness);
         }
     }
 }
@@ -385,12 +386,12 @@ void Editor::drawRobotOverlays(const Robot& robot, double alphaMul) {
             Vec2 d = tip - p;
             double len = std::sqrt(d.x * d.x + d.y * d.y);
             double a = 0.9 * alphaMul;
-            _renderer.drawLine(p, tip, 0.3, 0.9, 1.0, a, 2.0);
+            _renderer.drawLine(p, tip, Color{0.3, 0.9, 1.0, a}, 2.0);
             if (len > 0.05) {
                 Vec2 u = d * (1.0 / len), side(-u.y, u.x);
                 double h = std::min(0.12, len * 0.4);
-                _renderer.drawLine(tip, tip - u * h + side * h * 0.5, 0.3, 0.9, 1.0, a, 2.0);
-                _renderer.drawLine(tip, tip - u * h - side * h * 0.5, 0.3, 0.9, 1.0, a, 2.0);
+                _renderer.drawLine(tip, tip - u * h + side * h * 0.5, Color{0.3, 0.9, 1.0, a}, 2.0);
+                _renderer.drawLine(tip, tip - u * h - side * h * 0.5, Color{0.3, 0.9, 1.0, a}, 2.0);
             }
         }
     }
@@ -405,9 +406,9 @@ void Editor::drawRobotOverlays(const Robot& robot, double alphaMul) {
         if (m > 1e-9) {
             c = c * (1.0 / m);
             double a = alphaMul, k = 0.14;
-            _renderer.drawCircleOutline(c, k * 0.7, 1.0, 0.4, 0.9, a, 1.5);
-            _renderer.drawLine(c + Vec2(-k, 0), c + Vec2(k, 0), 1.0, 0.4, 0.9, a, 1.5);
-            _renderer.drawLine(c + Vec2(0, -k), c + Vec2(0, k), 1.0, 0.4, 0.9, a, 1.5);
+            _renderer.drawCircleOutline(c, k * 0.7, Color{1.0, 0.4, 0.9, a}, 1.5);
+            _renderer.drawLine(c + Vec2(-k, 0), c + Vec2(k, 0), Color{1.0, 0.4, 0.9, a}, 1.5);
+            _renderer.drawLine(c + Vec2(0, -k), c + Vec2(0, k), Color{1.0, 0.4, 0.9, a}, 1.5);
         }
     }
 }
@@ -440,11 +441,12 @@ void Editor::drawRaySensorGizmo(const DesignRaySensor& s, bool selected, double 
     for (int i = 0; i < s.count; ++i) {
         double a = s.rayAngle(i, part->angle);
         Vec2 end = origin + Vec2(std::cos(a), std::sin(a)) * s.range;
-        _renderer.drawLine(origin, end, 0.3, 0.85, 0.95, (selected ? 0.9 : 0.45) * alpha, selected ? 1.5 : 1.0);
-        _renderer.drawCircle(end, 0.03, 0.3, 0.85, 0.95, (selected ? 0.9 : 0.5) * alpha);
+        _renderer.drawLine(origin, end, Color{0.3, 0.85, 0.95, (selected ? 0.9 : 0.45) * alpha}, selected ? 1.5 : 1.0);
+        _renderer.drawCircle(end, 0.03, Color{0.3, 0.85, 0.95, (selected ? 0.9 : 0.5) * alpha});
     }
-    _renderer.drawCircle(origin, 0.07, selected ? 1.0 : 0.3, selected ? 0.45 : 0.85, selected ? 0.2 : 0.95, alpha);
-    _renderer.drawCircle(origin, 0.03, 0.1, 0.1, 0.12, alpha);
+    _renderer.drawCircle(origin, 0.07,
+                         Color{selected ? 1.0 : 0.3, selected ? 0.45 : 0.85, selected ? 0.2 : 0.95, alpha});
+    _renderer.drawCircle(origin, 0.03, Color{0.1, 0.1, 0.12, alpha});
 }
 
 void Editor::drawScannerGizmo(const DesignScanner& s, bool selected, double alpha) {
@@ -456,13 +458,13 @@ void Editor::drawScannerGizmo(const DesignScanner& s, bool selected, double alph
         const double x = origin.x + s.startAhead + k * s.spacing;
         const Vec2 top(x, origin.y + s.range);
         for (double t = 0; t < 2.0 * s.range; t += 0.12)
-            _renderer.drawLine(top - Vec2(0, t), top - Vec2(0, std::min(2.0 * s.range, t + 0.06)), cr, cg, cb,
-                               (selected ? 0.8 : 0.4) * alpha, 1.0);
-        _renderer.drawLine(Vec2(x - 0.04, origin.y), Vec2(x + 0.04, origin.y), cr, cg, cb, alpha, 1.5);
+            _renderer.drawLine(top - Vec2(0, t), top - Vec2(0, std::min(2.0 * s.range, t + 0.06)),
+                               Color{cr, cg, cb, (selected ? 0.8 : 0.4) * alpha}, 1.0);
+        _renderer.drawLine(Vec2(x - 0.04, origin.y), Vec2(x + 0.04, origin.y), Color{cr, cg, cb, alpha}, 1.5);
     }
-    _renderer.drawLine(origin, Vec2(origin.x + s.startAhead, origin.y), cr, cg, cb, 0.6 * alpha, 1.0);
-    _renderer.drawBox(origin, 0, 0.12, 0.12, cr, cg, cb, alpha);
-    _renderer.drawBox(origin, 0, 0.05, 0.05, 0.1, 0.1, 0.12, alpha);
+    _renderer.drawLine(origin, Vec2(origin.x + s.startAhead, origin.y), Color{cr, cg, cb, 0.6 * alpha}, 1.0);
+    _renderer.drawBox(origin, 0, 0.12, 0.12, Color{cr, cg, cb, alpha});
+    _renderer.drawBox(origin, 0, 0.05, 0.05, Color{0.1, 0.1, 0.12, alpha});
 }
 
 void Editor::drawRobotRays(const Robot& robot, double alphaMul) {
@@ -476,21 +478,22 @@ void Editor::drawRobotRays(const Robot& robot, double alphaMul) {
         if (len < 1e-6) continue;
         const Vec2 u = d * (1.0 / len);
         for (double t = 0; t < len; t += dash * 2)
-            _renderer.drawLine(v.from + u * t, v.from + u * std::min(len, t + dash), 0.7, 0.5, 1.0, 0.45 * ra, 1.0);
-        if (v.hit) _renderer.drawBox(v.to, 0, 0.12, 0.025, 0.8, 0.55, 1.0, ra);
+            _renderer.drawLine(v.from + u * t, v.from + u * std::min(len, t + dash), Color{0.7, 0.5, 1.0, 0.45 * ra},
+                               1.0);
+        if (v.hit) _renderer.drawBox(v.to, 0, 0.12, 0.025, Color{0.8, 0.55, 1.0, ra});
     }
     for (const auto& v : robot.rayVis()) {
         // Colour by proximity: far/no hit = dim cyan, near = orange.
         double p = v.proximity;
-        _renderer.drawLine(v.from, v.to, 0.3 + 0.7 * p, 0.85 - 0.3 * p, 0.95 - 0.75 * p, (v.hit ? 0.85 : 0.3) * ra,
-                           1.2);
-        if (v.hit) _renderer.drawCircle(v.to, 0.04, 1.0, 0.55, 0.2, ra);
+        _renderer.drawLine(v.from, v.to,
+                           Color{0.3 + 0.7 * p, 0.85 - 0.3 * p, 0.95 - 0.75 * p, (v.hit ? 0.85 : 0.3) * ra}, 1.2);
+        if (v.hit) _renderer.drawCircle(v.to, 0.04, Color{1.0, 0.55, 0.2, ra});
     }
 }
 
-void Editor::drawSensor(Vec2 pos, double radius, double r, double g, double bb, double a) {
-    _renderer.drawCircle(pos, radius, r, g, bb, a);
-    _renderer.drawCircle(pos, 0.05, 0.15, 0.15, 0.18, a);
+void Editor::drawSensor(Vec2 pos, double radius, const Color& color) {
+    _renderer.drawCircle(pos, radius, color);
+    _renderer.drawCircle(pos, 0.05, Color{0.15, 0.15, 0.18, color.a});
 }
 
 void Editor::renderWorld() {
@@ -522,7 +525,7 @@ void Editor::renderWorld() {
     // are drawn between them, half way across the walkway (2.5D look), so the
     // floor's front hides anything pushed into it. The design uses designXf (the
     // mouse maps through its inverse); its editing overlays go on top of the front.
-    _renderer.drawTerrainBack(terrain, _camY - _camHalfH, 0.22, 0.25, 0.30, groundA);
+    _renderer.drawTerrainBack(terrain, _camY - _camHalfH, Color{0.22, 0.25, 0.30, groundA});
     _mainActorXf = _simRunner.isRunning() ? _renderer.actorTransform() : designXf();
     auto drawTerrainFront = [&] {
         _renderer.drawTerrainFront(terrain, _camY - _camHalfH, groundA);
@@ -555,7 +558,7 @@ void Editor::renderWorld() {
 
         if (_trail.size() >= 2) {
             std::vector<Vec2> pts(_trail.begin(), _trail.end());
-            _renderer.drawPolyline(pts, 1.0, 0.85, 0.25, 0.0, 0.9, 2.0);
+            _renderer.drawPolyline(pts, Color{1.0, 0.85, 0.25}, 0.0, 0.9, 2.0);
         }
         _renderer.endActors();
         drawTerrainFront();  // front faces stay in front of the robots
@@ -590,13 +593,13 @@ void Editor::renderWorld() {
                 g = 0.65;
                 bb = 0.85;
             }
-            drawDesignPart(p, r, g, bb, a);
+            drawDesignPart(p, Color{r, g, bb, a});
             if (_render.outlines) {
                 double orr = std::min(1.0, r * 0.5 + 0.5), og = std::min(1.0, g * 0.5 + 0.5),
                        ob = std::min(1.0, bb * 0.5 + 0.5);
-                drawDesignPartOutline(p, orr, og, ob, a, _render.outlineThickness);
+                drawDesignPartOutline(p, Color{orr, og, ob, a}, _render.outlineThickness);
             }
-            _renderer.drawCircle(p.pos, 0.05, 0.15, 0.15, 0.18, a);
+            _renderer.drawCircle(p.pos, 0.05, Color{0.15, 0.15, 0.18, a});
         }
         const double jointA = _render.alpha(RenderLayer::Joints);
         for (auto& j : _design.joints) {
@@ -612,12 +615,12 @@ void Editor::renderWorld() {
                 lg = 0.85;
                 lb = 0.2;
             }
-            drawJoint(pa->pos, pb->pos, lr, lg, lb, 0.7 * a,
+            drawJoint(pa->pos, pb->pos, Color{lr, lg, lb, 0.7 * a},
                       sel ? std::max(3.0, _render.jointThickness) : _render.jointThickness);
-            _renderer.drawCircle(j.anchor, sel ? 0.14 : 0.10, sel ? 1.0 : 0.85, sel ? 0.88 : 0.85, sel ? 0.15 : 0.25,
-                                 a);
-            _renderer.drawLine(j.anchor + Vec2(-0.08, -0.08), j.anchor + Vec2(0.08, 0.08), 0.1, 0.1, 0.12, a, 1);
-            _renderer.drawLine(j.anchor + Vec2(-0.08, 0.08), j.anchor + Vec2(0.08, -0.08), 0.1, 0.1, 0.12, a, 1);
+            _renderer.drawCircle(j.anchor, sel ? 0.14 : 0.10,
+                                 Color{sel ? 1.0 : 0.85, sel ? 0.88 : 0.85, sel ? 0.15 : 0.25, a});
+            _renderer.drawLine(j.anchor + Vec2(-0.08, -0.08), j.anchor + Vec2(0.08, 0.08), Color{0.1, 0.1, 0.12, a}, 1);
+            _renderer.drawLine(j.anchor + Vec2(-0.08, 0.08), j.anchor + Vec2(0.08, -0.08), Color{0.1, 0.1, 0.12, a}, 1);
             if (j.type != DesignJoint::Type::Hinge) {
                 // Slide axis with stroke / travel ticks.
                 const double ang = pa->angle + j.axisAngle;
@@ -626,22 +629,22 @@ void Editor::renderWorld() {
                              hi = std::max(j.lowerTranslation, j.upperTranslation);
                 const double cr = j.type == DesignJoint::Type::Wheel ? 0.85 : 0.4, cg = 0.85,
                              cb = j.type == DesignJoint::Type::Wheel ? 0.4 : 1.0;
-                _renderer.drawLine(j.anchor + dir * lo, j.anchor + dir * hi, cr, cg, cb, a, sel ? 3.0 : 2.0);
+                _renderer.drawLine(j.anchor + dir * lo, j.anchor + dir * hi, Color{cr, cg, cb, a}, sel ? 3.0 : 2.0);
                 for (double t : {lo, hi})
-                    _renderer.drawLine(j.anchor + dir * t - side * 0.06, j.anchor + dir * t + side * 0.06, cr, cg, cb,
-                                       a, 2.0);
+                    _renderer.drawLine(j.anchor + dir * t - side * 0.06, j.anchor + dir * t + side * 0.06,
+                                       Color{cr, cg, cb, a}, 2.0);
                 const Vec2 tip = j.anchor + dir * (hi + 0.12);
-                _renderer.drawLine(j.anchor + dir * hi, tip, cr, cg, cb, a, 1.5);
-                _renderer.drawLine(tip, tip - dir * 0.06 + side * 0.04, cr, cg, cb, a, 1.5);
-                _renderer.drawLine(tip, tip - dir * 0.06 - side * 0.04, cr, cg, cb, a, 1.5);
+                _renderer.drawLine(j.anchor + dir * hi, tip, Color{cr, cg, cb, a}, 1.5);
+                _renderer.drawLine(tip, tip - dir * 0.06 + side * 0.04, Color{cr, cg, cb, a}, 1.5);
+                _renderer.drawLine(tip, tip - dir * 0.06 - side * 0.04, Color{cr, cg, cb, a}, 1.5);
             }
-            if (j.breakForce > 0.0) _renderer.drawCircleOutline(j.anchor, 0.17, 1.0, 0.35, 0.25, 0.7 * a, 1.0);
+            if (j.breakForce > 0.0) _renderer.drawCircleOutline(j.anchor, 0.17, Color{1.0, 0.35, 0.25, 0.7 * a}, 1.0);
         }
         if ((_tool == Tool::AddJoint || _tool == Tool::AddPiston || _tool == Tool::AddWheel) && _jointFirstBody != -1) {
             auto* p = _design.findPart(_jointFirstBody);
             if (p) {
-                _renderer.drawCircle(p->pos, p->boundRadius() * 1.05, 0.2, 1.0, 0.4, 0.6);
-                _renderer.drawLine(p->pos, _lastWorldPos, 0.2, 1.0, 0.4, 0.7, 2.0);
+                _renderer.drawCircle(p->pos, p->boundRadius() * 1.05, Color{0.2, 1.0, 0.4, 0.6});
+                _renderer.drawLine(p->pos, _lastWorldPos, Color{0.2, 1.0, 0.4, 0.7}, 2.0);
             }
         }
         for (auto& t : _design.thrusters) {
@@ -664,14 +667,14 @@ void Editor::renderWorld() {
                     const double aa = base - t.gimbalRange + 2.0 * t.gimbalRange * k / 16;
                     arc.push_back(wPos + Vec2(std::cos(aa), std::sin(aa)) * 0.35);
                 }
-                _renderer.drawPolyline(arc, 1.0, 0.6, 0.2, 0.8 * ta, 0.8 * ta, 1.5);
+                _renderer.drawPolyline(arc, Color{1.0, 0.6, 0.2}, 0.8 * ta, 0.8 * ta, 1.5);
             }
             if (ta > 0.0 && t.mode == DesignThruster::Mode::Impulse) {
                 // Jump pad: double bar across the nozzle.
                 const Vec2 d = wDir.normalized(), side(-d.y, d.x);
                 for (double off : {0.05, 0.1})
-                    _renderer.drawLine(wPos - d * off - side * 0.1, wPos - d * off + side * 0.1, 1.0, 0.85, 0.2, ta,
-                                       2.0);
+                    _renderer.drawLine(wPos - d * off - side * 0.1, wPos - d * off + side * 0.1,
+                                       Color{1.0, 0.85, 0.2, ta}, 2.0);
             }
         }
         const double sensorA = _render.alpha(RenderLayer::Sensors);
@@ -684,7 +687,7 @@ void Editor::renderWorld() {
             double c = std::cos(part->angle), s2 = std::sin(part->angle);
             Vec2 wOff(s.localOffset.x * c - s.localOffset.y * s2, s.localOffset.x * s2 + s.localOffset.y * c);
             Vec2 wPos = part->pos + wOff;
-            drawSensor(wPos, s.radius, sel ? 1.0 : 0.9, sel ? 0.4 : 0.65, 0.2, a);
+            drawSensor(wPos, s.radius, Color{sel ? 1.0 : 0.9, sel ? 0.4 : 0.65, 0.2, a});
         }
         const double rayA = _render.alpha(RenderLayer::VisionRays);
         for (auto& rs : _design.raySensors) {
@@ -710,12 +713,12 @@ void Editor::renderWorld() {
             Vec2 w2 = screenToWorld(_selectEndScreen.x, _selectEndScreen.y);
             double minX = std::min(w1.x, w2.x), maxX = std::max(w1.x, w2.x);
             double minY = std::min(w1.y, w2.y), maxY = std::max(w1.y, w2.y);
-            _renderer.drawLine(Vec2(minX, minY), Vec2(maxX, minY), 0.2, 0.7, 1.0, 0.9, 2);
-            _renderer.drawLine(Vec2(maxX, minY), Vec2(maxX, maxY), 0.2, 0.7, 1.0, 0.9, 2);
-            _renderer.drawLine(Vec2(maxX, maxY), Vec2(minX, maxY), 0.2, 0.7, 1.0, 0.9, 2);
-            _renderer.drawLine(Vec2(minX, maxY), Vec2(minX, minY), 0.2, 0.7, 1.0, 0.9, 2);
+            _renderer.drawLine(Vec2(minX, minY), Vec2(maxX, minY), Color{0.2, 0.7, 1.0, 0.9}, 2);
+            _renderer.drawLine(Vec2(maxX, minY), Vec2(maxX, maxY), Color{0.2, 0.7, 1.0, 0.9}, 2);
+            _renderer.drawLine(Vec2(maxX, maxY), Vec2(minX, maxY), Color{0.2, 0.7, 1.0, 0.9}, 2);
+            _renderer.drawLine(Vec2(minX, maxY), Vec2(minX, minY), Color{0.2, 0.7, 1.0, 0.9}, 2);
             Vec2 center((minX + maxX) * 0.5, (minY + maxY) * 0.5);
-            _renderer.drawBox(center, 0, maxX - minX, maxY - minY, 0.2, 0.5, 0.9, 0.08);
+            _renderer.drawBox(center, 0, maxX - minX, maxY - minY, Color{0.2, 0.5, 0.9, 0.08});
         }
         // Terrain editing: the grid matches terrain vertices (raw world), so leave design space first.
         if (_terrainEdit) _renderer.endActors();
@@ -732,13 +735,13 @@ void Editor::renderWorld() {
             double startX = std::floor(left2), endX = std::ceil(right2);
             for (double gx = startX; gx <= endX; gx += 1.0) {
                 if (std::fabs(gx) < 0.01) continue;
-                _renderer.drawLine(Vec2(gx, bottom2), Vec2(gx, top2), 1, 1, 1, 0.04 * gridA, 1);
+                _renderer.drawLine(Vec2(gx, bottom2), Vec2(gx, top2), Color{1, 1, 1, 0.04 * gridA}, 1);
             }
             double startY = std::floor(bottom2), endY = std::ceil(top2);
             for (double gy = startY; gy <= endY; gy += 1.0)
-                _renderer.drawLine(Vec2(left2, gy), Vec2(right2, gy), 1, 1, 1, 0.04 * gridA, 1);
-            _renderer.drawLine(Vec2(0, bottom2), Vec2(0, top2), 0.9, 0.3, 0.3, 0.25 * gridA, 1);
-            _renderer.drawLine(Vec2(left2, 0), Vec2(right2, 0), 0.3, 0.9, 0.4, 0.25 * gridA, 1);
+                _renderer.drawLine(Vec2(left2, gy), Vec2(right2, gy), Color{1, 1, 1, 0.04 * gridA}, 1);
+            _renderer.drawLine(Vec2(0, bottom2), Vec2(0, top2), Color{0.9, 0.3, 0.3, 0.25 * gridA}, 1);
+            _renderer.drawLine(Vec2(left2, 0), Vec2(right2, 0), Color{0.3, 0.9, 0.4, 0.25 * gridA}, 1);
         }
         if (!_terrainEdit) _renderer.endActors();
         if (_terrainEdit) drawTerrainEditOverlay();

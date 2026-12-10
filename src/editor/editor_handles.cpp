@@ -24,14 +24,14 @@ constexpr double kHovR = 0.45, kHovG = 0.9, kHovB = 1.0;
 
 // Round rotate handle with a small curved-arrow glyph.
 void drawRotateGlyph(Renderer& r, Vec2 pos, double s, double cr, double cg, double cb) {
-    r.drawCircle(pos, s * 1.1, 0.07, 0.08, 0.10, 1.0);
-    r.drawCircleOutline(pos, s * 1.1, cr, cg, cb, 1.0, 2.0);
+    r.drawCircle(pos, s * 1.1, Color{0.07, 0.08, 0.10, 1.0});
+    r.drawCircleOutline(pos, s * 1.1, Color{cr, cg, cb, 1.0}, 2.0);
     std::vector<Vec2> glyph;
     for (int k = 0; k <= 8; ++k) {
         const double a = 0.6 + 4.2 * k / 8.0;
         glyph.push_back(pos + Vec2(std::cos(a), std::sin(a)) * (s * 0.55));
     }
-    r.drawPolyline(glyph, cr, cg, cb, 1.0, 1.0, 1.5);
+    r.drawPolyline(glyph, Color{cr, cg, cb}, 1.0, 1.0, 1.5);
 }
 
 Vec2 attachWorld(const DesignPart& part, Vec2 localOffset) {
@@ -57,7 +57,7 @@ void dashedLine(Renderer& r, Vec2 a, Vec2 b, double dash, double cr, double cg, 
     if (len < 1e-9 || dash <= 0) return;
     const Vec2 d = (b - a) * (1.0 / len);
     for (double t = 0; t < len; t += dash * 2.0)
-        r.drawLine(a + d * t, a + d * std::min(len, t + dash), cr, cg, cb, ca, 1.5);
+        r.drawLine(a + d * t, a + d * std::min(len, t + dash), Color{cr, cg, cb, ca}, 1.5);
 }
 }  // namespace
 
@@ -565,37 +565,37 @@ void Editor::drawHoverHighlight() {
         case SelType::Part: {
             auto* p = _design.findPart(id);
             if (!p) return;
-            drawDesignPart(*p, kHovR, kHovG, kHovB, 0.15);
-            drawDesignPartOutline(*p, kHovR, kHovG, kHovB, 1.0, 2.5);
+            drawDesignPart(*p, Color{kHovR, kHovG, kHovB, 0.15});
+            drawDesignPartOutline(*p, Color{kHovR, kHovG, kHovB, 1.0}, 2.5);
             break;
         }
         case SelType::Joint:
             if (auto* j = _design.findJoint(id))
-                _renderer.drawCircleOutline(j->anchor, 0.14 + ring, kHovR, kHovG, kHovB, 1.0, 2.5);
+                _renderer.drawCircleOutline(j->anchor, 0.14 + ring, Color{kHovR, kHovG, kHovB, 1.0}, 2.5);
             break;
         case SelType::Thruster:
             if (auto* th = _design.findThruster(id))
                 if (auto* part = _design.findPart(th->body))
-                    _renderer.drawCircleOutline(attachWorld(*part, th->localOffset), 0.12 + ring, kHovR, kHovG, kHovB,
-                                                1.0, 2.5);
+                    _renderer.drawCircleOutline(attachWorld(*part, th->localOffset), 0.12 + ring,
+                                                Color{kHovR, kHovG, kHovB, 1.0}, 2.5);
             break;
         case SelType::Sensor:
             if (auto* s = _design.findSensor(id))
                 if (auto* part = _design.findPart(s->body))
-                    _renderer.drawCircleOutline(attachWorld(*part, s->localOffset), s->radius + ring, kHovR, kHovG,
-                                                kHovB, 1.0, 2.5);
+                    _renderer.drawCircleOutline(attachWorld(*part, s->localOffset), s->radius + ring,
+                                                Color{kHovR, kHovG, kHovB, 1.0}, 2.5);
             break;
         case SelType::RaySensor:
             if (auto* s = _design.findRaySensor(id))
                 if (auto* part = _design.findPart(s->body))
-                    _renderer.drawCircleOutline(attachWorld(*part, s->localOffset), 0.1 + ring, kHovR, kHovG, kHovB,
-                                                1.0, 2.5);
+                    _renderer.drawCircleOutline(attachWorld(*part, s->localOffset), 0.1 + ring,
+                                                Color{kHovR, kHovG, kHovB, 1.0}, 2.5);
             break;
         case SelType::Scanner:
             if (auto* s = _design.findScanner(id))
                 if (auto* part = _design.findPart(s->body))
-                    _renderer.drawCircleOutline(attachWorld(*part, s->localOffset), 0.1 + ring, kHovR, kHovG, kHovB,
-                                                1.0, 2.5);
+                    _renderer.drawCircleOutline(attachWorld(*part, s->localOffset), 0.1 + ring,
+                                                Color{kHovR, kHovG, kHovB, 1.0}, 2.5);
             break;
         case SelType::Subsystem: drawSubsystemItems(id, 0.6); break;
         default: break;
@@ -626,10 +626,10 @@ void Editor::drawThrusterHandle() {
                 arc.push_back(base + Vec2(std::cos(a), std::sin(a)) * rad);
             }
             dashedLine(_renderer, base, base + Vec2(std::cos(aStart), std::sin(aStart)) * rad, 5.0 * wpp, 1, 1, 1, 0.5);
-            _renderer.drawPolyline(arc, 1.0, 0.85, 0.2, 0.9, 0.9, 2.0);
+            _renderer.drawPolyline(arc, Color{1.0, 0.85, 0.2}, 0.9, 0.9, 2.0);
         }
     }
-    _renderer.drawLine(tip, h, 1, 0.95, 0.3, 0.8, 1.5);
+    _renderer.drawLine(tip, h, Color{1, 0.95, 0.3, 0.8}, 1.5);
     const double s = kHandlePx * wpp * (hot ? 1.3 : 1.0);
     drawRotateGlyph(_renderer, h, s, hot ? 1.0 : 0.3, 0.85, hot ? 0.2 : 0.95);
 }
@@ -668,9 +668,9 @@ void Editor::drawParentLinks() {
     auto link = [&](int partId, double r, double g, double b) {
         const DesignPart* p = _design.findPart(partId);
         if (!p) return;
-        drawDesignPartOutline(*p, r, g, b, 0.95, 2.5);
+        drawDesignPartOutline(*p, Color{r, g, b, 0.95}, 2.5);
         dashedLine(_renderer, at, p->pos, dash, r, g, b, 0.9);
-        _renderer.drawCircle(p->pos, 0.045, r, g, b, 1.0);
+        _renderer.drawCircle(p->pos, 0.045, Color{r, g, b, 1.0});
     };
     link(parent, 1.0, 0.6, 0.15);  // parent (A / host): orange
     if (child >= 0) link(child, 0.3, 0.85, 1.0);  // child (B): cyan
@@ -697,7 +697,7 @@ void Editor::drawJointAxisHandle() {
             }
             dashedLine(_renderer, anchor, anchor + Vec2(std::cos(aStart), std::sin(aStart)) * rad, 5.0 * wpp, 1, 1, 1,
                        0.5);
-            _renderer.drawPolyline(arc, 1.0, 0.85, 0.2, 0.9, 0.9, 2.0);
+            _renderer.drawPolyline(arc, Color{1.0, 0.85, 0.2}, 0.9, 0.9, 2.0);
         }
     }
     const double s = kHandlePx * wpp * (hot ? 1.3 : 1.0);
@@ -729,13 +729,13 @@ void Editor::drawPartHandles() {
             for (auto& v : c) v = p0.pos + v.rotated(p0.angle);
             for (int i = 0; i < 4; ++i) dashedLine(_renderer, c[i], c[(i + 1) % 4], dash, 1.0, 1.0, 1.0, 0.45);
         } else if (p0.shape != DesignPart::Circle) {
-            drawDesignPartOutline(p0, 1.0, 1.0, 1.0, 0.45, 1.5);
+            drawDesignPartOutline(p0, Color{1.0, 1.0, 1.0, 0.45}, 1.5);
         } else {
             const int n = 48;
             for (int i = 0; i < n; i += 2) {
                 const double a0 = 2.0 * M_PI * i / n, a1 = 2.0 * M_PI * (i + 1) / n;
                 _renderer.drawLine(p0.pos + Vec2(std::cos(a0), std::sin(a0)) * p0.radius,
-                                   p0.pos + Vec2(std::cos(a1), std::sin(a1)) * p0.radius, 1, 1, 1, 0.45, 1.5);
+                                   p0.pos + Vec2(std::cos(a1), std::sin(a1)) * p0.radius, Color{1, 1, 1, 0.45}, 1.5);
             }
         }
     } else if (_leftDown && _dragMode == DragMode::Rotate) {
@@ -750,12 +750,13 @@ void Editor::drawPartHandles() {
             arc.push_back(p0.pos + Vec2(std::cos(a), std::sin(a)) * rad);
         }
         dashedLine(_renderer, p0.pos, p0.pos + Vec2(std::cos(aStart), std::sin(aStart)) * rad, 5.0 * wpp, 1, 1, 1, 0.5);
-        _renderer.drawLine(p0.pos, p0.pos + Vec2(std::cos(aEnd), std::sin(aEnd)) * rad, 1.0, 0.85, 0.2, 0.9, 1.5);
-        _renderer.drawPolyline(arc, 1.0, 0.85, 0.2, 0.9, 0.9, 2.0);
+        _renderer.drawLine(p0.pos, p0.pos + Vec2(std::cos(aEnd), std::sin(aEnd)) * rad, Color{1.0, 0.85, 0.2, 0.9},
+                           1.5);
+        _renderer.drawPolyline(arc, Color{1.0, 0.85, 0.2}, 0.9, 0.9, 2.0);
     }
 
     // Selection outline.
-    drawDesignPartOutline(*p, 1, 0.95, 0.3, 1, 2);
+    drawDesignPartOutline(*p, Color{1, 0.95, 0.3, 1}, 2);
 
     auto handles = partHandles(*p);
     const int active =
@@ -764,7 +765,7 @@ void Editor::drawPartHandles() {
     for (auto& h : handles)
         if (h.kind == HandleKind::Rotate) {
             const double top = partTopExtent(*p);
-            _renderer.drawLine(p->pos + Vec2(0, top).rotated(p->angle), h.world, 1, 0.95, 0.3, 0.8, 1.5);
+            _renderer.drawLine(p->pos + Vec2(0, top).rotated(p->angle), h.world, Color{1, 0.95, 0.3, 0.8}, 1.5);
         }
     for (const PartHandle& h : handles) {
         const bool hot = h.id == active;
@@ -773,12 +774,12 @@ void Editor::drawPartHandles() {
         if (h.kind == HandleKind::Rotate) {
             drawRotateGlyph(_renderer, h.world, s, r, g, b);
         } else if (h.kind == HandleKind::Vertex) {
-            _renderer.drawCircle(h.world, s * 1.1, 0.07, 0.08, 0.10, 1.0);
-            _renderer.drawCircleOutline(h.world, s * 1.1, hot ? 1.0 : 0.95, hot ? 0.85 : 0.5, hot ? 0.2 : 0.9, 1.0,
-                                        hot ? 2.5 : 1.5);
+            _renderer.drawCircle(h.world, s * 1.1, Color{0.07, 0.08, 0.10, 1.0});
+            _renderer.drawCircleOutline(
+                h.world, s * 1.1, Color{hot ? 1.0 : 0.95, hot ? 0.85 : 0.5, hot ? 0.2 : 0.9, 1.0}, hot ? 2.5 : 1.5);
         } else {
-            _renderer.drawBox(h.world, p->angle, s * 2, s * 2, 0.07, 0.08, 0.10, 1.0);
-            _renderer.drawBoxOutline(h.world, p->angle, s * 2, s * 2, r, g, b, 1.0, hot ? 2.5 : 1.5);
+            _renderer.drawBox(h.world, p->angle, s * 2, s * 2, Color{0.07, 0.08, 0.10, 1.0});
+            _renderer.drawBoxOutline(h.world, p->angle, s * 2, s * 2, Color{r, g, b, 1.0}, hot ? 2.5 : 1.5);
         }
     }
 }

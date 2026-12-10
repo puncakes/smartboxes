@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 #include "mech_math.h"
+#include "render/color.h"
 #include "evolution/evolution_config.h"
 #include "editor/editor_types.h"
 
@@ -10,12 +11,6 @@ namespace mech {
 // ---------------------------------------------------------------------------
 // Geometry helpers for UI
 // ---------------------------------------------------------------------------
-// RGBA colour, components 0..1.
-struct Color {
-    double r = 0, g = 0, b = 0, a = 1.0;
-    constexpr Color withAlpha(double alpha) const { return Color{r, g, b, alpha}; }
-};
-
 struct UIRect {
     double x = 0, y = 0, w = 0, h = 0;
     bool contains(double px, double py) const { return px >= x && px <= x + w && py >= y && py <= y + h; }

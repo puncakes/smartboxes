@@ -16,7 +16,7 @@ controllers/skills, background training sessions, champion replay).
 ## Token economy
 - Don't read `build/`, `cmake-build-*/`, `vcpkg_installed/`, `gfx/*.png`; skip `README.md` (user docs, duplicated here).
 - Navigate with the Layout table + Grep; read files by line range. Biggest: `properties_layout.cpp`,
-  `ui_skill_trainer.cpp`, `robot_design.cpp`, `editor_handles.cpp`, `editor_sessions.cpp` (850–1250 lines).
+  `ui_skill_trainer.cpp`, `editor_handles.cpp`, `editor_sessions.cpp`, `robot_design_json.cpp`, `robot.cpp` (780–1130 lines).
 - Build quietly: `cmake --build --preset windows-debug 2>&1 | grep -E "error|warning:" | head -40`
   (full log only if that is empty but the build failed).
 - Keep smoke tests small and filtered: `--headless --generations 5 --population 30 | grep Generation`;
@@ -67,13 +67,13 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
 | `app/` | Command line: `cli_options` (flags → `CliOptions`, usage text), `design_setup` (a `--design`'s saved training params / links / slot course as defaults, terrain building), `modes.h` + `run_headless`, `run_editor` (also applies `--screenshot*`), `check_design`, `bench_sessions` |
 | `mech_math.*` | Vec2/Mat3/Mat4/Rng |
 | `physics/` | Thin Box2D 3.x wrapper: bodies/joints/thrusters, terrain chains, ray casts, ground contacts. `ownerId != -1` robots don't collide with each other |
-| `robot/` | `robot_design` (editable blueprint, presets; JSON in `robot_design_json.cpp`) → `Robot` (sensors → network → motors/thrusters). `input_layout.*`: single source of input **and** output count/order/names. `controller_layout.*`: per-controller layouts + `TrainTarget`. `robot_brain.*`: `BrainTemplate` (frozen networks, loaded once per run) + per-robot `RobotBrain` (skill switching, signals) |
+| `robot/` | `robot_design` (editable blueprint; `robot_design.cpp` = add/remove/find/pick, `_parts` = part geometry, `_fragments` = copy/paste, re-parenting, presets, `_controllers` = subsystems + test-drive setup, `_json` = one read/write function per item kind) → `Robot` (sensors → network → motors/thrusters). `input_layout.*`: single source of input **and** output count/order/names. `controller_layout.*`: per-controller layouts + `TrainTarget`. `robot_brain.*`: `BrainTemplate` (frozen networks, loaded once per run) + per-robot `RobotBrain` (skill switching, signals) |
 | `terrain/` | `TerrainDesign` (polylines, obstacles, spawn/finish/killY, JSON), seeded `terrain_generator` |
 | `sim/` | `SimulationRunner` (population sim loop, evolution timing, playback, test drive), best-genome replay |
 | `training/` | `training_session` (`SessionManager`, one thread per session), `slot_setup` (controller-slot lookups in a design, course flipping, default network paths; shared by the editor and `app/`) |
 | `evolution/` | `IEvolutionStrategy` / `INetwork`, `strategy_factory`, `EvoStrategyType`, `fitness_config`, `evolution_config`, `network_io` (one network as `neuralmech-network` JSON) |
 | `evolution/neat/`, `evolution/openai_es/` | NEAT (genome, k-means speciation, GA) and OpenAI-ES (`mlp_network`) |
-| `render/` | `Renderer` in two files: `renderer` (window, frames, primitives) and `terrain_renderer` (terrain, 2.5D depth, shadows, markers); `tileset` (terrain textures, 2.5D), `render_settings` (GL-free, persisted to `render_settings.json`) |
+| `render/` | `Renderer` in two files: `renderer` (window, frames, primitives) and `terrain_renderer` (terrain, 2.5D depth, shadows, markers); `color.h` (`Color`, taken by every draw call), `tileset` (terrain textures, 2.5D), `render_settings` (GL-free, persisted to `render_settings.json`) |
 | `editor/` | `editor` (lifecycle, selection, file I/O, undo, run loop), `editor_input`, `editor_render`, `editor_preview` (best-robot window), `editor_terrain`, `editor_handles`, `editor_actions` (`act:` buttons, numeric field edits), `editor_controllers` (subsystems, skills, train target, slot files), `editor_sessions` (Skills & Sessions commands), `editor_test_drive` (manual control and its panel: test keys + defaults → `RobotBrain::Override`), `editor_types.h` (`SelType`, `Tool`) |
 | `editor/ui/` | Hand-rolled UI: bitmap font (`ui_text`), widgets, menu bar, panels, file dialog, fitness editor, Skills & Sessions window (`ui_skill_trainer`, K), status bar; `*_layout` files compute geometry |
 | `util/` | `mini_json` (JSON parser/writer), `png_decode` (PNG reader), `thread_pool`, `key_names` (GLFW-free key names for test keys) |
@@ -89,15 +89,15 @@ plus a tail controller, networks in `examples/skills/`), `fitness_*.json`, `terr
   networks also add the type to `network_io.cpp` and override `seedFrom()`. Default strategy is
   OpenAI-ES (`EvolutionConfig::strategy`, `SimParams::strategy`); saved settings / loaded networks keep theirs.
 - **Network input/output**: channel kind in `robot/input_layout.h` → emit in `buildInputLayout()` →
-  compute in `Robot::getInputs()` (outputs: `OutputChannel` / `buildOutputLayout()` /
-  `Robot::applyOutputs()`). Append optional channels after existing ones, emitted only when enabled, so
+  compute in `Robot::sensorInputs()` (a `case`, or a `*Input()` helper if it needs more than a line; outputs:
+  `OutputChannel` / `buildOutputLayout()` / `Robot::applyOutputs()` with its `drive*()` helpers). Append optional channels after existing ones, emitted only when enabled, so
   old layouts are unchanged. If the meaning of existing inputs changes, bump `kInputLayoutVersion`.
 - **Properties-panel button**: id `act:<name>`, handled in `Editor::designAction()` / `designActionOn()`
   (`editor_actions.cpp`).
 - **Tooltip** (required for every new field/button), in `editor/ui/ui_help.cpp`: `fieldHelp` (by field
   name), `buttonHelp` (by id), `renderWidgetHelp`, `fitnessButtonHelp`, `skillTrainerHelp`.
 - **Top-menu item**: `{label, action}` in `MenuBar::items()` (`ui_menu_bar.cpp`).
-- **UI drawing**: named `Theme::` colours (`Color`, `editor/ui/ui_types.h`) with the `Color`/`UIRect`
+- **UI drawing**: named `Theme::` colours (`editor/ui/ui_types.h`; `Color` is in `render/color.h`) with the `Color`/`UIRect`
   overloads of `drawUIRect` / `drawUIRectOutline` / `drawUILine` / `drawText` (`ui_text.h`);
   `ui::mousePos()` is in UI space. Panel sizes come from `LayoutMetrics`: use `leftPanelW()` /
   `rightPanelW()` / `canvas*()`, never fixed fractions. UI is DPI-scaled via `uiScale`.

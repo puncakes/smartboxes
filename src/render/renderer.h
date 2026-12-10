@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/color.h"
 #include "mech_math.h"
 #include <vector>
 #include <GLFW/glfw3.h>
@@ -28,33 +29,30 @@ public:
     void endFrame();
 
     // Draw a filled box centered at position, size (w,h), angle in radians
-    void drawBox(const Vec2& position, double angle, double w, double h, double r, double g, double b, double a = 1.0);
+    void drawBox(const Vec2& position, double angle, double w, double h, const Color& color);
 
     // Draw a circle
-    void drawCircle(const Vec2& position, double radius, double r, double g, double b, double a = 1.0);
+    void drawCircle(const Vec2& position, double radius, const Color& color);
 
     // Draw a line segment
-    void drawLine(const Vec2& p1, const Vec2& p2, double r, double g, double b, double a = 1.0, double thickness = 1.0);
+    void drawLine(const Vec2& p1, const Vec2& p2, const Color& color, double thickness = 1.0);
 
     // Outline versions of drawBox / drawCircle (line loop, thickness in pixels)
-    void drawBoxOutline(const Vec2& position, double angle, double w, double h, double r, double g, double b,
-                        double a = 1.0, double thickness = 1.0);
-    void drawCircleOutline(const Vec2& position, double radius, double r, double g, double b, double a = 1.0,
-                           double thickness = 1.0);
+    void drawBoxOutline(const Vec2& position, double angle, double w, double h, const Color& color,
+                        double thickness = 1.0);
+    void drawCircleOutline(const Vec2& position, double radius, const Color& color, double thickness = 1.0);
 
     // Convex polygon from part-local vertices, placed at position/angle.
-    void drawPolygon(const Vec2& position, double angle, const std::vector<Vec2>& localVerts, double r, double g,
-                     double b, double a = 1.0);
-    void drawPolygonOutline(const Vec2& position, double angle, const std::vector<Vec2>& localVerts, double r, double g,
-                            double b, double a = 1.0, double thickness = 1.0);
+    void drawPolygon(const Vec2& position, double angle, const std::vector<Vec2>& localVerts, const Color& color);
+    void drawPolygonOutline(const Vec2& position, double angle, const std::vector<Vec2>& localVerts, const Color& color,
+                            double thickness = 1.0);
     // Capsule along the local x axis: `length` includes the caps, `diameter` is its thickness.
-    void drawCapsule(const Vec2& position, double angle, double length, double diameter, double r, double g, double b,
-                     double a = 1.0);
-    void drawCapsuleOutline(const Vec2& position, double angle, double length, double diameter, double r, double g,
-                            double b, double a = 1.0, double thickness = 1.0);
+    void drawCapsule(const Vec2& position, double angle, double length, double diameter, const Color& color);
+    void drawCapsuleOutline(const Vec2& position, double angle, double length, double diameter, const Color& color,
+                            double thickness = 1.0);
 
     // Connected line strip whose alpha fades linearly from aStart to aEnd
-    void drawPolyline(const std::vector<Vec2>& pts, double r, double g, double b, double aStart, double aEnd,
+    void drawPolyline(const std::vector<Vec2>& pts, const Color& color, double aStart, double aEnd,
                       double thickness = 1.0);
 
     // Draw a small thruster flame (scale multiplies its length/width)
@@ -70,13 +68,12 @@ public:
 
     // Filled terrain (surfaces down to viewBottom, obstacles) plus spawn/finish
     // markers. Colour is the fill; the surface edge is drawn lighter.
-    void drawTerrain(const TerrainDesign& terrain, double viewBottom, double r, double g, double b, double alpha = 1.0);
+    void drawTerrain(const TerrainDesign& terrain, double viewBottom, const Color& color);
     // drawTerrain in two halves so robots can stand mid-walkway in the 2.5D look:
     // back (walls, walkway tops, shadows, obstacle sides) -> robots inside
     // beginActors()/endActors() -> front (front faces, rims, obstacle fronts,
     // spawn/finish markers). Without a tileset or depth, back draws everything.
-    void drawTerrainBack(const TerrainDesign& terrain, double viewBottom, double r, double g, double b,
-                         double alpha = 1.0);
+    void drawTerrainBack(const TerrainDesign& terrain, double viewBottom, const Color& color);
     void drawTerrainFront(const TerrainDesign& terrain, double viewBottom, double alpha = 1.0);
     // Where robots are drawn: physics positions projected half way across the
     // walkway (identity unless the last drawTerrainBack used the depth look).
@@ -136,12 +133,14 @@ private:
     void drawMarkerTick(double x, double groundY, int xi, double alpha);
     // Textured surfaces + obstacles; false if the terrain has no usable tileset.
     bool drawTerrainTextured(const TerrainDesign& terrain, double viewBottom, double alpha, bool front);
-    void drawTerrainFlat(const TerrainDesign& terrain, double viewBottom, double r, double g, double b, double alpha);
+    void drawTerrainFlat(const TerrainDesign& terrain, double viewBottom, const Color& color);
     void drawTerrainMarkers(const TerrainDesign& terrain, double alpha);  // spawn + finish
     Vec2 depthBack(const Vec2& p, bool clampUp) const;  // back-edge point of a front point
 
     void resolveShadows(const TerrainDesign& terrain);  // queue -> _shadows (ground lookups once per frame)
     void drawQueuedShadows(const Tileset& ts, bool onObstacles, bool nearHalf);
+    void drawTerrainDepth(const TerrainDesign& t, const Tileset& ts, double alpha, bool nearHalf);
+    void drawObstacleExtrusions(const TerrainDesign& t, const Tileset& ts, double alpha, bool nearHalf);
 
     struct QueuedShadow {
         Vec2 pos;

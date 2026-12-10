@@ -257,15 +257,15 @@ void Editor::drawSnapGuides() {
     for (const SnapGuide& g : _snapGuides) {
         const Vec2 a = g.axis == 0 ? Vec2(g.at, g.from) : Vec2(g.from, g.at);
         const Vec2 b = g.axis == 0 ? Vec2(g.at, g.to) : Vec2(g.to, g.at);
-        _renderer.drawLine(a, b, 0.35, 0.85, 1.0, 0.85, 1.0);
+        _renderer.drawLine(a, b, Color{0.35, 0.85, 1.0, 0.85}, 1.0);
     }
     const double tick = kTickPx * wpp;
     for (const SnapGap& g : _snapGap) {
         if (g.axis < 0) continue;
         auto pt = [&](double along, double across) { return g.axis == 0 ? Vec2(along, across) : Vec2(across, along); };
-        _renderer.drawLine(pt(g.a, g.across), pt(g.b, g.across), 1.0, 0.6, 0.2, 0.95, 1.5);
-        _renderer.drawLine(pt(g.a, g.across - tick), pt(g.a, g.across + tick), 1.0, 0.6, 0.2, 0.95, 1.5);
-        _renderer.drawLine(pt(g.b, g.across - tick), pt(g.b, g.across + tick), 1.0, 0.6, 0.2, 0.95, 1.5);
+        _renderer.drawLine(pt(g.a, g.across), pt(g.b, g.across), Color{1.0, 0.6, 0.2, 0.95}, 1.5);
+        _renderer.drawLine(pt(g.a, g.across - tick), pt(g.a, g.across + tick), Color{1.0, 0.6, 0.2, 0.95}, 1.5);
+        _renderer.drawLine(pt(g.b, g.across - tick), pt(g.b, g.across + tick), Color{1.0, 0.6, 0.2, 0.95}, 1.5);
     }
 }
 

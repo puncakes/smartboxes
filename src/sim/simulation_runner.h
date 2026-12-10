@@ -206,6 +206,9 @@ private:
     void resetWorlds(int count);
     void createPopulation();
     void evolvePopulation();
+    void loopPlayback();
+    bool updateChampion();
+    void reportGeneration(const std::vector<double>& fits, double evaluatedDifficulty);
     void rebuildFromGa();
     void computeCountsFromDesign();
     bool prepareBrain(bool test = false);  // builds _brainTpl and the trainee counts; false = cannot start

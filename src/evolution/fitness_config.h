@@ -150,6 +150,7 @@ struct FitnessConfig {
     double targetSpeed() const;  // from first TargetSpeed param, else 1.0
     double stuckWindow() const;  // from first Stuck param, else 1.0 s
     const FitnessTerm* idleTerm() const;  // first enabled Idle term, or null
+    void updateIdleDeath(FitnessStats& s, const FitnessSample& sample) const;  // a step of accumulate()
     // Dead = score frozen: fell with stop-on-fall on, or idle death.
     bool isDead(const FitnessStats& s) const { return (stopScoringOnFall && s.fallen) || s.idleDead; }
 

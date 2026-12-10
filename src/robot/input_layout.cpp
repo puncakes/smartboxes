@@ -23,12 +23,21 @@ DesignIoCounts designIoCounts(const RobotDesign& d) {
     return c;
 }
 
-std::vector<InputChannel> buildInputLayout(const RobotDesign& d) {
-    using K = InputChannel::Kind;
-    std::vector<InputChannel> L;
-    auto add = [&](K k, int i, std::string name, int sub = 0, int item = -1) {
-        L.push_back({k, i, sub, std::move(name), item});
-    };
+namespace {
+
+using InputKind = InputChannel::Kind;
+
+// Appends channels to a layout being built.
+struct InputLayoutBuilder {
+    std::vector<InputChannel> channels;
+    void operator()(InputKind k, int index, std::string name, int sub = 0, int item = -1) {
+        channels.push_back({k, index, sub, std::move(name), item});
+    }
+};
+
+// The channels every design has, in the original order: old networks depend on it.
+void addCoreChannels(const RobotDesign& d, InputLayoutBuilder& add) {
+    using K = InputKind;
 
     // Joints (design order, valid only)
     {
@@ -88,8 +97,13 @@ std::vector<InputChannel> buildInputLayout(const RobotDesign& d) {
     }
 
     if (!d.parts.empty()) add(K::GroundHeight, 0, "chest height");
+}
 
-    // ---- Optional channels, appended so designs without them keep the old layout ----
+// Optional channels, emitted only when enabled and always after the core ones, so designs
+// without them keep the old layout. New kinds go at the end.
+void addOptionalChannels(const RobotDesign& d, InputLayoutBuilder& add) {
+    using K = InputKind;
+
     {
         int ji = 0;
         for (auto& j : d.joints) {
@@ -148,7 +162,15 @@ std::vector<InputChannel> buildInputLayout(const RobotDesign& d) {
         add(K::CompassDist, 0, "goal dist");
     }
     if (b.energyEnabled) add(K::Energy, 0, "energy");
-    return L;
+}
+
+}  // namespace
+
+std::vector<InputChannel> buildInputLayout(const RobotDesign& d) {
+    InputLayoutBuilder add;
+    addCoreChannels(d, add);
+    addOptionalChannels(d, add);
+    return add.channels;
 }
 
 std::vector<OutputChannel> buildOutputLayout(const RobotDesign& d) {

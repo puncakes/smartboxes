@@ -425,14 +425,15 @@ void Editor::drawSubsystemItems(int subId, double alpha) {
     auto owns = [&](DesignItemKind k, int id) { return _design.subsystemOf(k, id) == subId; };
     for (auto& p : _design.parts) {
         if (!owns(DesignItemKind::Part, p.id)) continue;
-        drawDesignPart(p, r, g, b, 0.22 * alpha);
-        drawDesignPartOutline(p, r, g, b, alpha, 2.5);
+        drawDesignPart(p, Color{r, g, b, 0.22 * alpha});
+        drawDesignPartOutline(p, Color{r, g, b, alpha}, 2.5);
     }
     for (auto& j : _design.joints)
-        if (owns(DesignItemKind::Joint, j.id)) _renderer.drawCircleOutline(j.anchor, 0.14 + ring, r, g, b, alpha, 2.5);
+        if (owns(DesignItemKind::Joint, j.id))
+            _renderer.drawCircleOutline(j.anchor, 0.14 + ring, Color{r, g, b, alpha}, 2.5);
     auto ringAt = [&](int host, Vec2 off, double rad) {
         if (auto* part = _design.findPart(host))
-            _renderer.drawCircleOutline(attachPos(*part, off), rad + ring, r, g, b, alpha, 2.0);
+            _renderer.drawCircleOutline(attachPos(*part, off), rad + ring, Color{r, g, b, alpha}, 2.0);
     };
     for (auto& t : _design.thrusters)
         if (owns(DesignItemKind::Thruster, t.id)) ringAt(t.body, t.localOffset, 0.12);

@@ -126,6 +126,44 @@ double FitnessConfig::targetSpeed() const {
     return 1.0;
 }
 
+// First scored step: remember where the robot started and which way its course runs.
+static void startScoring(FitnessStats& s, const FitnessSample& in) {
+    s.started = true;
+    s.startPos = in.chestPos;
+    s.lastPos = in.chestPos;
+    s.startAngle = in.chestAngle;
+    s.groundOffset = in.hasGround ? in.groundOffset : 0.0;
+    s.maxY = in.chestPos.y - s.groundOffset;
+    s.baseY = s.maxY;
+    s.courseStart = in.startX;
+    s.finishX = in.finishX;
+    // Course direction: towards the finish line, right when there is none.
+    s.courseDir = (std::isfinite(in.finishX) && in.finishX < in.startX) ? -1.0 : 1.0;
+    s.maxX = s.courseDir * in.chestPos.x;
+    s.windowStartTime = 0.0;
+    s.windowStartMaxX = s.maxX;
+    s.idleAnchor = in.chestPos;
+    s.idleAnchorTime = 0.0;
+}
+
+// Idle death: the chest has to leave a circle of radius `param` around the anchor within
+// `param2` seconds, otherwise the robot dies.
+void FitnessConfig::updateIdleDeath(FitnessStats& s, const FitnessSample& in) const {
+    if (s.idleDead || (stopScoringOnFall && s.fallen)) return;
+    if (const FitnessTerm* idle = idleTerm()) {
+        const double radius = std::max(0.0, idle->param);
+        const double window = std::max(0.1, idle->param2);
+        const Vec2 d = in.chestPos - s.idleAnchor;
+        if (d.x * d.x + d.y * d.y > radius * radius) {
+            s.idleAnchor = in.chestPos;
+            s.idleAnchorTime = s.time;
+        } else if (s.time - s.idleAnchorTime >= window && !s.reachedFinish) {
+            s.idleDead = true;
+            s.idleTime = s.time;
+        }
+    }
+}
+
 void FitnessConfig::accumulate(FitnessStats& s, const FitnessSample& in) const {
     // Score delay: let the robot settle after spawning before anything is measured.
     if (!s.started && s.warmupTime < scoreDelay - 1e-9) {
@@ -133,24 +171,7 @@ void FitnessConfig::accumulate(FitnessStats& s, const FitnessSample& in) const {
         s.warmupSteps++;
         return;
     }
-    if (!s.started) {
-        s.started = true;
-        s.startPos = in.chestPos;
-        s.lastPos = in.chestPos;
-        s.startAngle = in.chestAngle;
-        s.groundOffset = in.hasGround ? in.groundOffset : 0.0;
-        s.maxY = in.chestPos.y - s.groundOffset;
-        s.baseY = s.maxY;
-        s.courseStart = in.startX;
-        s.finishX = in.finishX;
-        // Course direction: towards the finish line, right when there is none.
-        s.courseDir = (std::isfinite(in.finishX) && in.finishX < in.startX) ? -1.0 : 1.0;
-        s.maxX = s.courseDir * in.chestPos.x;
-        s.windowStartTime = 0.0;
-        s.windowStartMaxX = s.maxX;
-        s.idleAnchor = in.chestPos;
-        s.idleAnchorTime = 0.0;
-    }
+    if (!s.started) startScoring(s, in);
     s.time += in.dt;
     s.steps++;
 
@@ -163,22 +184,7 @@ void FitnessConfig::accumulate(FitnessStats& s, const FitnessSample& in) const {
         s.fallTime = s.time;
     }
 
-    // Idle death: the chest has to leave a circle of radius `param` around the
-    // anchor within `param2` seconds, otherwise the robot dies.
-    if (!s.idleDead && !(stopScoringOnFall && s.fallen)) {
-        if (const FitnessTerm* idle = idleTerm()) {
-            const double radius = std::max(0.0, idle->param);
-            const double window = std::max(0.1, idle->param2);
-            const Vec2 d = in.chestPos - s.idleAnchor;
-            if (d.x * d.x + d.y * d.y > radius * radius) {
-                s.idleAnchor = in.chestPos;
-                s.idleAnchorTime = s.time;
-            } else if (s.time - s.idleAnchorTime >= window && !s.reachedFinish) {
-                s.idleDead = true;
-                s.idleTime = s.time;
-            }
-        }
-    }
+    updateIdleDeath(s, in);
 
     const double target = targetSpeed();
     if (isDead(s)) {

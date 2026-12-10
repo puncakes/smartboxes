@@ -252,22 +252,18 @@ void SimulationRunner::setManualOverrides(const std::vector<RobotBrain::Override
     if (_test && !_population.empty()) _population[0].controller().setOverrides(_overrides);
 }
 
-void SimulationRunner::evolvePopulation() {
-    if (_playback) {
-        // No evolution: report the run's score and loop.
-        _population[0].finalizeScore(_config.fitness, _config.duration);
-        log() << "Playback loop " << (_generation + 1) << " fitness " << _population[0].fitness() << "\n";
-        rebuildPlayback();
-        _genTime = 0.0;
-        _generation++;
-        return;
-    }
-    for (auto& r : _population) r.finalizeScore(_config.fitness, _config.duration);
-    std::vector<double> fits;
-    fits.reserve(_population.size());
-    for (auto& r : _population) fits.push_back(r.fitness());
-    // Capture the best-ever network before the strategy replaces the population.
-    // _championGen uses the same numbering as generation() (the gen being evaluated).
+// Playback has no evolution: report the run's score and loop.
+void SimulationRunner::loopPlayback() {
+    _population[0].finalizeScore(_config.fitness, _config.duration);
+    log() << "Playback loop " << (_generation + 1) << " fitness " << _population[0].fitness() << "\n";
+    rebuildPlayback();
+    _genTime = 0.0;
+    _generation++;
+}
+
+// Captures the best-ever network before the strategy replaces the population; true if it changed.
+// _championGen uses the same numbering as generation() (the gen being evaluated).
+bool SimulationRunner::updateChampion() {
     bool newChampion = false;
     if (_config.env.procedural) {
         // Raw fitness depends on this generation's terrain: validate the
@@ -306,16 +302,11 @@ void SimulationRunner::evolvePopulation() {
             }
         }
     }
-    if (newChampion) ++_championVersion;
-    if (_strategy) _strategy->setFitnesses(fits);
-    if (_strategy) _strategy->nextGeneration();
-    const double evaluatedDifficulty = _difficulty;
-    if (_config.env.procedural) setTerrain(terrainForGeneration(_generation + 1));  // applied by rebuild
-    rebuildFromGa();
-    _genTime = 0.0;
-    _generation++;
-    // Report the generation just evaluated (the strategy's own best is taken
-    // after breeding, when fresh offspring have fitness 0).
+    return newChampion;
+}
+
+// Logs and records the generation just evaluated (_generation was already advanced).
+void SimulationRunner::reportGeneration(const std::vector<double>& fits, double evaluatedDifficulty) {
     double best = -1e300, mean = 0.0;
     for (double f : fits) {
         best = std::max(best, f);
@@ -331,6 +322,28 @@ void SimulationRunner::evolvePopulation() {
             log() << " validation " << _lastValidation;
     }
     log() << "\n";
+}
+
+void SimulationRunner::evolvePopulation() {
+    if (_playback) {
+        loopPlayback();
+        return;
+    }
+    for (auto& r : _population) r.finalizeScore(_config.fitness, _config.duration);
+    std::vector<double> fits;
+    fits.reserve(_population.size());
+    for (auto& r : _population) fits.push_back(r.fitness());
+    if (updateChampion()) ++_championVersion;
+    if (_strategy) _strategy->setFitnesses(fits);
+    if (_strategy) _strategy->nextGeneration();
+    const double evaluatedDifficulty = _difficulty;
+    if (_config.env.procedural) setTerrain(terrainForGeneration(_generation + 1));  // applied by rebuild
+    rebuildFromGa();
+    _genTime = 0.0;
+    _generation++;
+    // The strategy's own best is taken after breeding, when fresh offspring have fitness 0:
+    // report from the fitnesses evaluated above.
+    reportGeneration(fits, evaluatedDifficulty);
 }
 
 // ---------------------------------------------------------------------------

@@ -134,7 +134,7 @@ void Renderer::popSubViewport() {
     glLoadIdentity();
 }
 
-void Renderer::drawBox(const Vec2& position, double angle, double w, double h, double r, double g, double b, double a) {
+void Renderer::drawBox(const Vec2& position, double angle, double w, double h, const Color& color) {
     double c = std::cos(angle), s = std::sin(angle);
     Vec2 corners[4] = {Vec2(-w * 0.5, -h * 0.5), Vec2(w * 0.5, -h * 0.5), Vec2(w * 0.5, h * 0.5),
                        Vec2(-w * 0.5, h * 0.5)};
@@ -144,7 +144,7 @@ void Renderer::drawBox(const Vec2& position, double angle, double w, double h, d
         transformed[i].y = position.y + corners[i].x * s + corners[i].y * c;
     }
 
-    glColor4d(r, g, b, a);
+    glColor4d(color.r, color.g, color.b, color.a);
     glBegin(GL_TRIANGLES);
     glVertex2d(transformed[0].x, transformed[0].y);
     glVertex2d(transformed[1].x, transformed[1].y);
@@ -156,9 +156,9 @@ void Renderer::drawBox(const Vec2& position, double angle, double w, double h, d
     glEnd();
 }
 
-void Renderer::drawCircle(const Vec2& position, double radius, double r, double g, double b, double a) {
+void Renderer::drawCircle(const Vec2& position, double radius, const Color& color) {
     const int segs = 24;
-    glColor4d(r, g, b, a);
+    glColor4d(color.r, color.g, color.b, color.a);
     glBegin(GL_TRIANGLE_FAN);
     glVertex2d(position.x, position.y);
     for (int i = 0; i <= segs; i++) {
@@ -168,9 +168,9 @@ void Renderer::drawCircle(const Vec2& position, double radius, double r, double 
     glEnd();
 }
 
-void Renderer::drawLine(const Vec2& p1, const Vec2& p2, double r, double g, double b, double a, double thickness) {
+void Renderer::drawLine(const Vec2& p1, const Vec2& p2, const Color& color, double thickness) {
     glLineWidth((float)thickness);
-    glColor4d(r, g, b, a);
+    glColor4d(color.r, color.g, color.b, color.a);
     glBegin(GL_LINES);
     glVertex2d(p1.x, p1.y);
     glVertex2d(p2.x, p2.y);
@@ -196,14 +196,14 @@ void Renderer::drawThruster(const Vec2& position, const Vec2& direction, double 
     glEnd();
 }
 
-void Renderer::drawBoxOutline(const Vec2& position, double angle, double w, double h, double r, double g, double b,
-                              double a, double thickness) {
+void Renderer::drawBoxOutline(const Vec2& position, double angle, double w, double h, const Color& color,
+                              double thickness) {
     double c = std::cos(angle), s = std::sin(angle);
     const double hx = w * 0.5, hy = h * 0.5;
     const double cx[4] = {-hx, hx, hx, -hx};
     const double cy[4] = {-hy, -hy, hy, hy};
     glLineWidth((float)thickness);
-    glColor4d(r, g, b, a);
+    glColor4d(color.r, color.g, color.b, color.a);
     glBegin(GL_LINE_LOOP);
     for (int i = 0; i < 4; i++) glVertex2d(position.x + cx[i] * c - cy[i] * s, position.y + cx[i] * s + cy[i] * c);
     glEnd();
@@ -234,42 +234,40 @@ static std::vector<Vec2> capsuleLocal(double length, double diameter) {
     return pts;
 }
 
-void Renderer::drawPolygon(const Vec2& position, double angle, const std::vector<Vec2>& localVerts, double r, double g,
-                           double b, double a) {
+void Renderer::drawPolygon(const Vec2& position, double angle, const std::vector<Vec2>& localVerts,
+                           const Color& color) {
     if (localVerts.size() < 3) return;
     const auto pts = placePoints(position, angle, localVerts);
-    glColor4d(r, g, b, a);
+    glColor4d(color.r, color.g, color.b, color.a);
     glBegin(GL_TRIANGLE_FAN);
     for (auto& p : pts) glVertex2d(p.x, p.y);
     glEnd();
 }
 
-void Renderer::drawPolygonOutline(const Vec2& position, double angle, const std::vector<Vec2>& localVerts, double r,
-                                  double g, double b, double a, double thickness) {
+void Renderer::drawPolygonOutline(const Vec2& position, double angle, const std::vector<Vec2>& localVerts,
+                                  const Color& color, double thickness) {
     if (localVerts.size() < 2) return;
     const auto pts = placePoints(position, angle, localVerts);
     glLineWidth((float)thickness);
-    glColor4d(r, g, b, a);
+    glColor4d(color.r, color.g, color.b, color.a);
     glBegin(GL_LINE_LOOP);
     for (auto& p : pts) glVertex2d(p.x, p.y);
     glEnd();
 }
 
-void Renderer::drawCapsule(const Vec2& position, double angle, double length, double diameter, double r, double g,
-                           double b, double a) {
-    drawPolygon(position, angle, capsuleLocal(length, diameter), r, g, b, a);
+void Renderer::drawCapsule(const Vec2& position, double angle, double length, double diameter, const Color& color) {
+    drawPolygon(position, angle, capsuleLocal(length, diameter), color);
 }
 
-void Renderer::drawCapsuleOutline(const Vec2& position, double angle, double length, double diameter, double r,
-                                  double g, double b, double a, double thickness) {
-    drawPolygonOutline(position, angle, capsuleLocal(length, diameter), r, g, b, a, thickness);
+void Renderer::drawCapsuleOutline(const Vec2& position, double angle, double length, double diameter,
+                                  const Color& color, double thickness) {
+    drawPolygonOutline(position, angle, capsuleLocal(length, diameter), color, thickness);
 }
 
-void Renderer::drawCircleOutline(const Vec2& position, double radius, double r, double g, double b, double a,
-                                 double thickness) {
+void Renderer::drawCircleOutline(const Vec2& position, double radius, const Color& color, double thickness) {
     const int segs = 24;
     glLineWidth((float)thickness);
-    glColor4d(r, g, b, a);
+    glColor4d(color.r, color.g, color.b, color.a);
     glBegin(GL_LINE_LOOP);
     for (int i = 0; i < segs; i++) {
         double ang = 2.0 * 3.14159265 * i / segs;
@@ -278,14 +276,14 @@ void Renderer::drawCircleOutline(const Vec2& position, double radius, double r, 
     glEnd();
 }
 
-void Renderer::drawPolyline(const std::vector<Vec2>& pts, double r, double g, double b, double aStart, double aEnd,
+void Renderer::drawPolyline(const std::vector<Vec2>& pts, const Color& color, double aStart, double aEnd,
                             double thickness) {
     if (pts.size() < 2) return;
     glLineWidth((float)thickness);
     glBegin(GL_LINE_STRIP);
     const double n = (double)(pts.size() - 1);
     for (size_t i = 0; i < pts.size(); ++i) {
-        glColor4d(r, g, b, aStart + (aEnd - aStart) * (i / n));
+        glColor4d(color.r, color.g, color.b, aStart + (aEnd - aStart) * (i / n));
         glVertex2d(pts[i].x, pts[i].y);
     }
     glEnd();

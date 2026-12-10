@@ -14,6 +14,147 @@
 
 namespace mech {
 
+namespace {
+
+// ---------------------------------------------------------------------------
+// Writing: one function per item kind. Each writes one object (no separator); key order and
+// number formatting are part of the file format and must not change.
+// ---------------------------------------------------------------------------
+
+// Robot-wide network extras; written only when something is on.
+void writeBrain(std::ostream& oss, const BrainConfig& b) {
+    if (b.clockCount)
+        oss << "  \"brainClockCount\": " << b.clockCount << ", \"brainClockHz\": " << b.clockHz
+            << ", \"brainClockEvolve\": " << (b.clockEvolve ? 1 : 0) << ",\n";
+    if (b.memoryCells) oss << "  \"brainMemoryCells\": " << b.memoryCells << ",\n";
+    if (b.goalCompass) oss << "  \"brainGoalCompass\": 1,\n";
+    if (b.energyEnabled)
+        oss << "  \"brainEnergy\": 1, \"brainEnergyCapacity\": " << b.energyCapacity
+            << ", \"brainEnergyRegen\": " << b.energyRegen << ", \"brainThrusterEnergy\": " << b.thrusterEnergy
+            << ",\n";
+}
+
+void writePart(std::ostream& oss, const DesignPart& p) {
+    static const char* kShape[] = {"box", "circle", "capsule", "polygon"};
+    oss << "    {\"id\":" << p.id << ", \"name\":\"" << json::escape(p.name) << "\", \"shape\":\"" << kShape[p.shape]
+        << "\", ";
+    oss << "\"x\":" << p.pos.x << ", \"y\":" << p.pos.y << ", \"angle\":" << p.angle << ", ";
+    if (p.shape == DesignPart::Circle)
+        oss << "\"r\":" << p.radius << ", ";
+    else
+        oss << "\"w\":" << p.width << ", \"h\":" << p.height << ", ";
+    if (p.shape == DesignPart::Polygon) {
+        oss << "\"verts\": [";
+        for (size_t k = 0; k < p.verts.size(); ++k) oss << (k ? ", " : "") << p.verts[k].x << ", " << p.verts[k].y;
+        oss << "], ";
+    }
+    if (p.material != PartMaterial::Custom) oss << "\"material\":\"" << partMaterialName(p.material) << "\", ";
+    oss << "\"mass\":" << p.mass << ", \"friction\":" << p.friction << ", \"restitution\":" << p.restitution << "}";
+}
+
+void writeJoint(std::ostream& oss, const DesignJoint& j) {
+    oss << "    {\"id\":" << j.id << ", \"bodyA\":" << j.bodyA << ", \"bodyB\":" << j.bodyB << ", \"ax\":" << j.anchor.x
+        << ", \"ay\":" << j.anchor.y << ", \"laAx\":" << j.localAnchorA.x << ", \"laAy\":" << j.localAnchorA.y
+        << ", \"laBx\":" << j.localAnchorB.x << ", \"laBy\":" << j.localAnchorB.y
+        << ", \"hasLocal\":" << (j.hasLocalAnchors ? 1 : 0) << ", \"maxForce\":" << j.maxForce
+        << ", \"maxSpeed\":" << j.maxMotorSpeed << ", \"enabled\":" << (j.motorEnabled ? 1 : 0);
+    if (j.limitEnabled) oss << ", \"limit\":1, \"lower\":" << j.lowerAngle << ", \"upper\":" << j.upperAngle;
+    const DesignJoint dj;
+    if (j.type != DesignJoint::Type::Hinge)
+        oss << ", \"type\":\"" << jointTypeName(j.type) << "\", \"axis\":" << j.axisAngle
+            << ", \"lowerT\":" << j.lowerTranslation << ", \"upperT\":" << j.upperTranslation;
+    if (j.control != DesignJoint::Control::Speed) oss << ", \"control\":\"" << jointControlName(j.control) << "\"";
+    if (j.control == DesignJoint::Control::Servo || j.servoGain != dj.servoGain)
+        oss << ", \"servoGain\":" << j.servoGain;
+    if (j.control == DesignJoint::Control::Spring || j.type == DesignJoint::Type::Wheel || j.springHz != dj.springHz ||
+        j.springDamping != dj.springDamping)
+        oss << ", \"springHz\":" << j.springHz << ", \"springDamping\":" << j.springDamping;
+    if (j.breakForce > 0) oss << ", \"breakForce\":" << j.breakForce;
+    if (j.senseLoad) oss << ", \"senseLoad\":1";
+    oss << "}";
+}
+
+void writeThruster(std::ostream& oss, const DesignThruster& t) {
+    oss << "    {\"id\":" << t.id << ", \"body\":" << t.body << ", \"offX\":" << t.localOffset.x
+        << ", \"offY\":" << t.localOffset.y << ", \"dirX\":" << t.localDirection.x
+        << ", \"dirY\":" << t.localDirection.y << ", \"maxForce\":" << t.maxForce;
+    if (t.mode == DesignThruster::Mode::Impulse)
+        oss << ", \"mode\":\"impulse\", \"impulse\":" << t.impulse << ", \"cooldown\":" << t.cooldown;
+    if (t.gimbalRange > 0) oss << ", \"gimbal\":" << t.gimbalRange;
+    oss << "}";
+}
+
+void writeContactSensor(std::ostream& oss, const DesignSensor& s) {
+    oss << "    {\"type\":\"contact\", \"id\":" << s.id << ", \"body\":" << s.body << ", \"offX\":" << s.localOffset.x
+        << ", \"offY\":" << s.localOffset.y << ", \"r\":" << s.radius;
+    if (s.senseForce) oss << ", \"senseForce\":1";
+    if (s.senseSlope) oss << ", \"senseSlope\":1";
+    if (s.senseHeight) oss << ", \"senseHeight\":1";
+    if (s.senseAccel) oss << ", \"senseAccel\":1";
+    if (s.grip != DesignSensor::Grip::None)
+        oss << ", \"grip\":\"" << (s.grip == DesignSensor::Grip::Sticky ? "sticky" : "friction") << "\""
+            << ", \"gripMinF\":" << s.gripMinFriction << ", \"gripMaxF\":" << s.gripMaxFriction
+            << ", \"gripMaxForce\":" << s.gripMaxForce;
+    oss << "}";
+}
+
+void writeRaySensor(std::ostream& oss, const DesignRaySensor& s) {
+    oss << "    {\"type\":\"ray\", \"id\":" << s.id << ", \"body\":" << s.body << ", \"offX\":" << s.localOffset.x
+        << ", \"offY\":" << s.localOffset.y << ", \"angle\":" << s.angle << ", \"fov\":" << s.fov
+        << ", \"count\":" << s.count << ", \"range\":" << s.range << ", \"world\":" << (s.worldAligned ? 1 : 0);
+    if (s.senseHitType) oss << ", \"hitType\":1";
+    oss << "}";
+}
+
+void writeScanner(std::ostream& oss, const DesignScanner& s) {
+    oss << "    {\"type\":\"scanner\", \"id\":" << s.id << ", \"body\":" << s.body << ", \"offX\":" << s.localOffset.x
+        << ", \"offY\":" << s.localOffset.y << ", \"count\":" << s.count << ", \"spacing\":" << s.spacing
+        << ", \"ahead\":" << s.startAhead << ", \"range\":" << s.range << "}";
+}
+
+// Test-drive hotkey ("tk*" keys: never collide with top-level/subsystem lookups).
+void writeTestKey(std::ostream& oss, const TestKey& k) {
+    oss << "    {\"tkKey\":\"" << json::escape(keyName(k.key)) << "\", \"tkSub\":" << k.subsystem;
+    if (!k.skill.empty())
+        oss << ", \"tkSkill\":\"" << json::escape(k.skill) << "\"";
+    else if (!k.network.empty())
+        oss << ", \"tkNet\":\"" << json::escape(k.network) << "\"";
+    else
+        oss << ", \"tkAuto\":1";
+    oss << ", \"tkHold\":" << (k.hold ? 1 : 0) << "}";
+}
+
+// Test-drive default ("td*" keys) of one controller that is not Auto.
+void writeTestDefault(std::ostream& oss, const TestDefault& d) {
+    oss << "    {\"tdSub\":" << d.subsystem << ", \"tdKind\":\""
+        << (d.kind == TestDefault::Kind::Skill     ? "skill"
+            : d.kind == TestDefault::Kind::Network ? "net"
+                                                   : "none")
+        << "\"";
+    if (d.kind == TestDefault::Kind::Skill) oss << ", \"tdSkill\":\"" << json::escape(d.skill) << "\"";
+    if (d.kind == TestDefault::Kind::Network) oss << ", \"tdNet\":\"" << json::escape(d.network) << "\"";
+    oss << "}";
+}
+
+// One object per line, comma separated. `written` / `total` count across calls, for arrays filled
+// from several lists (sensors).
+template <typename T>
+void writeObjectLines(std::ostream& oss, const std::vector<T>& items, void (*write)(std::ostream&, const T&),
+                      size_t& written, size_t total) {
+    for (const T& item : items) {
+        write(oss, item);
+        if (++written < total) oss << ",";
+        oss << "\n";
+    }
+}
+template <typename T>
+void writeObjectLines(std::ostream& oss, const std::vector<T>& items, void (*write)(std::ostream&, const T&)) {
+    size_t written = 0;
+    writeObjectLines(oss, items, write, written, items.size());
+}
+
+}  // namespace
+
 std::string RobotDesign::toJsonString() const {
     std::ostringstream oss;
     oss << "{\n";
@@ -21,170 +162,36 @@ std::string RobotDesign::toJsonString() const {
     oss << "  \"name\": \"" << json::escape(name) << "\",\n";
     oss << "  \"gravity\": [" << gravity.x << ", " << gravity.y << "],\n";
     oss << "  \"selfCollision\": " << (selfCollision ? 1 : 0) << ",\n";
-    {
-        // Robot-wide network extras; written only when something is on.
-        const BrainConfig& b = brain;
-        if (b.clockCount)
-            oss << "  \"brainClockCount\": " << b.clockCount << ", \"brainClockHz\": " << b.clockHz
-                << ", \"brainClockEvolve\": " << (b.clockEvolve ? 1 : 0) << ",\n";
-        if (b.memoryCells) oss << "  \"brainMemoryCells\": " << b.memoryCells << ",\n";
-        if (b.goalCompass) oss << "  \"brainGoalCompass\": 1,\n";
-        if (b.energyEnabled)
-            oss << "  \"brainEnergy\": 1, \"brainEnergyCapacity\": " << b.energyCapacity
-                << ", \"brainEnergyRegen\": " << b.energyRegen << ", \"brainThrusterEnergy\": " << b.thrusterEnergy
-                << ",\n";
-    }
+    writeBrain(oss, brain);
+
     oss << "  \"parts\": [\n";
-    for (size_t i = 0; i < parts.size(); ++i) {
-        auto& p = parts[i];
-        static const char* kShape[] = {"box", "circle", "capsule", "polygon"};
-        oss << "    {\"id\":" << p.id << ", \"name\":\"" << json::escape(p.name) << "\", \"shape\":\""
-            << kShape[p.shape] << "\", ";
-        oss << "\"x\":" << p.pos.x << ", \"y\":" << p.pos.y << ", \"angle\":" << p.angle << ", ";
-        if (p.shape == DesignPart::Circle)
-            oss << "\"r\":" << p.radius << ", ";
-        else
-            oss << "\"w\":" << p.width << ", \"h\":" << p.height << ", ";
-        if (p.shape == DesignPart::Polygon) {
-            oss << "\"verts\": [";
-            for (size_t k = 0; k < p.verts.size(); ++k) oss << (k ? ", " : "") << p.verts[k].x << ", " << p.verts[k].y;
-            oss << "], ";
-        }
-        if (p.material != PartMaterial::Custom) oss << "\"material\":\"" << partMaterialName(p.material) << "\", ";
-        oss << "\"mass\":" << p.mass << ", \"friction\":" << p.friction << ", \"restitution\":" << p.restitution << "}";
-        if (i + 1 < parts.size()) oss << ",";
-        oss << "\n";
-    }
+    writeObjectLines(oss, parts, writePart);
     oss << "  ],\n";
     oss << "  \"joints\": [\n";
-    for (size_t i = 0; i < joints.size(); ++i) {
-        auto& j = joints[i];
-        oss << "    {\"id\":" << j.id << ", \"bodyA\":" << j.bodyA << ", \"bodyB\":" << j.bodyB
-            << ", \"ax\":" << j.anchor.x << ", \"ay\":" << j.anchor.y << ", \"laAx\":" << j.localAnchorA.x
-            << ", \"laAy\":" << j.localAnchorA.y << ", \"laBx\":" << j.localAnchorB.x
-            << ", \"laBy\":" << j.localAnchorB.y << ", \"hasLocal\":" << (j.hasLocalAnchors ? 1 : 0)
-            << ", \"maxForce\":" << j.maxForce << ", \"maxSpeed\":" << j.maxMotorSpeed
-            << ", \"enabled\":" << (j.motorEnabled ? 1 : 0);
-        if (j.limitEnabled) oss << ", \"limit\":1, \"lower\":" << j.lowerAngle << ", \"upper\":" << j.upperAngle;
-        const DesignJoint dj;
-        if (j.type != DesignJoint::Type::Hinge)
-            oss << ", \"type\":\"" << jointTypeName(j.type) << "\", \"axis\":" << j.axisAngle
-                << ", \"lowerT\":" << j.lowerTranslation << ", \"upperT\":" << j.upperTranslation;
-        if (j.control != DesignJoint::Control::Speed) oss << ", \"control\":\"" << jointControlName(j.control) << "\"";
-        if (j.control == DesignJoint::Control::Servo || j.servoGain != dj.servoGain)
-            oss << ", \"servoGain\":" << j.servoGain;
-        if (j.control == DesignJoint::Control::Spring || j.type == DesignJoint::Type::Wheel ||
-            j.springHz != dj.springHz || j.springDamping != dj.springDamping)
-            oss << ", \"springHz\":" << j.springHz << ", \"springDamping\":" << j.springDamping;
-        if (j.breakForce > 0) oss << ", \"breakForce\":" << j.breakForce;
-        if (j.senseLoad) oss << ", \"senseLoad\":1";
-        oss << "}";
-        if (i + 1 < joints.size()) oss << ",";
-        oss << "\n";
-    }
+    writeObjectLines(oss, joints, writeJoint);
     oss << "  ],\n";
     oss << "  \"thrusters\": [\n";
-    for (size_t i = 0; i < thrusters.size(); ++i) {
-        auto& t = thrusters[i];
-        oss << "    {\"id\":" << t.id << ", \"body\":" << t.body << ", \"offX\":" << t.localOffset.x
-            << ", \"offY\":" << t.localOffset.y << ", \"dirX\":" << t.localDirection.x
-            << ", \"dirY\":" << t.localDirection.y << ", \"maxForce\":" << t.maxForce;
-        if (t.mode == DesignThruster::Mode::Impulse)
-            oss << ", \"mode\":\"impulse\", \"impulse\":" << t.impulse << ", \"cooldown\":" << t.cooldown;
-        if (t.gimbalRange > 0) oss << ", \"gimbal\":" << t.gimbalRange;
-        oss << "}";
-        if (i + 1 < thrusters.size()) oss << ",";
-        oss << "\n";
-    }
+    writeObjectLines(oss, thrusters, writeThruster);
     oss << "  ],\n";
-    // All sensors share one array, tagged by "type" (contact first, then ray).
+    // All sensors share one array, tagged by "type" (contact first, then ray, then scanner).
     oss << "  \"sensors\": [\n";
-    const size_t nSensors = sensors.size() + raySensors.size() + scanners.size();
+    const size_t sensorCount = sensors.size() + raySensors.size() + scanners.size();
     size_t written = 0;
-    for (auto& s : sensors) {
-        oss << "    {\"type\":\"contact\", \"id\":" << s.id << ", \"body\":" << s.body
-            << ", \"offX\":" << s.localOffset.x << ", \"offY\":" << s.localOffset.y << ", \"r\":" << s.radius;
-        if (s.senseForce) oss << ", \"senseForce\":1";
-        if (s.senseSlope) oss << ", \"senseSlope\":1";
-        if (s.senseHeight) oss << ", \"senseHeight\":1";
-        if (s.senseAccel) oss << ", \"senseAccel\":1";
-        if (s.grip != DesignSensor::Grip::None)
-            oss << ", \"grip\":\"" << (s.grip == DesignSensor::Grip::Sticky ? "sticky" : "friction") << "\""
-                << ", \"gripMinF\":" << s.gripMinFriction << ", \"gripMaxF\":" << s.gripMaxFriction
-                << ", \"gripMaxForce\":" << s.gripMaxForce;
-        oss << "}";
-        if (++written < nSensors) oss << ",";
-        oss << "\n";
-    }
-    for (auto& s : raySensors) {
-        oss << "    {\"type\":\"ray\", \"id\":" << s.id << ", \"body\":" << s.body << ", \"offX\":" << s.localOffset.x
-            << ", \"offY\":" << s.localOffset.y << ", \"angle\":" << s.angle << ", \"fov\":" << s.fov
-            << ", \"count\":" << s.count << ", \"range\":" << s.range << ", \"world\":" << (s.worldAligned ? 1 : 0);
-        if (s.senseHitType) oss << ", \"hitType\":1";
-        oss << "}";
-        if (++written < nSensors) oss << ",";
-        oss << "\n";
-    }
-    for (auto& s : scanners) {
-        oss << "    {\"type\":\"scanner\", \"id\":" << s.id << ", \"body\":" << s.body
-            << ", \"offX\":" << s.localOffset.x << ", \"offY\":" << s.localOffset.y << ", \"count\":" << s.count
-            << ", \"spacing\":" << s.spacing << ", \"ahead\":" << s.startAhead << ", \"range\":" << s.range << "}";
-        if (++written < nSensors) oss << ",";
-        oss << "\n";
-    }
+    writeObjectLines(oss, sensors, writeContactSensor, written, sensorCount);
+    writeObjectLines(oss, raySensors, writeRaySensor, written, sensorCount);
+    writeObjectLines(oss, scanners, writeScanner, written, sensorCount);
     oss << "  ]";
-    // Controllers: written only when they differ from the classic single network,
-    // so older designs keep byte-identical files.
-    {
-        const DesignSubsystem defMain = makeMainSubsystem();
-        const DesignSubsystem& m = mainSub;
-        const bool mainDefault = m.mode == defMain.mode && m.scope == defMain.scope && m.network.empty() &&
-                                 m.master.empty() && m.skills.empty() && m.holdTime == defMain.holdTime &&
-                                 m.signalCount == 0 && m.readPeers.empty() && m.ctrlSetup.empty();
-        if (!mainDefault) {
-            oss << ",\n  \"main\": ";
-            writeSubsystemJson(oss, m, "  ");
-        }
-        if (!subsystems.empty()) {
-            oss << ",\n  \"subsystems\": [\n";
-            for (size_t i = 0; i < subsystems.size(); ++i) {
-                oss << "    ";
-                writeSubsystemJson(oss, subsystems[i], "    ");
-                oss << (i + 1 < subsystems.size() ? ",\n" : "\n");
-            }
-            oss << "  ]";
-        }
-    }
-    // Test-drive hotkeys ("tk*" keys: never collide with top-level/subsystem lookups).
+
+    // The sections below are written only when present, so older designs keep byte-identical files.
+    writeControllersJson(oss);
     if (!testKeys.empty()) {
         oss << ",\n  \"testKeys\": [\n";
-        for (size_t i = 0; i < testKeys.size(); ++i) {
-            const TestKey& k = testKeys[i];
-            oss << "    {\"tkKey\":\"" << json::escape(keyName(k.key)) << "\", \"tkSub\":" << k.subsystem;
-            if (!k.skill.empty())
-                oss << ", \"tkSkill\":\"" << json::escape(k.skill) << "\"";
-            else if (!k.network.empty())
-                oss << ", \"tkNet\":\"" << json::escape(k.network) << "\"";
-            else
-                oss << ", \"tkAuto\":1";
-            oss << ", \"tkHold\":" << (k.hold ? 1 : 0) << "}" << (i + 1 < testKeys.size() ? ",\n" : "\n");
-        }
+        writeObjectLines(oss, testKeys, writeTestKey);
         oss << "  ]";
     }
-    // Test-drive defaults ("td*" keys), one per controller that is not Auto.
     if (!testDefaults.empty()) {
         oss << ",\n  \"testDefaults\": [\n";
-        for (size_t i = 0; i < testDefaults.size(); ++i) {
-            const TestDefault& d = testDefaults[i];
-            oss << "    {\"tdSub\":" << d.subsystem << ", \"tdKind\":\""
-                << (d.kind == TestDefault::Kind::Skill     ? "skill"
-                    : d.kind == TestDefault::Kind::Network ? "net"
-                                                           : "none")
-                << "\"";
-            if (d.kind == TestDefault::Kind::Skill) oss << ", \"tdSkill\":\"" << json::escape(d.skill) << "\"";
-            if (d.kind == TestDefault::Kind::Network) oss << ", \"tdNet\":\"" << json::escape(d.network) << "\"";
-            oss << "}" << (i + 1 < testDefaults.size() ? ",\n" : "\n");
-        }
+        writeObjectLines(oss, testDefaults, writeTestDefault);
         oss << "  ]";
     }
     oss << "\n}\n";
@@ -341,242 +348,286 @@ static DesignSubsystem parseSubsystem(const std::string& obj, DesignSubsystem s)
     return s;
 }
 
+// Controllers: written only when they differ from the classic single network.
+void RobotDesign::writeControllersJson(std::ostream& oss) const {
+    const DesignSubsystem defMain = makeMainSubsystem();
+    const DesignSubsystem& m = mainSub;
+    const bool mainDefault = m.mode == defMain.mode && m.scope == defMain.scope && m.network.empty() &&
+                             m.master.empty() && m.skills.empty() && m.holdTime == defMain.holdTime &&
+                             m.signalCount == 0 && m.readPeers.empty() && m.ctrlSetup.empty();
+    if (!mainDefault) {
+        oss << ",\n  \"main\": ";
+        writeSubsystemJson(oss, m, "  ");
+    }
+    if (!subsystems.empty()) {
+        oss << ",\n  \"subsystems\": [\n";
+        for (size_t i = 0; i < subsystems.size(); ++i) {
+            oss << "    ";
+            writeSubsystemJson(oss, subsystems[i], "    ");
+            oss << (i + 1 < subsystems.size() ? ",\n" : "\n");
+        }
+        oss << "  ]";
+    }
+}
+
 using json::toDouble;
 using json::toInt;
 
-bool RobotDesign::fromJsonString(const std::string& json) {
-    clear();
-    // name
-    std::string n = json::extractValue(json, "name");
-    if (!n.empty()) name = n;
-    selfCollision = toInt(json::extractValue(json, "selfCollision"), 0) != 0;
-    brain.clockCount = std::clamp(toInt(json::extractValue(json, "brainClockCount"), 0), 0, 8);
-    brain.clockHz = std::clamp(toDouble(json::extractValue(json, "brainClockHz"), 1.0), 0.01, 20.0);
-    brain.clockEvolve = toInt(json::extractValue(json, "brainClockEvolve"), 0) != 0;
-    brain.memoryCells = std::clamp(toInt(json::extractValue(json, "brainMemoryCells"), 0), 0, 16);
-    brain.goalCompass = toInt(json::extractValue(json, "brainGoalCompass"), 0) != 0;
-    brain.energyEnabled = toInt(json::extractValue(json, "brainEnergy"), 0) != 0;
-    brain.energyCapacity = std::max(1.0, toDouble(json::extractValue(json, "brainEnergyCapacity"), 200.0));
-    brain.energyRegen = std::max(0.0, toDouble(json::extractValue(json, "brainEnergyRegen"), 5.0));
-    brain.thrusterEnergy = std::max(0.0, toDouble(json::extractValue(json, "brainThrusterEnergy"), 1.0));
+namespace {
 
-    // gravity array: look for "gravity": [x, y]
-    {
-        size_t p = json.find("\"gravity\"");
-        if (p != std::string::npos) {
-            size_t lb = json.find('[', p);
-            size_t rb = json.find(']', lb);
-            if (lb != std::string::npos && rb != std::string::npos) {
-                std::string arr = json.substr(lb + 1, rb - lb - 1);
-                // split by comma
-                size_t c = arr.find(',');
-                if (c != std::string::npos) {
-                    gravity.x = toDouble(arr.substr(0, c));
-                    gravity.y = toDouble(arr.substr(c + 1));
-                }
+// ---------------------------------------------------------------------------
+// Reading: one function per item kind, from the item's JSON object. Missing keys take the
+// defaults given here; out-of-range values are clamped.
+// ---------------------------------------------------------------------------
+
+void readBrain(const std::string& json, BrainConfig& b) {
+    b.clockCount = std::clamp(toInt(json::extractValue(json, "brainClockCount"), 0), 0, 8);
+    b.clockHz = std::clamp(toDouble(json::extractValue(json, "brainClockHz"), 1.0), 0.01, 20.0);
+    b.clockEvolve = toInt(json::extractValue(json, "brainClockEvolve"), 0) != 0;
+    b.memoryCells = std::clamp(toInt(json::extractValue(json, "brainMemoryCells"), 0), 0, 16);
+    b.goalCompass = toInt(json::extractValue(json, "brainGoalCompass"), 0) != 0;
+    b.energyEnabled = toInt(json::extractValue(json, "brainEnergy"), 0) != 0;
+    b.energyCapacity = std::max(1.0, toDouble(json::extractValue(json, "brainEnergyCapacity"), 200.0));
+    b.energyRegen = std::max(0.0, toDouble(json::extractValue(json, "brainEnergyRegen"), 5.0));
+    b.thrusterEnergy = std::max(0.0, toDouble(json::extractValue(json, "brainThrusterEnergy"), 1.0));
+}
+
+// "gravity": [x, y]
+void readGravity(const std::string& json, Vec2& gravity) {
+    size_t p = json.find("\"gravity\"");
+    if (p != std::string::npos) {
+        size_t lb = json.find('[', p);
+        size_t rb = json.find(']', lb);
+        if (lb != std::string::npos && rb != std::string::npos) {
+            std::string arr = json.substr(lb + 1, rb - lb - 1);
+            // split by comma
+            size_t c = arr.find(',');
+            if (c != std::string::npos) {
+                gravity.x = toDouble(arr.substr(0, c));
+                gravity.y = toDouble(arr.substr(c + 1));
             }
         }
     }
+}
 
-    auto parseArrayObjects = [&](const std::string& key, const std::function<void(const std::string&)>& cb) {
+DesignPart readPart(const std::string& obj) {
+    DesignPart p;
+    p.id = toInt(json::extractValue(obj, "id"));
+    std::string shape = json::extractValue(obj, "shape");
+    p.shape = shape == "circle"    ? DesignPart::Circle
+              : shape == "capsule" ? DesignPart::Capsule
+              : shape == "polygon" ? DesignPart::Polygon
+                                   : DesignPart::Box;
+    p.name = json::extractValue(obj, "name");
+    p.pos.x = toDouble(json::extractValue(obj, "x"));
+    p.pos.y = toDouble(json::extractValue(obj, "y"));
+    p.angle = toDouble(json::extractValue(obj, "angle"));
+    if (p.shape == DesignPart::Circle) {
+        p.radius = toDouble(json::extractValue(obj, "r"), 0.5);
+    } else {
+        p.width = std::max(0.05, toDouble(json::extractValue(obj, "w"), 0.6));
+        p.height = std::max(0.05, toDouble(json::extractValue(obj, "h"), 0.4));
+    }
+    if (p.shape == DesignPart::Capsule) p.width = std::max(p.width, p.height);
+    if (p.shape == DesignPart::Polygon) {
+        std::vector<double> v = json::parseNumberArray(obj, "verts");
+        for (size_t k = 0; k + 1 < v.size() && p.verts.size() < 8; k += 2) p.verts.push_back(Vec2(v[k], v[k + 1]));
+        if (p.verts.size() < 3) p.makeRegularPolygon(5);
+    }
+    p.material = partMaterialFromName(json::extractValue(obj, "material"));
+    p.mass = toDouble(json::extractValue(obj, "mass"), 1.0);
+    p.friction = toDouble(json::extractValue(obj, "friction"), 0.6);
+    p.restitution = toDouble(json::extractValue(obj, "restitution"), 0.1);
+    return p;
+}
+
+DesignJoint readJoint(const std::string& obj) {
+    DesignJoint j;
+    j.id = toInt(json::extractValue(obj, "id"));
+    j.bodyA = toInt(json::extractValue(obj, "bodyA"));
+    j.bodyB = toInt(json::extractValue(obj, "bodyB"));
+    j.anchor.x = toDouble(json::extractValue(obj, "ax"));
+    j.anchor.y = toDouble(json::extractValue(obj, "ay"));
+    j.localAnchorA.x = toDouble(json::extractValue(obj, "laAx"));
+    j.localAnchorA.y = toDouble(json::extractValue(obj, "laAy"));
+    j.localAnchorB.x = toDouble(json::extractValue(obj, "laBx"));
+    j.localAnchorB.y = toDouble(json::extractValue(obj, "laBy"));
+    j.hasLocalAnchors = toInt(json::extractValue(obj, "hasLocal")) != 0;
+    j.maxForce = toDouble(json::extractValue(obj, "maxForce"), 60);
+    j.maxMotorSpeed = toDouble(json::extractValue(obj, "maxSpeed"), 8);
+    j.motorEnabled = toInt(json::extractValue(obj, "enabled"), 1) != 0;
+    j.limitEnabled = toInt(json::extractValue(obj, "limit"), 0) != 0;
+    j.lowerAngle = std::clamp(toDouble(json::extractValue(obj, "lower"), -1.2), -3.0, 3.0);
+    j.upperAngle = std::clamp(toDouble(json::extractValue(obj, "upper"), 1.2), -3.0, 3.0);
+    {
+        const std::string type = json::extractValue(obj, "type");
+        j.type = type == "Piston"  ? DesignJoint::Type::Piston
+                 : type == "Wheel" ? DesignJoint::Type::Wheel
+                                   : DesignJoint::Type::Hinge;
+        const std::string ctl = json::extractValue(obj, "control");
+        j.control = ctl == "Servo"     ? DesignJoint::Control::Servo
+                    : ctl == "Spring"  ? DesignJoint::Control::Spring
+                    : ctl == "Passive" ? DesignJoint::Control::Passive
+                                       : DesignJoint::Control::Speed;
+        const DesignJoint dj;
+        j.axisAngle = toDouble(json::extractValue(obj, "axis"), dj.axisAngle);
+        j.lowerTranslation = std::clamp(toDouble(json::extractValue(obj, "lowerT"), dj.lowerTranslation), -5.0, 5.0);
+        j.upperTranslation = std::clamp(toDouble(json::extractValue(obj, "upperT"), dj.upperTranslation), -5.0, 5.0);
+        j.servoGain = std::clamp(toDouble(json::extractValue(obj, "servoGain"), dj.servoGain), 0.0, 200.0);
+        j.springHz = std::clamp(toDouble(json::extractValue(obj, "springHz"), dj.springHz), 0.0, 60.0);
+        j.springDamping = std::clamp(toDouble(json::extractValue(obj, "springDamping"), dj.springDamping), 0.0, 10.0);
+        j.breakForce = std::max(0.0, toDouble(json::extractValue(obj, "breakForce"), 0.0));
+        j.senseLoad = toInt(json::extractValue(obj, "senseLoad"), 0) != 0;
+    }
+    return j;
+}
+
+DesignThruster readThruster(const std::string& obj) {
+    DesignThruster t;
+    t.id = toInt(json::extractValue(obj, "id"));
+    t.body = toInt(json::extractValue(obj, "body"));
+    t.localOffset.x = toDouble(json::extractValue(obj, "offX"));
+    t.localOffset.y = toDouble(json::extractValue(obj, "offY"));
+    t.localDirection.x = toDouble(json::extractValue(obj, "dirX"), 0);
+    t.localDirection.y = toDouble(json::extractValue(obj, "dirY"), 1);
+    t.maxForce = toDouble(json::extractValue(obj, "maxForce"), 12);
+    t.mode =
+        json::extractValue(obj, "mode") == "impulse" ? DesignThruster::Mode::Impulse : DesignThruster::Mode::Continuous;
+    t.impulse = std::clamp(toDouble(json::extractValue(obj, "impulse"), 4.0), 0.0, 500.0);
+    t.cooldown = std::clamp(toDouble(json::extractValue(obj, "cooldown"), 1.0), 0.05, 60.0);
+    t.gimbalRange = std::clamp(toDouble(json::extractValue(obj, "gimbal"), 0.0), 0.0, M_PI);
+    return t;
+}
+
+DesignSensor readContactSensor(const std::string& obj) {
+    DesignSensor s;
+    s.id = toInt(json::extractValue(obj, "id"));
+    s.body = toInt(json::extractValue(obj, "body"));
+    s.localOffset.x = toDouble(json::extractValue(obj, "offX"));
+    s.localOffset.y = toDouble(json::extractValue(obj, "offY"));
+    s.radius = toDouble(json::extractValue(obj, "r"), 0.25);
+    s.senseForce = toInt(json::extractValue(obj, "senseForce"), 0) != 0;
+    s.senseSlope = toInt(json::extractValue(obj, "senseSlope"), 0) != 0;
+    s.senseHeight = toInt(json::extractValue(obj, "senseHeight"), 0) != 0;
+    s.senseAccel = toInt(json::extractValue(obj, "senseAccel"), 0) != 0;
+    const std::string grip = json::extractValue(obj, "grip");
+    s.grip = grip == "sticky"     ? DesignSensor::Grip::Sticky
+             : grip == "friction" ? DesignSensor::Grip::Friction
+                                  : DesignSensor::Grip::None;
+    s.gripMinFriction = std::clamp(toDouble(json::extractValue(obj, "gripMinF"), 0.05), 0.0, 3.0);
+    s.gripMaxFriction = std::clamp(toDouble(json::extractValue(obj, "gripMaxF"), 1.5), 0.0, 3.0);
+    s.gripMaxForce = std::max(0.0, toDouble(json::extractValue(obj, "gripMaxForce"), 80.0));
+    return s;
+}
+
+DesignRaySensor readRaySensor(const std::string& obj) {
+    DesignRaySensor s;
+    s.id = toInt(json::extractValue(obj, "id"));
+    s.body = toInt(json::extractValue(obj, "body"));
+    s.localOffset.x = toDouble(json::extractValue(obj, "offX"));
+    s.localOffset.y = toDouble(json::extractValue(obj, "offY"));
+    s.angle = toDouble(json::extractValue(obj, "angle"), -0.5);
+    s.fov = std::clamp(toDouble(json::extractValue(obj, "fov"), 1.0), 0.0, 2.0 * M_PI);
+    s.count = std::clamp(toInt(json::extractValue(obj, "count"), 5), 1, 64);
+    s.range = std::clamp(toDouble(json::extractValue(obj, "range"), 3.0), 0.1, 50.0);
+    s.worldAligned = toInt(json::extractValue(obj, "world"), 1) != 0;
+    s.senseHitType = toInt(json::extractValue(obj, "hitType"), 0) != 0;
+    return s;
+}
+
+DesignScanner readScanner(const std::string& obj) {
+    DesignScanner sc;
+    sc.id = toInt(json::extractValue(obj, "id"));
+    sc.body = toInt(json::extractValue(obj, "body"));
+    sc.localOffset.x = toDouble(json::extractValue(obj, "offX"));
+    sc.localOffset.y = toDouble(json::extractValue(obj, "offY"));
+    sc.count = std::clamp(toInt(json::extractValue(obj, "count"), 5), 1, 32);
+    sc.spacing = std::clamp(toDouble(json::extractValue(obj, "spacing"), 0.4), 0.05, 5.0);
+    sc.startAhead = std::clamp(toDouble(json::extractValue(obj, "ahead"), 0.3), -5.0, 10.0);
+    sc.range = std::clamp(toDouble(json::extractValue(obj, "range"), 2.0), 0.1, 20.0);
+    return sc;
+}
+
+}  // namespace
+
+bool RobotDesign::fromJsonString(const std::string& json) {
+    clear();
+    const std::string n = json::extractValue(json, "name");
+    if (!n.empty()) name = n;
+    selfCollision = toInt(json::extractValue(json, "selfCollision"), 0) != 0;
+    readBrain(json, brain);
+    readGravity(json, gravity);
+
+    const auto forEach = [&](const std::string& key, const std::function<void(const std::string&)>& cb) {
         mech::json::forEachArrayObject(json, key, cb);
     };
-
-    parseArrayObjects("parts", [&](const std::string& obj) {
-        DesignPart p;
-        p.id = toInt(json::extractValue(obj, "id"));
-        std::string shape = json::extractValue(obj, "shape");
-        p.shape = shape == "circle"    ? DesignPart::Circle
-                  : shape == "capsule" ? DesignPart::Capsule
-                  : shape == "polygon" ? DesignPart::Polygon
-                                       : DesignPart::Box;
-        p.name = json::extractValue(obj, "name");
-        p.pos.x = toDouble(json::extractValue(obj, "x"));
-        p.pos.y = toDouble(json::extractValue(obj, "y"));
-        p.angle = toDouble(json::extractValue(obj, "angle"));
-        if (p.shape == DesignPart::Circle) {
-            p.radius = toDouble(json::extractValue(obj, "r"), 0.5);
-        } else {
-            p.width = std::max(0.05, toDouble(json::extractValue(obj, "w"), 0.6));
-            p.height = std::max(0.05, toDouble(json::extractValue(obj, "h"), 0.4));
-        }
-        if (p.shape == DesignPart::Capsule) p.width = std::max(p.width, p.height);
-        if (p.shape == DesignPart::Polygon) {
-            std::vector<double> v = json::parseNumberArray(obj, "verts");
-            for (size_t k = 0; k + 1 < v.size() && p.verts.size() < 8; k += 2) p.verts.push_back(Vec2(v[k], v[k + 1]));
-            if (p.verts.size() < 3) p.makeRegularPolygon(5);
-        }
-        p.material = partMaterialFromName(json::extractValue(obj, "material"));
-        p.mass = toDouble(json::extractValue(obj, "mass"), 1.0);
-        p.friction = toDouble(json::extractValue(obj, "friction"), 0.6);
-        p.restitution = toDouble(json::extractValue(obj, "restitution"), 0.1);
-        parts.push_back(p);
-        nextPartId = std::max(nextPartId, p.id + 1);
-    });
-
-    parseArrayObjects("joints", [&](const std::string& obj) {
-        DesignJoint j;
-        j.id = toInt(json::extractValue(obj, "id"));
-        j.bodyA = toInt(json::extractValue(obj, "bodyA"));
-        j.bodyB = toInt(json::extractValue(obj, "bodyB"));
-        j.anchor.x = toDouble(json::extractValue(obj, "ax"));
-        j.anchor.y = toDouble(json::extractValue(obj, "ay"));
-        j.localAnchorA.x = toDouble(json::extractValue(obj, "laAx"));
-        j.localAnchorA.y = toDouble(json::extractValue(obj, "laAy"));
-        j.localAnchorB.x = toDouble(json::extractValue(obj, "laBx"));
-        j.localAnchorB.y = toDouble(json::extractValue(obj, "laBy"));
-        j.hasLocalAnchors = toInt(json::extractValue(obj, "hasLocal")) != 0;
-        j.maxForce = toDouble(json::extractValue(obj, "maxForce"), 60);
-        j.maxMotorSpeed = toDouble(json::extractValue(obj, "maxSpeed"), 8);
-        j.motorEnabled = toInt(json::extractValue(obj, "enabled"), 1) != 0;
-        j.limitEnabled = toInt(json::extractValue(obj, "limit"), 0) != 0;
-        j.lowerAngle = std::clamp(toDouble(json::extractValue(obj, "lower"), -1.2), -3.0, 3.0);
-        j.upperAngle = std::clamp(toDouble(json::extractValue(obj, "upper"), 1.2), -3.0, 3.0);
-        {
-            const std::string type = json::extractValue(obj, "type");
-            j.type = type == "Piston"  ? DesignJoint::Type::Piston
-                     : type == "Wheel" ? DesignJoint::Type::Wheel
-                                       : DesignJoint::Type::Hinge;
-            const std::string ctl = json::extractValue(obj, "control");
-            j.control = ctl == "Servo"     ? DesignJoint::Control::Servo
-                        : ctl == "Spring"  ? DesignJoint::Control::Spring
-                        : ctl == "Passive" ? DesignJoint::Control::Passive
-                                           : DesignJoint::Control::Speed;
-            const DesignJoint dj;
-            j.axisAngle = toDouble(json::extractValue(obj, "axis"), dj.axisAngle);
-            j.lowerTranslation =
-                std::clamp(toDouble(json::extractValue(obj, "lowerT"), dj.lowerTranslation), -5.0, 5.0);
-            j.upperTranslation =
-                std::clamp(toDouble(json::extractValue(obj, "upperT"), dj.upperTranslation), -5.0, 5.0);
-            j.servoGain = std::clamp(toDouble(json::extractValue(obj, "servoGain"), dj.servoGain), 0.0, 200.0);
-            j.springHz = std::clamp(toDouble(json::extractValue(obj, "springHz"), dj.springHz), 0.0, 60.0);
-            j.springDamping =
-                std::clamp(toDouble(json::extractValue(obj, "springDamping"), dj.springDamping), 0.0, 10.0);
-            j.breakForce = std::max(0.0, toDouble(json::extractValue(obj, "breakForce"), 0.0));
-            j.senseLoad = toInt(json::extractValue(obj, "senseLoad"), 0) != 0;
-        }
-        joints.push_back(j);
-        nextJointId = std::max(nextJointId, j.id + 1);
-    });
-
-    parseArrayObjects("thrusters", [&](const std::string& obj) {
-        DesignThruster t;
-        t.id = toInt(json::extractValue(obj, "id"));
-        t.body = toInt(json::extractValue(obj, "body"));
-        t.localOffset.x = toDouble(json::extractValue(obj, "offX"));
-        t.localOffset.y = toDouble(json::extractValue(obj, "offY"));
-        t.localDirection.x = toDouble(json::extractValue(obj, "dirX"), 0);
-        t.localDirection.y = toDouble(json::extractValue(obj, "dirY"), 1);
-        t.maxForce = toDouble(json::extractValue(obj, "maxForce"), 12);
-        t.mode = json::extractValue(obj, "mode") == "impulse" ? DesignThruster::Mode::Impulse
-                                                              : DesignThruster::Mode::Continuous;
-        t.impulse = std::clamp(toDouble(json::extractValue(obj, "impulse"), 4.0), 0.0, 500.0);
-        t.cooldown = std::clamp(toDouble(json::extractValue(obj, "cooldown"), 1.0), 0.05, 60.0);
-        t.gimbalRange = std::clamp(toDouble(json::extractValue(obj, "gimbal"), 0.0), 0.0, M_PI);
-        thrusters.push_back(t);
-        nextThrusterId = std::max(nextThrusterId, t.id + 1);
-    });
-
-    auto parseRay = [&](const std::string& obj) {
-        DesignRaySensor s;
-        s.id = toInt(json::extractValue(obj, "id"));
-        s.body = toInt(json::extractValue(obj, "body"));
-        s.localOffset.x = toDouble(json::extractValue(obj, "offX"));
-        s.localOffset.y = toDouble(json::extractValue(obj, "offY"));
-        s.angle = toDouble(json::extractValue(obj, "angle"), -0.5);
-        s.fov = std::clamp(toDouble(json::extractValue(obj, "fov"), 1.0), 0.0, 2.0 * M_PI);
-        s.count = std::clamp(toInt(json::extractValue(obj, "count"), 5), 1, 64);
-        s.range = std::clamp(toDouble(json::extractValue(obj, "range"), 3.0), 0.1, 50.0);
-        s.worldAligned = toInt(json::extractValue(obj, "world"), 1) != 0;
-        s.senseHitType = toInt(json::extractValue(obj, "hitType"), 0) != 0;
-        raySensors.push_back(s);
-        nextRaySensorId = std::max(nextRaySensorId, s.id + 1);
+    // Appends an item and keeps the id counter of its kind ahead of every loaded id.
+    const auto add = [](auto& list, int& nextId, const auto& item) {
+        list.push_back(item);
+        nextId = std::max(nextId, item.id + 1);
     };
-
-    parseArrayObjects("sensors", [&](const std::string& obj) {
+    forEach("parts", [&](const std::string& obj) { add(parts, nextPartId, readPart(obj)); });
+    forEach("joints", [&](const std::string& obj) { add(joints, nextJointId, readJoint(obj)); });
+    forEach("thrusters", [&](const std::string& obj) { add(thrusters, nextThrusterId, readThruster(obj)); });
+    // All sensors share one array, tagged by "type" (untagged = contact).
+    forEach("sensors", [&](const std::string& obj) {
         const std::string type = json::extractValue(obj, "type");
-        if (type == "ray") {
-            parseRay(obj);
-            return;
-        }
-        if (type == "scanner") {
-            DesignScanner sc;
-            sc.id = toInt(json::extractValue(obj, "id"));
-            sc.body = toInt(json::extractValue(obj, "body"));
-            sc.localOffset.x = toDouble(json::extractValue(obj, "offX"));
-            sc.localOffset.y = toDouble(json::extractValue(obj, "offY"));
-            sc.count = std::clamp(toInt(json::extractValue(obj, "count"), 5), 1, 32);
-            sc.spacing = std::clamp(toDouble(json::extractValue(obj, "spacing"), 0.4), 0.05, 5.0);
-            sc.startAhead = std::clamp(toDouble(json::extractValue(obj, "ahead"), 0.3), -5.0, 10.0);
-            sc.range = std::clamp(toDouble(json::extractValue(obj, "range"), 2.0), 0.1, 20.0);
-            scanners.push_back(sc);
-            nextScannerId = std::max(nextScannerId, sc.id + 1);
-            return;
-        }
-        DesignSensor s;
-        s.id = toInt(json::extractValue(obj, "id"));
-        s.body = toInt(json::extractValue(obj, "body"));
-        s.localOffset.x = toDouble(json::extractValue(obj, "offX"));
-        s.localOffset.y = toDouble(json::extractValue(obj, "offY"));
-        s.radius = toDouble(json::extractValue(obj, "r"), 0.25);
-        s.senseForce = toInt(json::extractValue(obj, "senseForce"), 0) != 0;
-        s.senseSlope = toInt(json::extractValue(obj, "senseSlope"), 0) != 0;
-        s.senseHeight = toInt(json::extractValue(obj, "senseHeight"), 0) != 0;
-        s.senseAccel = toInt(json::extractValue(obj, "senseAccel"), 0) != 0;
-        const std::string grip = json::extractValue(obj, "grip");
-        s.grip = grip == "sticky"     ? DesignSensor::Grip::Sticky
-                 : grip == "friction" ? DesignSensor::Grip::Friction
-                                      : DesignSensor::Grip::None;
-        s.gripMinFriction = std::clamp(toDouble(json::extractValue(obj, "gripMinF"), 0.05), 0.0, 3.0);
-        s.gripMaxFriction = std::clamp(toDouble(json::extractValue(obj, "gripMaxF"), 1.5), 0.0, 3.0);
-        s.gripMaxForce = std::max(0.0, toDouble(json::extractValue(obj, "gripMaxForce"), 80.0));
-        sensors.push_back(s);
-        nextSensorId = std::max(nextSensorId, s.id + 1);
+        if (type == "ray")
+            add(raySensors, nextRaySensorId, readRaySensor(obj));
+        else if (type == "scanner")
+            add(scanners, nextScannerId, readScanner(obj));
+        else
+            add(sensors, nextSensorId, readContactSensor(obj));
     });
-
     // Legacy: ray sensors in their own top-level array.
-    parseArrayObjects("raySensors", parseRay);
+    forEach("raySensors", [&](const std::string& obj) { add(raySensors, nextRaySensorId, readRaySensor(obj)); });
 
-    // Controllers
-    {
-        const std::string m = json::extractObject(json, "main");
-        if (!m.empty()) {
-            mainSub = parseSubsystem(m, makeMainSubsystem());
-            mainSub.id = 0;
-            mainSub.name = "main";
-            for (auto& l : mainSub.members) l.clear();
-        }
-        parseArrayObjects("subsystems", [&](const std::string& obj) {
-            DesignSubsystem s;
-            s = parseSubsystem(obj, s);
-            if (s.id <= 0 || findSubsystem(s.id)) s.id = nextSubsystemId;
-            if (s.name.empty()) s.name = "sub" + std::to_string(s.id);
-            subsystems.push_back(s);
-            nextSubsystemId = std::max(nextSubsystemId, s.id + 1);
-        });
-        // An item belongs to at most one subsystem: the first one listing it.
-        for (size_t i = 0; i < subsystems.size(); ++i)
-            for (int k = 0; k < kDesignItemKindCount; ++k)
-                for (size_t j = i + 1; j < subsystems.size(); ++j) {
-                    auto& l = subsystems[j].members[k];
-                    l.erase(std::remove_if(l.begin(), l.end(),
-                                           [&](int id) { return subsystems[i].owns((DesignItemKind)k, id); }),
-                            l.end());
-                }
-        auto validPeers = [&](DesignSubsystem& s) {
-            std::vector<int> keep;
-            for (int p : s.readPeers)
-                if (p != s.id && findSubsystem(p) && std::find(keep.begin(), keep.end(), p) == keep.end())
-                    keep.push_back(p);
-            s.readPeers = keep;
-        };
-        validPeers(mainSub);
-        for (auto& s : subsystems) validPeers(s);
+    readControllersJson(json);
+    readTestDriveJson(json);
+    return true;
+}
+
+// "main" and "subsystems": every item ends up owned by at most one subsystem, peers are valid.
+void RobotDesign::readControllersJson(const std::string& json) {
+    const std::string m = json::extractObject(json, "main");
+    if (!m.empty()) {
+        mainSub = parseSubsystem(m, makeMainSubsystem());
+        mainSub.id = 0;
+        mainSub.name = "main";
+        for (auto& l : mainSub.members) l.clear();
     }
+    json::forEachArrayObject(json, "subsystems", [&](const std::string& obj) {
+        DesignSubsystem s;
+        s = parseSubsystem(obj, s);
+        if (s.id <= 0 || findSubsystem(s.id)) s.id = nextSubsystemId;
+        if (s.name.empty()) s.name = "sub" + std::to_string(s.id);
+        subsystems.push_back(s);
+        nextSubsystemId = std::max(nextSubsystemId, s.id + 1);
+    });
+    // An item belongs to at most one subsystem: the first one listing it.
+    for (size_t i = 0; i < subsystems.size(); ++i)
+        for (int k = 0; k < kDesignItemKindCount; ++k)
+            for (size_t j = i + 1; j < subsystems.size(); ++j) {
+                auto& l = subsystems[j].members[k];
+                l.erase(std::remove_if(l.begin(), l.end(),
+                                       [&](int id) { return subsystems[i].owns((DesignItemKind)k, id); }),
+                        l.end());
+            }
+    auto validPeers = [&](DesignSubsystem& s) {
+        std::vector<int> keep;
+        for (int p : s.readPeers)
+            if (p != s.id && findSubsystem(p) && std::find(keep.begin(), keep.end(), p) == keep.end())
+                keep.push_back(p);
+        s.readPeers = keep;
+    };
+    validPeers(mainSub);
+    for (auto& s : subsystems) validPeers(s);
+}
 
-    // Test-drive hotkeys: bindings to a missing controller, an unknown key or
-    // a key already bound are dropped.
-    parseArrayObjects("testKeys", [&](const std::string& obj) {
+// Test-drive hotkeys and defaults. Dropped: bindings to a missing controller, an unknown key or a
+// key already bound; defaults that name nothing or duplicate another.
+void RobotDesign::readTestDriveJson(const std::string& json) {
+    json::forEachArrayObject(json, "testKeys", [&](const std::string& obj) {
         TestKey k;
         k.key = parseKeyName(json::extractValue(obj, "tkKey"));
         k.subsystem = toInt(json::extractValue(obj, "tkSub"), 0);
@@ -593,7 +644,7 @@ bool RobotDesign::fromJsonString(const std::string& json) {
             if (o.key == k.key) return;
         testKeys.push_back(k);
     });
-    parseArrayObjects("testDefaults", [&](const std::string& obj) {
+    json::forEachArrayObject(json, "testDefaults", [&](const std::string& obj) {
         TestDefault d;
         d.subsystem = toInt(json::extractValue(obj, "tdSub"), 0);
         const std::string kind = json::extractValue(obj, "tdKind");
@@ -613,9 +664,6 @@ bool RobotDesign::fromJsonString(const std::string& json) {
             return;
         testDefaults.push_back(d);
     });
-
-    // if no next ids set correctly and file was empty, keep 0
-    return true;
 }
 
 namespace {

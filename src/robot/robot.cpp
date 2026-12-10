@@ -268,6 +268,167 @@ static double strokeHalf(const DesignJoint& j) {
     return std::max(1e-3, std::max(std::fabs(j.lowerTranslation), std::fabs(j.upperTranslation)));
 }
 
+// ---------------------------------------------------------------------------
+// Inputs: one value per channel of the layout, in layout order (see input_layout.h).
+// The helpers below compute the channel kinds that need more than a line.
+// ---------------------------------------------------------------------------
+
+const Joint* Robot::jointAt(int i) const {
+    return i < (int)jointIndices.size() ? jointByIndex(jointIndices[i]) : nullptr;
+}
+
+const Robot::SensorRt* Robot::sensorAt(int i) const {
+    return (i >= 0 && i < (int)_sensorRt.size()) ? &_sensorRt[i] : nullptr;
+}
+
+// Distance to the ground straight below `from`, as a fraction of kGroundProbeRange (1 = none in range).
+double Robot::groundProbe(Vec2 from) const {
+    if (!world) return 1.0;
+    RayHit hit = world->rayCast(from, Vec2(0.0, -kGroundProbeRange));
+    return hit.hit ? hit.fraction : 1.0;
+}
+
+// JointAngle / JointSpeed: normalised position and speed of a hinge, piston or wheel.
+double Robot::jointMotionInput(const InputChannel& ch) const {
+    using K = InputChannel::Kind;
+    double v = 0.0;
+    const Joint* h = jointAt(ch.index);
+    if (!h || !h->a || !h->b) return 0.0;
+    const DesignJoint& cfg = _jointCfg[ch.index];
+    if (h->type == Joint::Piston) {
+        if (ch.kind == K::JointAngle)
+            v = std::clamp(h->position() / strokeHalf(cfg), -1.0, 1.0);
+        else
+            v = h->maxMotorSpeed > 1e-9 ? std::clamp(h->speed() / h->maxMotorSpeed, -1.0, 1.0) : 0.0;
+    } else if (h->type == Joint::Wheel) {
+        if (ch.kind == K::JointAngle)
+            v = wrapAngle(h->b->angle - h->a->angle) / M_PI;
+        else
+            v = h->maxMotorSpeed > 1e-9 ? std::clamp(h->speed() / h->maxMotorSpeed, -1.0, 1.0) : 0.0;
+    } else {
+        // Legacy hinge inputs (unchanged).
+        if (ch.kind == K::JointAngle)
+            v = wrapAngle(h->b->angle - h->a->angle) / M_PI;
+        else
+            v = h->maxMotorSpeed > 1e-9 ? h->motorSpeed / h->maxMotorSpeed : 0.0;
+    }
+    return v;
+}
+
+// ThrusterForce: current force share, or the remaining cooldown of an impulse thruster.
+double Robot::thrusterInput(const InputChannel& ch) const {
+    double v = 0.0;
+    if (ch.index < (int)thrusterIndices.size()) {
+        const ThrusterRt& rt = _thrusterRt[ch.index];
+        if (rt.cfg.mode == DesignThruster::Mode::Impulse) {
+            // Impulse thrusters report their remaining cooldown (0 = ready).
+            v = rt.cfg.cooldown > 1e-9 ? std::clamp(rt.cooldown / rt.cfg.cooldown, 0.0, 1.0) : 0.0;
+        } else if (const Thruster* t = thrusterByIndex(thrusterIndices[ch.index]); t && t->maxForce > 1e-9) {
+            v = t->force / t->maxForce;
+        }
+    }
+    return v;
+}
+
+// RayProximity: casts one ray of a ray sensor (1 = touching, 0 = nothing in range) and records
+// what it hit for the hit-type channels and the ray overlay.
+double Robot::rayProximityInput(const InputChannel& ch) const {
+    double v = 0.0;
+    if (ch.index < (int)_raySensors.size() && world) {
+        const RaySensorRt& rs = _raySensors[ch.index];
+        const Vec2 origin = rs.host->getWorldPoint(rs.cfg.localOffset);
+        const double a = rs.cfg.rayAngle(ch.sub, rs.host->angle);
+        const Vec2 delta = Vec2(std::cos(a), std::sin(a)) * rs.cfg.range;
+        const RayHit hit = world->rayCast(origin, delta);
+        v = hit.hit ? 1.0 - hit.fraction : 0.0;
+        const int vi = rs.visBase + ch.sub;
+        RayVis& vis = _rayVis[vi];
+        vis.from = origin;
+        vis.to = hit.hit ? hit.point : origin + delta;
+        vis.hit = hit.hit;
+        vis.proximity = v;
+        // Hit types reuse this cast (their channels come later in the layout).
+        _rayHitObstacle[vi] = hit.hit && hit.obstacle;
+        _rayHitFinish[vi] = hit.hit && std::isfinite(_finishX) && _finishDir * (hit.point.x - _finishX) >= 0.0;
+    }
+    return v;
+}
+
+// ContactForce: ground reaction on a contact sensor's part, in robot weights (0..1).
+double Robot::contactForceInput(const InputChannel& ch, double dt) const {
+    double v = 0.0;
+    if (const SensorRt* s = sensorAt(ch.index); s && world) {
+        const GroundContact gc = world->groundContact(*s->host);
+        const double weight = _totalMass * std::max(1e-3, world->gravity.length());
+        v = std::clamp(gc.normalImpulse / std::max(dt, 1e-6) / weight, 0.0, 1.0);
+    }
+    return v;
+}
+
+// ContactSlope: tilt of the ground under a contact sensor (-1..1, positive = uphill ahead).
+double Robot::contactSlopeInput(const InputChannel& ch) const {
+    double v = 0.0;
+    if (const SensorRt* s = sensorAt(ch.index); s && world) {
+        const GroundContact gc = world->groundContact(*s->host);
+        // Normal tilted towards -x = ground rising to the right (uphill ahead) -> positive.
+        if (gc.touching) v = std::clamp(std::atan2(-gc.normal.x, gc.normal.y) / (M_PI / 2), -1.0, 1.0);
+    }
+    return v;
+}
+
+// AccelX / AccelY: acceleration of a contact sensor's part in the chest frame.
+double Robot::accelInput(const InputChannel& ch, double chestAngle, double dt) const {
+    using K = InputChannel::Kind;
+    double v = 0.0;
+    if (const SensorRt* s = sensorAt(ch.index)) {
+        Vec2 acc(0, 0);
+        if (s->hasPrev) acc = (s->host->velocity - s->prevVel) * (1.0 / std::max(dt, 1e-6));
+        acc = acc.unrotated(chestAngle) * kInputAccelScale;
+        v = std::clamp(ch.kind == K::AccelX ? acc.x : acc.y, -1.0, 1.0);
+        // AccelY is the last accel channel of this sensor: remember velocity now.
+        if (ch.kind == K::AccelY) {
+            s->prevVel = s->host->velocity;
+            s->hasPrev = true;
+        }
+    }
+    return v;
+}
+
+// ScannerHeight: ground height at one probe of a terrain scanner, relative to its host (-1 = none).
+double Robot::scannerInput(const InputChannel& ch) const {
+    double v = -1.0;
+    if (ch.index < (int)_scanners.size() && world) {
+        const ScannerRt& sc = _scanners[ch.index];
+        const Vec2 hostPt = sc.host->getWorldPoint(sc.cfg.localOffset);
+        const double x = hostPt.x + sc.cfg.startAhead + ch.sub * sc.cfg.spacing;
+        const Vec2 from(x, hostPt.y + sc.cfg.range);
+        const Vec2 delta(0.0, -2.0 * sc.cfg.range);
+        const RayHit hit = world->rayCast(from, delta);
+        if (hit.hit) v = std::clamp((hit.point.y - hostPt.y) / sc.cfg.range, -1.0, 1.0);
+        ScanVis& vis = _scanVis[sc.visBase + ch.sub];
+        vis.from = from;
+        vis.to = hit.hit ? hit.point : from + delta;
+        vis.hit = hit.hit;
+    }
+    return v;
+}
+
+// CompassSin / CompassCos / CompassDist: direction and distance to the finish line in the chest frame.
+double Robot::compassInput(const InputChannel& ch, Vec2 chestPos, double chestAngle) const {
+    using K = InputChannel::Kind;
+    double v = 0.0;
+    const Vec2 to = std::isfinite(_finishX) ? Vec2(_finishX - chestPos.x, 0.0) : Vec2(1.0, 0.0);
+    const Vec2 local = to.unrotated(chestAngle);
+    const double len = local.length();
+    if (ch.kind == K::CompassDist)
+        v = std::isfinite(_finishX) ? std::clamp(std::fabs(to.x) / kCompassRange, 0.0, 1.0) : 1.0;
+    else if (len > 1e-9)
+        v = (ch.kind == K::CompassSin ? local.y : local.x) / len;
+    else
+        v = ch.kind == K::CompassCos ? 1.0 : 0.0;
+    return v;
+}
+
 std::vector<double> Robot::sensorInputs() const {
     using K = InputChannel::Kind;
     std::vector<double> inputs;
@@ -278,45 +439,12 @@ std::vector<double> Robot::sensorInputs() const {
     const Vec2 chestPos = chest ? chest->position : Vec2();
     const double dt = world ? world->timeStep : 1.0 / 60.0;
     auto bodyAt = [&](int i) -> const Body* { return (i >= 0 && i < (int)_bodies.size()) ? _bodies[i] : nullptr; };
-    auto jointAt = [&](int i) -> const Joint* {
-        return i < (int)jointIndices.size() ? jointByIndex(jointIndices[i]) : nullptr;
-    };
-    auto sensorAt = [&](int i) -> const SensorRt* {
-        return (i >= 0 && i < (int)_sensorRt.size()) ? &_sensorRt[i] : nullptr;
-    };
-    auto heightProbe = [&](Vec2 from) {
-        if (!world) return 1.0;
-        RayHit hit = world->rayCast(from, Vec2(0.0, -kGroundProbeRange));
-        return hit.hit ? hit.fraction : 1.0;
-    };
 
     for (const auto& ch : _layout) {
         double v = 0.0;
         switch (ch.kind) {
             case K::JointAngle:
-            case K::JointSpeed: {
-                const Joint* h = jointAt(ch.index);
-                if (!h || !h->a || !h->b) break;
-                const DesignJoint& cfg = _jointCfg[ch.index];
-                if (h->type == Joint::Piston) {
-                    if (ch.kind == K::JointAngle)
-                        v = std::clamp(h->position() / strokeHalf(cfg), -1.0, 1.0);
-                    else
-                        v = h->maxMotorSpeed > 1e-9 ? std::clamp(h->speed() / h->maxMotorSpeed, -1.0, 1.0) : 0.0;
-                } else if (h->type == Joint::Wheel) {
-                    if (ch.kind == K::JointAngle)
-                        v = wrapAngle(h->b->angle - h->a->angle) / M_PI;
-                    else
-                        v = h->maxMotorSpeed > 1e-9 ? std::clamp(h->speed() / h->maxMotorSpeed, -1.0, 1.0) : 0.0;
-                } else {
-                    // Legacy hinge inputs (unchanged).
-                    if (ch.kind == K::JointAngle)
-                        v = wrapAngle(h->b->angle - h->a->angle) / M_PI;
-                    else
-                        v = h->maxMotorSpeed > 1e-9 ? h->motorSpeed / h->maxMotorSpeed : 0.0;
-                }
-                break;
-            }
+            case K::JointSpeed: v = jointMotionInput(ch); break;
             case K::BodyRelPosX:
             case K::BodyRelPosY:
                 if (const Body* b = bodyAt(ch.index); b && chest) {
@@ -339,80 +467,26 @@ std::vector<double> Robot::sensorInputs() const {
             case K::BodyAngVel:
                 if (const Body* b = bodyAt(ch.index)) v = b->angularVelocity * kInputAngVelScale;
                 break;
-            case K::ThrusterForce:
-                if (ch.index < (int)thrusterIndices.size()) {
-                    const ThrusterRt& rt = _thrusterRt[ch.index];
-                    if (rt.cfg.mode == DesignThruster::Mode::Impulse) {
-                        // Impulse thrusters report their remaining cooldown (0 = ready).
-                        v = rt.cfg.cooldown > 1e-9 ? std::clamp(rt.cooldown / rt.cfg.cooldown, 0.0, 1.0) : 0.0;
-                    } else if (const Thruster* t = thrusterByIndex(thrusterIndices[ch.index]);
-                               t && t->maxForce > 1e-9) {
-                        v = t->force / t->maxForce;
-                    }
-                }
-                break;
+            case K::ThrusterForce: v = thrusterInput(ch); break;
             case K::Contact:
                 if (ch.index < (int)_sensors.size()) v = _sensors[ch.index]->touching ? 1.0 : 0.0;
                 break;
-            case K::RayProximity:
-                if (ch.index < (int)_raySensors.size() && world) {
-                    const RaySensorRt& rs = _raySensors[ch.index];
-                    const Vec2 origin = rs.host->getWorldPoint(rs.cfg.localOffset);
-                    const double a = rs.cfg.rayAngle(ch.sub, rs.host->angle);
-                    const Vec2 delta = Vec2(std::cos(a), std::sin(a)) * rs.cfg.range;
-                    const RayHit hit = world->rayCast(origin, delta);
-                    v = hit.hit ? 1.0 - hit.fraction : 0.0;
-                    const int vi = rs.visBase + ch.sub;
-                    RayVis& vis = _rayVis[vi];
-                    vis.from = origin;
-                    vis.to = hit.hit ? hit.point : origin + delta;
-                    vis.hit = hit.hit;
-                    vis.proximity = v;
-                    // Hit types reuse this cast (their channels come later in the layout).
-                    _rayHitObstacle[vi] = hit.hit && hit.obstacle;
-                    _rayHitFinish[vi] =
-                        hit.hit && std::isfinite(_finishX) && _finishDir * (hit.point.x - _finishX) >= 0.0;
-                }
-                break;
-            case K::GroundHeight: v = chest ? heightProbe(chestPos) : 1.0; break;
+            case K::RayProximity: v = rayProximityInput(ch); break;
+            case K::GroundHeight: v = chest ? groundProbe(chestPos) : 1.0; break;
 
             // ---- Optional channels ----
             case K::JointLoad:
                 if (const Joint* h = jointAt(ch.index); h && h->maxForce > 1e-9)
                     v = std::clamp(h->motorLoad() / h->maxForce, -1.0, 1.0);
                 break;
-            case K::ContactForce:
-                if (const SensorRt* s = sensorAt(ch.index); s && world) {
-                    const GroundContact gc = world->groundContact(*s->host);
-                    const double weight = _totalMass * std::max(1e-3, world->gravity.length());
-                    v = std::clamp(gc.normalImpulse / std::max(dt, 1e-6) / weight, 0.0, 1.0);
-                }
-                break;
-            case K::ContactSlope:
-                if (const SensorRt* s = sensorAt(ch.index); s && world) {
-                    const GroundContact gc = world->groundContact(*s->host);
-                    // Normal tilted towards -x = ground rising to the right (uphill ahead) -> positive.
-                    if (gc.touching) v = std::clamp(std::atan2(-gc.normal.x, gc.normal.y) / (M_PI / 2), -1.0, 1.0);
-                }
-                break;
+            case K::ContactForce: v = contactForceInput(ch, dt); break;
+            case K::ContactSlope: v = contactSlopeInput(ch); break;
             case K::BodyHeight:
                 v = 1.0;
-                if (const SensorRt* s = sensorAt(ch.index)) v = heightProbe(s->host->position);
+                if (const SensorRt* s = sensorAt(ch.index)) v = groundProbe(s->host->position);
                 break;
             case K::AccelX:
-            case K::AccelY:
-                if (const SensorRt* s = sensorAt(ch.index)) {
-                    Vec2 acc(0, 0);
-                    if (s->hasPrev) acc = (s->host->velocity - s->prevVel) * (1.0 / std::max(dt, 1e-6));
-                    acc = acc.unrotated(chestAngle) * kInputAccelScale;
-                    v = std::clamp(ch.kind == K::AccelX ? acc.x : acc.y, -1.0, 1.0);
-                    // AccelY is the last accel channel of this sensor: remember velocity now.
-                    if (ch.kind == K::AccelY) {
-                        s->prevVel = s->host->velocity;
-                        s->hasPrev = true;
-                    }
-                }
-                break;
+            case K::AccelY: v = accelInput(ch, chestAngle, dt); break;
             case K::RayHitObstacle:
             case K::RayHitFinish:
                 if (ch.index < (int)_raySensors.size()) {
@@ -421,22 +495,7 @@ std::vector<double> Robot::sensorInputs() const {
                         v = (ch.kind == K::RayHitObstacle ? _rayHitObstacle[vi] : _rayHitFinish[vi]) ? 1.0 : 0.0;
                 }
                 break;
-            case K::ScannerHeight:
-                v = -1.0;
-                if (ch.index < (int)_scanners.size() && world) {
-                    const ScannerRt& sc = _scanners[ch.index];
-                    const Vec2 hostPt = sc.host->getWorldPoint(sc.cfg.localOffset);
-                    const double x = hostPt.x + sc.cfg.startAhead + ch.sub * sc.cfg.spacing;
-                    const Vec2 from(x, hostPt.y + sc.cfg.range);
-                    const Vec2 delta(0.0, -2.0 * sc.cfg.range);
-                    const RayHit hit = world->rayCast(from, delta);
-                    if (hit.hit) v = std::clamp((hit.point.y - hostPt.y) / sc.cfg.range, -1.0, 1.0);
-                    ScanVis& vis = _scanVis[sc.visBase + ch.sub];
-                    vis.from = from;
-                    vis.to = hit.hit ? hit.point : from + delta;
-                    vis.hit = hit.hit;
-                }
-                break;
+            case K::ScannerHeight: v = scannerInput(ch); break;
             case K::ClockSin: v = std::sin(_phase * (ch.sub + 1)); break;
             case K::ClockCos: v = std::cos(_phase * (ch.sub + 1)); break;
             case K::Memory:
@@ -444,18 +503,7 @@ std::vector<double> Robot::sensorInputs() const {
                 break;
             case K::CompassSin:
             case K::CompassCos:
-            case K::CompassDist: {
-                const Vec2 to = std::isfinite(_finishX) ? Vec2(_finishX - chestPos.x, 0.0) : Vec2(1.0, 0.0);
-                const Vec2 local = to.unrotated(chestAngle);
-                const double len = local.length();
-                if (ch.kind == K::CompassDist)
-                    v = std::isfinite(_finishX) ? std::clamp(std::fabs(to.x) / kCompassRange, 0.0, 1.0) : 1.0;
-                else if (len > 1e-9)
-                    v = (ch.kind == K::CompassSin ? local.y : local.x) / len;
-                else
-                    v = ch.kind == K::CompassCos ? 1.0 : 0.0;
-                break;
-            }
+            case K::CompassDist: v = compassInput(ch, chestPos, chestAngle); break;
             case K::Energy:
                 v = _brain.energyCapacity > 0 ? std::clamp(_energy / _brain.energyCapacity, 0.0, 1.0) : 0.0;
                 break;
@@ -486,6 +534,144 @@ void Robot::think() {
     applyOutputs(_controller.step(sensorInputs(), dt, _network.get()));
 }
 
+// ---------------------------------------------------------------------------
+// Outputs: one actuator command per channel of the output layout, then the per-step robot state
+// (clock, cooldowns, joint breaking, energy). o is a network output in [-1, 1].
+// ---------------------------------------------------------------------------
+
+// JointDrive: motor speed, servo target or spring target, by the joint's control mode.
+void Robot::driveJoint(int index, double o, bool outOfEnergy) {
+    if (index >= (int)jointIndices.size()) return;
+    Joint* h = jointByIndex(jointIndices[index]);
+    if (!h || !h->active()) return;
+    const DesignJoint& cfg = _jointCfg[index];
+    switch (cfg.control) {
+        case DesignJoint::Control::Speed: h->motorSpeed = o * h->maxMotorSpeed * kMotorGain; break;
+        case DesignJoint::Control::Servo: {
+            double target, pos;
+            if (h->type == Joint::Piston) {
+                const double lo = std::min(cfg.lowerTranslation, cfg.upperTranslation);
+                const double hi = std::max(cfg.lowerTranslation, cfg.upperTranslation);
+                target = lo + (o * 0.5 + 0.5) * (hi - lo);
+                pos = h->position();
+            } else {
+                if (cfg.limitEnabled) {
+                    const double lo = std::min(cfg.lowerAngle, cfg.upperAngle);
+                    const double hi = std::max(cfg.lowerAngle, cfg.upperAngle);
+                    target = lo + (o * 0.5 + 0.5) * (hi - lo);
+                } else {
+                    target = o * M_PI;
+                }
+                pos = (h->a && h->b) ? wrapAngle(h->b->angle - h->a->angle - h->restAngle) : 0.0;
+            }
+            const double err = h->type == Joint::Piston ? target - pos : wrapAngle(target - pos);
+            h->motorSpeed = std::clamp(cfg.servoGain * err, -h->maxMotorSpeed, h->maxMotorSpeed);
+            break;
+        }
+        case DesignJoint::Control::Spring:
+            if (h->type == Joint::Piston) {
+                h->springTarget = o * 0.5 * std::fabs(cfg.upperTranslation - cfg.lowerTranslation);
+            } else if (h->type == Joint::Hinge) {
+                h->springTarget =
+                    cfg.limitEnabled ? o * 0.5 * std::fabs(cfg.upperAngle - cfg.lowerAngle) : o * M_PI * 0.5;
+            } else {
+                h->motorSpeed = o * h->maxMotorSpeed;  // wheel: spring is the suspension
+            }
+            break;
+        case DesignJoint::Control::Passive: break;
+    }
+    if (outOfEnergy) h->motorSpeed = 0.0;
+}
+
+// ThrusterThrottle: continuous thrust, or firing an impulse thruster that is off cooldown.
+void Robot::driveThruster(int index, double o, bool outOfEnergy) {
+    if (index >= (int)thrusterIndices.size()) return;
+    Thruster* t = thrusterByIndex(thrusterIndices[index]);
+    if (!t) return;
+    ThrusterRt& rt = _thrusterRt[index];
+    if (rt.cfg.mode == DesignThruster::Mode::Impulse) {
+        if (o > 0.0 && rt.cooldown <= 0.0 && !outOfEnergy && t->body) {
+            const Vec2 dir = t->worldDirection();
+            t->body->applyImpulse(dir * -rt.cfg.impulse, t->body->getWorldPoint(t->localOffset));
+            rt.cooldown = rt.cfg.cooldown;
+            rt.flash = kImpulseFlash;
+            _energyUsedStep += rt.cfg.impulse * _brain.thrusterEnergy;
+        }
+        t->force = rt.flash > 0.0 ? t->maxForce : 0.0;  // display only
+    } else {
+        // Map tanh output [-1,1] -> thrust [0,max] so the full network range is usable.
+        // Previously negative outputs were clamped to 0, wasting half the output space and
+        // making ES (centered ~0) appear thruster-less vs NEAT (saturated ~1).
+        double f = (o * 0.5 + 0.5) * t->maxForce;
+        f = std::clamp(f, 0.0, t->maxForce);
+        t->force = outOfEnergy ? 0.0 : f * kThrusterGain;
+    }
+}
+
+// Grip: variable friction of a contact sensor's part, or welding it to the ground it touches.
+void Robot::driveGrip(int index, double o) {
+    if (index >= (int)_sensorRt.size() || !world) return;
+    SensorRt& s = _sensorRt[index];
+    if (s.cfg.grip == DesignSensor::Grip::Friction) {
+        const double f = s.cfg.gripMinFriction + (o * 0.5 + 0.5) * (s.cfg.gripMaxFriction - s.cfg.gripMinFriction);
+        if (b2Shape_IsValid(s.host->b2shapeId)) b2Shape_SetFriction(s.host->b2shapeId, (float)f);
+    } else if (s.cfg.grip == DesignSensor::Grip::Sticky && s.weldIndex >= 0) {
+        Joint& w = world->joints[s.weldIndex];
+        if (o > 0.0) {
+            if (!w.active() && _sensors[index]->touching) {
+                const GroundContact gc = world->groundContact(*s.host);
+                if (gc.touching && b2Body_IsValid(gc.ground)) {
+                    w.groundBody = gc.ground;
+                    w.localAnchorA = (gc.point - s.host->position).unrotated(s.host->angle);
+                    const b2Vec2 lb = b2Body_GetLocalPoint(gc.ground, b2Pos{(float)gc.point.x, (float)gc.point.y});
+                    w.localAnchorB = Vec2(lb.x, lb.y);
+                    w.hasLocalAnchors = true;
+                    world->reviveJoint((size_t)s.weldIndex);
+                }
+            }
+        } else if (w.active()) {
+            world->breakJoint((size_t)s.weldIndex);
+        }
+    }
+}
+
+// Breakable joints and grip welds that exceed their force limit.
+void Robot::breakOverloadedJoints() {
+    if (!world) return;
+    for (size_t k = 0; k < jointIndices.size(); ++k) {
+        const DesignJoint& cfg = _jointCfg[k];
+        if (cfg.breakForce <= 0.0) continue;
+        Joint* h = jointByIndex(jointIndices[k]);
+        if (h && h->active() && h->reactionForce() > cfg.breakForce) {
+            world->breakJoint(jointIndices[k]);
+            ++_jointsBroken;
+        }
+    }
+    for (auto& s : _sensorRt) {
+        if (s.weldIndex < 0) continue;
+        Joint& w = world->joints[s.weldIndex];
+        if (w.active() && s.cfg.gripMaxForce > 0.0 && w.reactionForce() > s.cfg.gripMaxForce)
+            world->breakJoint((size_t)s.weldIndex);
+    }
+}
+
+void Robot::spendEnergy(double dt) {
+    if (!_brain.energyEnabled) return;
+    // Impulses fired above, plus motor power (from the last solve) and thrust.
+    double used = _energyUsedStep;
+    for (size_t k = 0; k < jointIndices.size(); ++k)
+        if (Joint* h = jointByIndex(jointIndices[k]); h && h->active() && h->motorEnabled)
+            used += std::fabs(h->motorLoad() * h->speed()) * dt;
+    for (size_t k = 0; k < thrusterIndices.size(); ++k)
+        if (Thruster* t = thrusterByIndex(thrusterIndices[k]); t && !t->impulseMode)
+            used += t->force * dt * _brain.thrusterEnergy;
+    // Can't spend more than is stored (motors braking on an empty battery still do work).
+    const double available = _energy + _brain.energyRegen * dt;
+    used = std::min(used, available);
+    _energyUsedStep = used;
+    _energy = std::clamp(available - used, 0.0, _brain.energyCapacity);
+}
+
 void Robot::applyOutputs(const std::vector<double>& outputs) {
     using K = OutputChannel::Kind;
     const double dt = world ? world->timeStep : 1.0 / 60.0;
@@ -497,106 +683,14 @@ void Robot::applyOutputs(const std::vector<double>& outputs) {
         const OutputChannel& oc = _outLayout[i];
         const double o = outputs[i];
         switch (oc.kind) {
-            case K::JointDrive: {
-                if (oc.index >= (int)jointIndices.size()) break;
-                Joint* h = jointByIndex(jointIndices[oc.index]);
-                if (!h || !h->active()) break;
-                const DesignJoint& cfg = _jointCfg[oc.index];
-                switch (cfg.control) {
-                    case DesignJoint::Control::Speed: h->motorSpeed = o * h->maxMotorSpeed * kMotorGain; break;
-                    case DesignJoint::Control::Servo: {
-                        double target, pos;
-                        if (h->type == Joint::Piston) {
-                            const double lo = std::min(cfg.lowerTranslation, cfg.upperTranslation);
-                            const double hi = std::max(cfg.lowerTranslation, cfg.upperTranslation);
-                            target = lo + (o * 0.5 + 0.5) * (hi - lo);
-                            pos = h->position();
-                        } else {
-                            if (cfg.limitEnabled) {
-                                const double lo = std::min(cfg.lowerAngle, cfg.upperAngle);
-                                const double hi = std::max(cfg.lowerAngle, cfg.upperAngle);
-                                target = lo + (o * 0.5 + 0.5) * (hi - lo);
-                            } else {
-                                target = o * M_PI;
-                            }
-                            pos = (h->a && h->b) ? wrapAngle(h->b->angle - h->a->angle - h->restAngle) : 0.0;
-                        }
-                        const double err = h->type == Joint::Piston ? target - pos : wrapAngle(target - pos);
-                        h->motorSpeed = std::clamp(cfg.servoGain * err, -h->maxMotorSpeed, h->maxMotorSpeed);
-                        break;
-                    }
-                    case DesignJoint::Control::Spring:
-                        if (h->type == Joint::Piston) {
-                            h->springTarget = o * 0.5 * std::fabs(cfg.upperTranslation - cfg.lowerTranslation);
-                        } else if (h->type == Joint::Hinge) {
-                            h->springTarget = cfg.limitEnabled ? o * 0.5 * std::fabs(cfg.upperAngle - cfg.lowerAngle)
-                                                               : o * M_PI * 0.5;
-                        } else {
-                            h->motorSpeed = o * h->maxMotorSpeed;  // wheel: spring is the suspension
-                        }
-                        break;
-                    case DesignJoint::Control::Passive: break;
-                }
-                if (outOfEnergy) h->motorSpeed = 0.0;
-                break;
-            }
-            case K::ThrusterThrottle: {
-                if (oc.index >= (int)thrusterIndices.size()) break;
-                Thruster* t = thrusterByIndex(thrusterIndices[oc.index]);
-                if (!t) break;
-                ThrusterRt& rt = _thrusterRt[oc.index];
-                if (rt.cfg.mode == DesignThruster::Mode::Impulse) {
-                    if (o > 0.0 && rt.cooldown <= 0.0 && !outOfEnergy && t->body) {
-                        const Vec2 dir = t->worldDirection();
-                        t->body->applyImpulse(dir * -rt.cfg.impulse, t->body->getWorldPoint(t->localOffset));
-                        rt.cooldown = rt.cfg.cooldown;
-                        rt.flash = kImpulseFlash;
-                        _energyUsedStep += rt.cfg.impulse * _brain.thrusterEnergy;
-                    }
-                    t->force = rt.flash > 0.0 ? t->maxForce : 0.0;  // display only
-                } else {
-                    // Map tanh output [-1,1] -> thrust [0,max] so the full network range is usable.
-                    // Previously negative outputs were clamped to 0, wasting half the output space and
-                    // making ES (centered ~0) appear thruster-less vs NEAT (saturated ~1).
-                    double f = (o * 0.5 + 0.5) * t->maxForce;
-                    f = std::clamp(f, 0.0, t->maxForce);
-                    t->force = outOfEnergy ? 0.0 : f * kThrusterGain;
-                }
-                break;
-            }
+            case K::JointDrive: driveJoint(oc.index, o, outOfEnergy); break;
+            case K::ThrusterThrottle: driveThruster(oc.index, o, outOfEnergy); break;
             case K::ThrusterGimbal:
                 if (oc.index < (int)thrusterIndices.size())
                     if (Thruster* t = thrusterByIndex(thrusterIndices[oc.index]))
                         t->angleOffset = std::clamp(o, -1.0, 1.0) * _thrusterRt[oc.index].cfg.gimbalRange;
                 break;
-            case K::Grip: {
-                if (oc.index >= (int)_sensorRt.size() || !world) break;
-                SensorRt& s = _sensorRt[oc.index];
-                if (s.cfg.grip == DesignSensor::Grip::Friction) {
-                    const double f =
-                        s.cfg.gripMinFriction + (o * 0.5 + 0.5) * (s.cfg.gripMaxFriction - s.cfg.gripMinFriction);
-                    if (b2Shape_IsValid(s.host->b2shapeId)) b2Shape_SetFriction(s.host->b2shapeId, (float)f);
-                } else if (s.cfg.grip == DesignSensor::Grip::Sticky && s.weldIndex >= 0) {
-                    Joint& w = world->joints[s.weldIndex];
-                    if (o > 0.0) {
-                        if (!w.active() && _sensors[oc.index]->touching) {
-                            const GroundContact gc = world->groundContact(*s.host);
-                            if (gc.touching && b2Body_IsValid(gc.ground)) {
-                                w.groundBody = gc.ground;
-                                w.localAnchorA = (gc.point - s.host->position).unrotated(s.host->angle);
-                                const b2Vec2 lb =
-                                    b2Body_GetLocalPoint(gc.ground, b2Pos{(float)gc.point.x, (float)gc.point.y});
-                                w.localAnchorB = Vec2(lb.x, lb.y);
-                                w.hasLocalAnchors = true;
-                                world->reviveJoint((size_t)s.weldIndex);
-                            }
-                        }
-                    } else if (w.active()) {
-                        world->breakJoint((size_t)s.weldIndex);
-                    }
-                }
-                break;
-            }
+            case K::Grip: driveGrip(oc.index, o); break;
             case K::Memory:
                 if (oc.index < (int)_memory.size()) _memory[oc.index] = o;
                 break;
@@ -613,39 +707,8 @@ void Robot::applyOutputs(const std::vector<double>& outputs) {
         rt.cooldown = std::max(0.0, rt.cooldown - dt);
         rt.flash = std::max(0.0, rt.flash - dt);
     }
-    if (world) {
-        // Breakable joints and grip welds that exceed their force limit.
-        for (size_t k = 0; k < jointIndices.size(); ++k) {
-            const DesignJoint& cfg = _jointCfg[k];
-            if (cfg.breakForce <= 0.0) continue;
-            Joint* h = jointByIndex(jointIndices[k]);
-            if (h && h->active() && h->reactionForce() > cfg.breakForce) {
-                world->breakJoint(jointIndices[k]);
-                ++_jointsBroken;
-            }
-        }
-        for (auto& s : _sensorRt) {
-            if (s.weldIndex < 0) continue;
-            Joint& w = world->joints[s.weldIndex];
-            if (w.active() && s.cfg.gripMaxForce > 0.0 && w.reactionForce() > s.cfg.gripMaxForce)
-                world->breakJoint((size_t)s.weldIndex);
-        }
-    }
-    if (_brain.energyEnabled) {
-        // Impulses fired above, plus motor power (from the last solve) and thrust.
-        double used = _energyUsedStep;
-        for (size_t k = 0; k < jointIndices.size(); ++k)
-            if (Joint* h = jointByIndex(jointIndices[k]); h && h->active() && h->motorEnabled)
-                used += std::fabs(h->motorLoad() * h->speed()) * dt;
-        for (size_t k = 0; k < thrusterIndices.size(); ++k)
-            if (Thruster* t = thrusterByIndex(thrusterIndices[k]); t && !t->impulseMode)
-                used += t->force * dt * _brain.thrusterEnergy;
-        // Can't spend more than is stored (motors braking on an empty battery still do work).
-        const double available = _energy + _brain.energyRegen * dt;
-        used = std::min(used, available);
-        _energyUsedStep = used;
-        _energy = std::clamp(available - used, 0.0, _brain.energyCapacity);
-    }
+    breakOverloadedJoints();
+    spendEnergy(dt);
 }
 
 // ---------------------------------------------------------------------------

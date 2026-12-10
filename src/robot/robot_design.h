@@ -459,6 +459,10 @@ public:
 private:
     void recomputeLocalAnchors(DesignJoint& j);
     void writeSubsystemJson(std::ostream& os, const DesignSubsystem& s, const std::string& indent) const;
+    // toJsonString / fromJsonString sections that need the whole design (robot_design_json.cpp).
+    void writeControllersJson(std::ostream& os) const;
+    void readControllersJson(const std::string& json);
+    void readTestDriveJson(const std::string& json);
 };
 
 }  // namespace mech

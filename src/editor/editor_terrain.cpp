@@ -247,22 +247,22 @@ void Editor::drawTerrainEditOverlay() {
         for (int v = 0; v < (int)_terrain.surfaces[s].points.size(); ++v) {
             bool sel = _tsel == TerrainSel::Vertex && _tselA == s && _tselB == v;
             const Vec2& p = _terrain.surfaces[s].points[v];
-            _renderer.drawBox(p, 0.0, r * 2.4, r * 2.4, 0.07, 0.08, 0.10, 1.0);
-            _renderer.drawBoxOutline(p, 0.0, r * 2.4, r * 2.4, sel ? 1.0 : 0.3, sel ? 0.85 : 0.85, sel ? 0.2 : 0.95,
-                                     1.0, sel ? 2.5 : 1.5);
+            _renderer.drawBox(p, 0.0, r * 2.4, r * 2.4, Color{0.07, 0.08, 0.10, 1.0});
+            _renderer.drawBoxOutline(p, 0.0, r * 2.4, r * 2.4,
+                                     Color{sel ? 1.0 : 0.3, sel ? 0.85 : 0.85, sel ? 0.2 : 0.95, 1.0}, sel ? 2.5 : 1.5);
         }
     for (int i = 0; i < (int)_terrain.obstacles.size(); ++i) {
         const auto& o = _terrain.obstacles[i];
         bool sel = _tsel == TerrainSel::Obstacle && _tselA == i;
-        _renderer.drawBoxOutline(o.pos, o.angle, o.w, o.h, sel ? 1.0 : 0.7, sel ? 0.85 : 0.75, sel ? 0.2 : 0.85, 1.0,
-                                 sel ? 2.5 : 1.0);
+        _renderer.drawBoxOutline(o.pos, o.angle, o.w, o.h,
+                                 Color{sel ? 1.0 : 0.7, sel ? 0.85 : 0.75, sel ? 0.2 : 0.85, 1.0}, sel ? 2.5 : 1.0);
     }
     const double sy = _terrain.heightAt(_terrain.spawnX);
     if (_tsel == TerrainSel::Spawn)
-        _renderer.drawCircleOutline(Vec2(_terrain.spawnX, sy), r * 4.0, 1.0, 0.85, 0.2, 1.0, 2.0);
+        _renderer.drawCircleOutline(Vec2(_terrain.spawnX, sy), r * 4.0, Color{1.0, 0.85, 0.2, 1.0}, 2.0);
     if (_terrain.hasFinish() && _tsel == TerrainSel::Finish) {
         const double fy = _terrain.heightAt(_terrain.finishX);
-        _renderer.drawBoxOutline(Vec2(_terrain.finishX, fy + 1.0), 0.0, 0.2, 2.0, 1.0, 0.85, 0.2, 1.0, 2.0);
+        _renderer.drawBoxOutline(Vec2(_terrain.finishX, fy + 1.0), 0.0, 0.2, 2.0, Color{1.0, 0.85, 0.2, 1.0}, 2.0);
     }
 }
 

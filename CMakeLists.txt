@@ -56,6 +56,9 @@ set(SOURCES
   src/sim/simulation_runner.cpp
   src/sim/champion_replay.cpp
   src/robot/robot_design.cpp
+  src/robot/robot_design_parts.cpp
+  src/robot/robot_design_fragments.cpp
+  src/robot/robot_design_controllers.cpp
   src/robot/robot_design_json.cpp
   src/editor/ui/ui_text.cpp
   src/editor/editor.cpp

@@ -166,11 +166,11 @@ void Editor::drawRunView(const SimulationRunner& run, const Robot* robot, bool r
     const double bottom = cy - halfH, top = cy + halfH;
 
     _renderer.pushSubViewport((int)r.x, (int)r.y, (int)r.w, (int)r.h, left, right, bottom, top);
-    _renderer.drawBox(Vec2(cx, cy), 0.0, halfW * 2.0, halfH * 2.0, 0.07, 0.08, 0.10, 1.0);
+    _renderer.drawBox(Vec2(cx, cy), 0.0, halfW * 2.0, halfH * 2.0, Color{0.07, 0.08, 0.10, 1.0});
     _renderer.setDepthView(left, right, bottom, top, _render.depthEffects);
     _renderer.drawTerrainBackground(terrain, left, right, bottom, top, _render.alpha(RenderLayer::Ground));
     if (robot) queueRobotShadow(*robot, 1.0);  // drawn by drawTerrain at floor depth
-    _renderer.drawTerrainBack(terrain, bottom, 0.22, 0.25, 0.30, _render.alpha(RenderLayer::Ground));
+    _renderer.drawTerrainBack(terrain, bottom, Color{0.22, 0.25, 0.30, _render.alpha(RenderLayer::Ground)});
 
     if (robot) {
         // Index only matters for the per-robot colour mode; the replay has none.

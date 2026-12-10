@@ -235,7 +235,7 @@ void drawText(Renderer& r, double x, double y, double scale, const std::string& 
                     double px_x = cursorX + col * px;
                     double px_y = y + (6 - row) * px;
                     // draw 1x1 pixel rect
-                    r.drawBox(Vec2(px_x + px * 0.5, px_y + px * 0.5), 0.0, px, px, cr, cg, cb, ca);
+                    r.drawBox(Vec2(px_x + px * 0.5, px_y + px * 0.5), 0.0, px, px, Color{cr, cg, cb, ca});
                     // note: drawBox uses world coords; but in UI mode projection is pixel space, still uses same drawBox which expects world units = pixels
                 }
             }
@@ -247,21 +247,21 @@ void drawText(Renderer& r, double x, double y, double scale, const std::string& 
 
 void drawUIRect(Renderer& r, double x, double y, double w, double h, double cr, double cg, double cb, double ca) {
     Vec2 center(x + w * 0.5, y + h * 0.5);
-    r.drawBox(center, 0.0, w, h, cr, cg, cb, ca);
+    r.drawBox(center, 0.0, w, h, Color{cr, cg, cb, ca});
 }
 
 void drawUIRectOutline(Renderer& r, double x, double y, double w, double h, double cr, double cg, double cb, double ca,
                        double thickness) {
     // 4 lines
-    r.drawLine(Vec2(x, y), Vec2(x + w, y), cr, cg, cb, ca, thickness);
-    r.drawLine(Vec2(x + w, y), Vec2(x + w, y + h), cr, cg, cb, ca, thickness);
-    r.drawLine(Vec2(x + w, y + h), Vec2(x, y + h), cr, cg, cb, ca, thickness);
-    r.drawLine(Vec2(x, y + h), Vec2(x, y), cr, cg, cb, ca, thickness);
+    r.drawLine(Vec2(x, y), Vec2(x + w, y), Color{cr, cg, cb, ca}, thickness);
+    r.drawLine(Vec2(x + w, y), Vec2(x + w, y + h), Color{cr, cg, cb, ca}, thickness);
+    r.drawLine(Vec2(x + w, y + h), Vec2(x, y + h), Color{cr, cg, cb, ca}, thickness);
+    r.drawLine(Vec2(x, y + h), Vec2(x, y), Color{cr, cg, cb, ca}, thickness);
 }
 
 void drawUILine(Renderer& r, double x1, double y1, double x2, double y2, double cr, double cg, double cb, double ca,
                 double thickness) {
-    r.drawLine(Vec2(x1, y1), Vec2(x2, y2), cr, cg, cb, ca, thickness);
+    r.drawLine(Vec2(x1, y1), Vec2(x2, y2), Color{cr, cg, cb, ca}, thickness);
 }
 
 std::string formatFixed(double v, int prec) {
