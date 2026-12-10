@@ -6,7 +6,7 @@
 #include "editor/design_history.h"
 #include "sim/simulation_runner.h"
 #include "sim/champion_replay.h"
-#include "editor/training_session.h"
+#include "training/training_session.h"
 #include "render/render_settings.h"
 #include "editor/ui/ui_types.h"
 #include "editor/ui/ui_manager.h"
@@ -687,9 +687,4 @@ private:
     bool handlePreviewClick(double mx, double uiY);
 };
 
-}  // namespace mech
-
-namespace mech {
-// File for a controller slot that has none yet: "<design>_networks/<sub>[_master|_<skill>].json".
-std::string defaultSlotPath(const RobotDesign& d, const std::string& designFile, const TrainTarget& t);
 }  // namespace mech

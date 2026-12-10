@@ -63,19 +63,6 @@ struct EvolutionConfig {
         bool rankNormalization = true;
         int hiddenSize = 32;  // MLP hidden neurons
     } es;
-
-    // legacy flat fields for backwards compat (mirrors NeatParams)
-    // kept as accessors so old code compiles
-    double mutationChance() const { return neat.mutationChance; }
-    double percentBreeding() const { return neat.percentBreeding; }
-    double breedingPoolPercentage() const { return neat.breedingPoolPercentage; }
-    bool elitism() const { return neat.elitism; }
-
-    // For compat setters
-    double& mutationChanceRef() { return neat.mutationChance; }
-    double& percentBreedingRef() { return neat.percentBreeding; }
-    double& breedingPoolPercentageRef() { return neat.breedingPoolPercentage; }
-    bool& elitismRef() { return neat.elitism; }
 };
 
 // Training parameters (strategy, population, timing, NEAT/ES settings,

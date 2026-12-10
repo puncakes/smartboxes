@@ -2,6 +2,7 @@
 // libraries with master networks, the train target (the one network a Run
 // evolves) and the network file of every controller slot.
 #include "editor/editor.h"
+#include "training/slot_setup.h"
 #include "editor/ui/ui_text.h"
 #include "editor/ui/text_edit.h"
 #include "robot/controller_layout.h"
@@ -31,22 +32,6 @@ void subsystemColor(int index, double& r, double& g, double& b) {
 }
 
 }  // namespace
-
-// Path for a slot that has none yet: next to the design, in "<design>_networks/".
-std::string defaultSlotPath(const RobotDesign& d, const std::string& designFile, const TrainTarget& t) {
-    namespace fs = std::filesystem;
-    const DesignSubsystem* s = d.findSubsystem(t.subsystem);
-    std::string leaf = s ? s->name : "sub" + std::to_string(t.subsystem);
-    if (t.role == TrainTarget::Role::Master)
-        leaf += "_master";
-    else if (t.role == TrainTarget::Role::Skill && s && t.skill < (int)s->skills.size())
-        leaf += "_" + s->skills[t.skill].name;
-    for (char& ch : leaf)
-        if (!std::isalnum((unsigned char)ch) && ch != '_' && ch != '-') ch = '_';
-    if (designFile.empty()) return "networks/" + leaf + ".json";
-    const fs::path p(designFile);
-    return (p.parent_path() / (p.stem().string() + "_networks") / (leaf + ".json")).generic_string();
-}
 
 // ---------------------------------------------------------------------------
 // Train target + per-skill fitness
@@ -106,15 +91,7 @@ void Editor::refreshTrainTarget() {
 }
 
 std::string Editor::slotFile(const TrainTarget& slot) const {
-    const DesignSubsystem* s = _design.findSubsystem(slot.subsystem);
-    if (!s) return "";
-    switch (slot.role) {
-        case TrainTarget::Role::Single: return s->network;
-        case TrainTarget::Role::Master: return s->master;
-        case TrainTarget::Role::Skill:
-            return slot.skill >= 0 && slot.skill < (int)s->skills.size() ? s->skills[slot.skill].network : "";
-    }
-    return "";
+    return slotPath(_design, slot);
 }
 
 void Editor::setSlotFile(const std::string& spec, const std::string& path, bool save) {

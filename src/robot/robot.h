@@ -2,7 +2,6 @@
 
 #include "physics/physics.h"
 #include "evolution/i_network.h"
-#include "evolution/neat/neat_genome.h"
 #include "evolution/fitness_config.h"
 #include "robot/input_layout.h"
 #include "robot/robot_design.h"

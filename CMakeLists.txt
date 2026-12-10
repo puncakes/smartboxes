@@ -25,6 +25,12 @@ find_package(Threads REQUIRED)
 
 set(SOURCES
   src/main.cpp
+  src/app/cli_options.cpp
+  src/app/design_setup.cpp
+  src/app/check_design.cpp
+  src/app/bench_sessions.cpp
+  src/app/run_headless.cpp
+  src/app/run_editor.cpp
   src/mech_math.cpp
   src/util/mini_json.cpp
   src/util/key_names.cpp
@@ -44,9 +50,9 @@ set(SOURCES
   src/terrain/terrain.cpp
   src/terrain/terrain_generator.cpp
   src/render/renderer.cpp
+  src/render/terrain_renderer.cpp
   src/render/tileset.cpp
   src/render/render_settings.cpp
-  src/sim/simulation.cpp
   src/sim/simulation_runner.cpp
   src/sim/champion_replay.cpp
   src/robot/robot_design.cpp
@@ -58,7 +64,8 @@ set(SOURCES
   src/editor/editor_actions.cpp
   src/editor/editor_controllers.cpp
   src/editor/editor_test_drive.cpp
-  src/editor/training_session.cpp
+  src/training/training_session.cpp
+  src/training/slot_setup.cpp
   src/editor/editor_sessions.cpp
   src/editor/editor_input.cpp
   src/editor/editor_render.cpp

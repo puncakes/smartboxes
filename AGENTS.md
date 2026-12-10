@@ -15,8 +15,8 @@ controllers/skills, background training sessions, champion replay).
 
 ## Token economy
 - Don't read `build/`, `cmake-build-*/`, `vcpkg_installed/`, `gfx/*.png`; skip `README.md` (user docs, duplicated here).
-- Navigate with the Layout table + Grep; read files by line range. Biggest: `renderer.cpp`,
-  `properties_layout.cpp`, `ui_skill_trainer.cpp`, `robot_design.cpp`, `editor_handles.cpp` (700–950 lines).
+- Navigate with the Layout table + Grep; read files by line range. Biggest: `properties_layout.cpp`,
+  `ui_skill_trainer.cpp`, `robot_design.cpp`, `editor_handles.cpp`, `editor_sessions.cpp` (850–1250 lines).
 - Build quietly: `cmake --build --preset windows-debug 2>&1 | grep -E "error|warning:" | head -40`
   (full log only if that is empty but the build failed).
 - Keep smoke tests small and filtered: `--headless --generations 5 --population 30 | grep Generation`;
@@ -33,8 +33,7 @@ cmake --preset windows-debug && cmake --build --preset windows-debug
 # macOS
 brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
 
-./build/neuralmech                       # real-time (G = fast-forward, E = editor, ESC = quit)
-./build/neuralmech --editor
+./build/neuralmech                       # robot editor (the default mode; --editor is accepted too)
 ./build/neuralmech --headless --generations 100 [--save-network n.json | --load-network n.json]
 ```
 
@@ -64,16 +63,18 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
 ## Layout (`src/`)
 | Path | Purpose |
 |------|---------|
-| `main.cpp` | CLI parsing, mode selection |
+| `main.cpp` | Mode selection only: parse options, build the terrain, call one mode from `app/` |
+| `app/` | Command line: `cli_options` (flags → `CliOptions`, usage text), `design_setup` (a `--design`'s saved training params / links / slot course as defaults, terrain building), `modes.h` + `run_headless`, `run_editor` (also applies `--screenshot*`), `check_design`, `bench_sessions` |
 | `mech_math.*` | Vec2/Mat3/Mat4/Rng |
 | `physics/` | Thin Box2D 3.x wrapper: bodies/joints/thrusters, terrain chains, ray casts, ground contacts. `ownerId != -1` robots don't collide with each other |
 | `robot/` | `robot_design` (editable blueprint, presets; JSON in `robot_design_json.cpp`) → `Robot` (sensors → network → motors/thrusters). `input_layout.*`: single source of input **and** output count/order/names. `controller_layout.*`: per-controller layouts + `TrainTarget`. `robot_brain.*`: `BrainTemplate` (frozen networks, loaded once per run) + per-robot `RobotBrain` (skill switching, signals) |
 | `terrain/` | `TerrainDesign` (polylines, obstacles, spawn/finish/killY, JSON), seeded `terrain_generator` |
-| `sim/` | Population sim loop, `SimulationRunner`, best-genome replay |
+| `sim/` | `SimulationRunner` (population sim loop, evolution timing, playback, test drive), best-genome replay |
+| `training/` | `training_session` (`SessionManager`, one thread per session), `slot_setup` (controller-slot lookups in a design, course flipping, default network paths; shared by the editor and `app/`) |
 | `evolution/` | `IEvolutionStrategy` / `INetwork`, `strategy_factory`, `EvoStrategyType`, `fitness_config`, `evolution_config`, `network_io` (one network as `neuralmech-network` JSON) |
 | `evolution/neat/`, `evolution/openai_es/` | NEAT (genome, k-means speciation, GA) and OpenAI-ES (`mlp_network`) |
-| `render/` | `renderer` (immediate-mode GL helpers), `tileset` (terrain textures, 2.5D), `render_settings` (GL-free, persisted to `render_settings.json`) |
-| `editor/` | `editor` (lifecycle, selection, file I/O, undo, run loop), `editor_input`, `editor_render`, `editor_preview` (best-robot window), `editor_terrain`, `editor_handles`, `editor_actions` (`act:` buttons, numeric field edits), `editor_controllers` (subsystems, skills, train target, slot files), `training_session` (`SessionManager`, one thread per session), `editor_sessions` (Skills & Sessions commands), `editor_test_drive` (manual control and its panel: test keys + defaults → `RobotBrain::Override`) |
+| `render/` | `Renderer` in two files: `renderer` (window, frames, primitives) and `terrain_renderer` (terrain, 2.5D depth, shadows, markers); `tileset` (terrain textures, 2.5D), `render_settings` (GL-free, persisted to `render_settings.json`) |
+| `editor/` | `editor` (lifecycle, selection, file I/O, undo, run loop), `editor_input`, `editor_render`, `editor_preview` (best-robot window), `editor_terrain`, `editor_handles`, `editor_actions` (`act:` buttons, numeric field edits), `editor_controllers` (subsystems, skills, train target, slot files), `editor_sessions` (Skills & Sessions commands), `editor_test_drive` (manual control and its panel: test keys + defaults → `RobotBrain::Override`), `editor_types.h` (`SelType`, `Tool`) |
 | `editor/ui/` | Hand-rolled UI: bitmap font (`ui_text`), widgets, menu bar, panels, file dialog, fitness editor, Skills & Sessions window (`ui_skill_trainer`, K), status bar; `*_layout` files compute geometry |
 | `util/` | `mini_json` (JSON parser/writer), `png_decode` (PNG reader), `thread_pool`, `key_names` (GLFW-free key names for test keys) |
 
@@ -118,7 +119,7 @@ plus a tail controller, networks in `examples/skills/`), `fitness_*.json`, `terr
 **Design JSON**
 - `mini_json` lookups are first-match: keys of objects embedded in `subsystems` must not collide with
   top-level keys (hence `skillFitness`, `own*`).
-- `"fitness"`, `"training"` and `link*` keys (`DesignLinks`, built by `Editor::currentLinks()`; `main.cpp`
+- `"fitness"`, `"training"` and `link*` keys (`DesignLinks`, built by `Editor::currentLinks()`; `app/design_setup.cpp`
   uses them when no CLI flag is given) are written by `RobotDesign::saveToFile` only, never by
   `toJsonString()` (which drives undo and the dirty check). Network paths are stored relative.
 

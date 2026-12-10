@@ -561,19 +561,6 @@ bool SimulationRunner::allScoringStopped() const {
     return true;
 }
 
-GeneticAlgorithm& SimulationRunner::ga() {
-    auto* neat = dynamic_cast<NeatStrategy*>(_strategy.get());
-    static GeneticAlgorithm dummy;
-    if (neat) return neat->ga();
-    return dummy;
-}
-const GeneticAlgorithm& SimulationRunner::ga() const {
-    auto* neat = dynamic_cast<const NeatStrategy*>(_strategy.get());
-    static GeneticAlgorithm dummy;
-    if (neat) return neat->ga();
-    return dummy;
-}
-
 }  // namespace mech
 
 namespace mech {

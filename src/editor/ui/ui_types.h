@@ -3,6 +3,7 @@
 #include <vector>
 #include "mech_math.h"
 #include "evolution/evolution_config.h"
+#include "editor/editor_types.h"
 
 namespace mech {
 
@@ -101,27 +102,6 @@ struct LayoutMetrics {
     double rightContentTop() const { return topBarY0() - rightTabH(); }
 };
 
-// ---------------------------------------------------------------------------
-// Editor domain types (shared between Editor and UI)
-// ---------------------------------------------------------------------------
-// Subsystem: a controller (id = subsystem id, 0 = main), selected from the Robot tab.
-enum class SelType { None, Part, Joint, Thruster, Sensor, RaySensor, Scanner, MultiPart, Subsystem };
-enum class Tool {
-    Select,
-    AddBox,
-    AddCircle,
-    AddJoint,
-    AddThruster,
-    AddSensor,
-    AddRaySensor,
-    AddCapsule,
-    AddPolygon,
-    AddPiston,
-    AddWheel,
-    AddScanner,
-    AddJumpPad,
-    PlacePreset
-};
 enum class OpenMenu { None, File, Edit, Simulate, View, Terrain, Add };
 enum class RightTab { Robot, Train, Terrain, Render };
 

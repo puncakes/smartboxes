@@ -1,0 +1,107 @@
+// --check-design: a design's network channels and controllers (stderr) and its re-saved JSON (stdout).
+#include "app/modes.h"
+#include "robot/controller_layout.h"
+#include "robot/input_layout.h"
+#include "robot/robot_brain.h"
+#include "robot/robot_design.h"
+#include "util/key_names.h"
+#include <algorithm>
+#include <cstdio>
+#include <iostream>
+
+namespace mech {
+
+namespace {
+
+// Every controller's layouts and the state of its network files.
+void printControllers(const RobotDesign& d) {
+    auto fileState = [](const std::string& path, const ControllerLayout& L) -> std::string {
+        if (path.empty()) return "(no file)";
+        if (!networkFileExists(path)) return path + "  (not trained yet)";
+        std::string err;
+        if (!loadControllerNetwork(path, L, &err)) return path + "  INVALID: " + err;
+        return path + "  ok";
+    };
+    auto printLayout = [](const char* what, const ControllerLayout& L) {
+        char hex[16];
+        std::snprintf(hex, sizeof hex, "%08x", (unsigned)L.hash());
+        std::cerr << "  " << what << ": " << L.inputCount() << " inputs, " << L.outputCount() << " outputs (network "
+                  << L.networkInputs() << "/" << L.networkOutputs() << "), layout " << hex << "\n";
+        for (auto& n : L.inNames) std::cerr << "    in  " << n << "\n";
+        for (auto& n : L.outNames) std::cerr << "    out " << n << "\n";
+    };
+    for (int id : d.subsystemIds()) {
+        const DesignSubsystem& s = *d.findSubsystem(id);
+        const bool sw = s.mode == DesignSubsystem::Mode::Switched;
+        std::cerr << "controller " << s.name << " (id " << id << ", " << (sw ? "switched" : "single") << ", scope "
+                  << (s.scope == DesignSubsystem::Scope::All ? "all" : "own") << ")\n";
+        const ControllerLayout drv = buildControllerLayout(d, id, ControllerRole::Driver);
+        printLayout(sw ? "skills" : "network", drv);
+        if (!sw) {
+            std::cerr << "  file " << fileState(s.network, drv) << "\n";
+            continue;
+        }
+        const ControllerLayout mst = buildControllerLayout(d, id, ControllerRole::Master);
+        printLayout("master", mst);
+        std::cerr << "  master file " << fileState(s.master, mst) << "\n";
+        for (auto& sk : s.skills) std::cerr << "  skill '" << sk.name << "' " << fileState(sk.network, drv) << "\n";
+    }
+    for (const TestKey& k : d.testKeys) {
+        const DesignSubsystem* s = d.findSubsystem(k.subsystem);
+        std::cerr << "test key " << keyName(k.key) << " -> " << (s ? s->name : "?") << " "
+                  << (k.isAuto()        ? std::string("auto")
+                      : k.skill.empty() ? "file " + k.network
+                                        : "skill '" + k.skill + "'")
+                  << (k.hold ? " (hold)" : " (latch)");
+        if (!k.skill.empty() && s &&
+            std::none_of(s->skills.begin(), s->skills.end(), [&](const DesignSkill& sk) { return sk.name == k.skill; }))
+            std::cerr << "  UNKNOWN SKILL";
+        if (k.skill.empty() && !k.network.empty() && s) {
+            const ControllerLayout drv = buildControllerLayout(d, k.subsystem, ControllerRole::Driver);
+            std::cerr << "  " << fileState(k.network, drv);
+        }
+        std::cerr << "\n";
+    }
+    for (const TestDefault& td : d.testDefaults) {
+        const DesignSubsystem* s = d.findSubsystem(td.subsystem);
+        std::cerr << "test default " << (s ? s->name : "?") << " -> ";
+        if (td.kind == TestDefault::Kind::None)
+            std::cerr << "none (idle)";
+        else if (td.kind == TestDefault::Kind::Skill) {
+            std::cerr << "skill '" << td.skill << "'";
+            if (s && std::none_of(s->skills.begin(), s->skills.end(),
+                                  [&](const DesignSkill& sk) { return sk.name == td.skill; }))
+                std::cerr << "  UNKNOWN SKILL";
+        } else if (s) {
+            std::cerr << "file " << td.network << "  "
+                      << fileState(td.network, buildControllerLayout(d, td.subsystem, ControllerRole::Driver));
+        }
+        std::cerr << "\n";
+    }
+    std::cerr << "train targets:";
+    for (auto& t : allTrainTargets(d)) std::cerr << " " << trainTargetLabel(d, t);
+    std::cerr << "\n";
+}
+
+}  // namespace
+
+int checkDesign(const std::string& path) {
+    RobotDesign d;
+    DesignLinks links;
+    if (!d.loadFromFile(path, &links)) return 1;
+    if (!links.fitnessJson.empty()) std::cerr << "fitness (embedded) " << links.fitnessJson;
+    if (!links.terrain.empty()) std::cerr << "link terrain " << links.terrain << "\n";
+    if (!links.terrainGen.empty()) std::cerr << "link terrain-gen " << links.terrainGen << "\n";
+    if (!links.network.empty()) std::cerr << "link network " << links.network << "\n";
+    const auto in = buildInputLayout(d);
+    const auto out = buildOutputLayout(d);
+    std::cerr << "inputs " << in.size() << " (network " << std::max(4, d.inputCountNeeded()) << ")\n";
+    for (auto& c : in) std::cerr << "  in  " << c.name << "\n";
+    std::cerr << "outputs " << out.size() << " (network " << std::max(1, d.outputCountNeeded()) << ")\n";
+    for (auto& c : out) std::cerr << "  out " << c.name << "\n";
+    if (!d.classicController()) printControllers(d);
+    std::cout << d.toJsonString();
+    return 0;
+}
+
+}  // namespace mech

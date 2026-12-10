@@ -5,7 +5,6 @@
 #include "robot/robot_design.h"
 #include "evolution/evolution_config.h"
 #include "evolution/i_evolution_strategy.h"
-#include "evolution/neat/genetic_algorithm.h"
 #include "evolution/network_io.h"
 #include "mech_math.h"
 #include "terrain/terrain.h"
@@ -120,9 +119,6 @@ public:
     long long robotSteps() const { return _robotSteps; }
     const EvolutionConfig& config() const { return _config; }
     EvolutionConfig& config() { return _config; }
-
-    GeneticAlgorithm& ga();
-    const GeneticAlgorithm& ga() const;
 
     IEvolutionStrategy* strategy() { return _strategy.get(); }
     const IEvolutionStrategy* strategy() const { return _strategy.get(); }

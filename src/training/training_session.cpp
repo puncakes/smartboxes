@@ -1,5 +1,5 @@
 // Concurrent training sessions (see training_session.h for the threading rules).
-#include "editor/training_session.h"
+#include "training/training_session.h"
 #include "physics/physics.h"
 #include <algorithm>
 #include <chrono>
