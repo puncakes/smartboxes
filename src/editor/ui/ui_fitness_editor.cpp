@@ -16,20 +16,24 @@ using ui::fitText;
 const char* const kDelayLabel = "Score delay (s)";
 
 bool hasTerm(const FitnessConfig& cfg, FitnessTermType t) {
-    for (auto& term : cfg.terms) if (term.type == t) return true;
+    for (auto& term : cfg.terms)
+        if (term.type == t) return true;
     return false;
 }
 
 // Bare tick box (no label), drawn in the term table.
 void drawTermCheckbox(Renderer& r, const UIRect& rc, bool on, bool hover) {
-    drawUIRect(r, rc, Color{hover ? 0.16 : Theme::FieldBg.r, hover ? 0.17 : Theme::FieldBg.g, hover ? 0.21 : Theme::FieldBg.b});
+    drawUIRect(
+        r, rc,
+        Color{hover ? 0.16 : Theme::FieldBg.r, hover ? 0.17 : Theme::FieldBg.g, hover ? 0.21 : Theme::FieldBg.b});
     drawUIRectOutline(r, rc, Theme::FieldBorder);
     if (on) {
         double in = rc.w * 0.22;
-        drawUIRect(r, rc.x + in, rc.y + in, rc.w - 2 * in, rc.h - 2 * in, Color{Theme::BtnActive.r, Theme::BtnActive.g + 0.15, Theme::BtnActive.b});
+        drawUIRect(r, rc.x + in, rc.y + in, rc.w - 2 * in, rc.h - 2 * in,
+                   Color{Theme::BtnActive.r, Theme::BtnActive.g + 0.15, Theme::BtnActive.b});
     }
 }
-} // namespace
+}  // namespace
 
 // ---------------------------------------------------------------------------
 // Geometry (single source for render + hit testing)
@@ -94,7 +98,7 @@ FitnessEditor::Geometry FitnessEditor::build(const LayoutMetrics& lm, const Fitn
         tr.hasParam2 = info.hasParam && info.hasParam2();
         tr.param = UIRect{x, cy, paramW, fieldH};
         tr.param2 = UIRect{};
-        if (tr.hasParam2) { // split the param column in two
+        if (tr.hasParam2) {  // split the param column in two
             double gap = lm.wPct(3);
             double half = (paramW - gap) * 0.5;
             tr.param = UIRect{x, cy, half, fieldH};
@@ -131,9 +135,12 @@ FitnessEditor::Geometry FitnessEditor::build(const LayoutMetrics& lm, const Fitn
 
     double bw = lm.wPct(76);
     double bx = d.x + pad;
-    g.widgets.push_back({Hit::Save, 0, UIRect{bx, row2Y, bw, btnH}}); bx += bw + lm.wPct(6);
-    g.widgets.push_back({Hit::Load, 0, UIRect{bx, row2Y, bw, btnH}}); bx += bw + lm.wPct(6);
-    g.widgets.push_back({Hit::Reset, 0, UIRect{bx, row2Y, bw, btnH}}); bx += bw;
+    g.widgets.push_back({Hit::Save, 0, UIRect{bx, row2Y, bw, btnH}});
+    bx += bw + lm.wPct(6);
+    g.widgets.push_back({Hit::Load, 0, UIRect{bx, row2Y, bw, btnH}});
+    bx += bw + lm.wPct(6);
+    g.widgets.push_back({Hit::Reset, 0, UIRect{bx, row2Y, bw, btnH}});
+    bx += bw;
     // Score delay field (its label is drawn to the left of it).
     bx += lm.wPct(20) + measureText(kDelayLabel, lm.fontSmall()) + lm.wPct(8);
     g.widgets.push_back({Hit::ScoreDelay, 0, UIRect{bx, row2Y + (btnH - fieldH) * 0.5, lm.wPct(56), fieldH}});
@@ -152,10 +159,16 @@ FitnessEditor::Hit FitnessEditor::hitTest(const Geometry& g, double mx, double u
         if (tr.remove.contains(mx, uiY)) return Hit::Remove;
     }
     for (auto& cr : g.catalogRows) {
-        if (!cr.isHeader && cr.rect.contains(mx, uiY)) { index = cr.catalogIndex; return Hit::CatalogItem; }
+        if (!cr.isHeader && cr.rect.contains(mx, uiY)) {
+            index = cr.catalogIndex;
+            return Hit::CatalogItem;
+        }
     }
     for (auto& w : g.widgets) {
-        if (w.rect.contains(mx, uiY)) { index = w.index; return w.hit; }
+        if (w.rect.contains(mx, uiY)) {
+            index = w.index;
+            return w.hit;
+        }
     }
     index = -1;
     if (g.dialog.contains(mx, uiY)) return Hit::Panel;
@@ -234,13 +247,16 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
                  fitText(info.name, lm.fontSmall(), nameMaxW), Color{c, c, c + 0.03});
 
         auto editing = [&](int f) { return _editRow == tr.termIndex && _editField == f; };
-        ui::drawTextField(r, tr.weight, formatFixed(t.weight), editing(FieldWeight) ? &_edit : nullptr, lm.winH, lm.uiScale);
+        ui::drawTextField(r, tr.weight, formatFixed(t.weight), editing(FieldWeight) ? &_edit : nullptr, lm.winH,
+                          lm.uiScale);
         if (tr.hasParam) {
-            ui::drawTextField(r, tr.param, formatFixed(t.param), editing(FieldParam) ? &_edit : nullptr, lm.winH, lm.uiScale);
+            ui::drawTextField(r, tr.param, formatFixed(t.param), editing(FieldParam) ? &_edit : nullptr, lm.winH,
+                              lm.uiScale);
             if (tr.param.contains(mx, uiY)) hint = std::string("Param: ") + info.paramLabel;
         }
         if (tr.hasParam2) {
-            ui::drawTextField(r, tr.param2, formatFixed(t.param2), editing(FieldParam2) ? &_edit : nullptr, lm.winH, lm.uiScale);
+            ui::drawTextField(r, tr.param2, formatFixed(t.param2), editing(FieldParam2) ? &_edit : nullptr, lm.winH,
+                              lm.uiScale);
             if (tr.param2.contains(mx, uiY)) hint = std::string("Param 2: ") + info.param2Label;
         }
         ui::drawButton(r, tr.remove, "x", false, lm.uiScale, lm.winH);
@@ -248,7 +264,8 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
     if ((int)cfg.terms.size() > g.visibleTermRows) {
         std::string more = "scroll for more (" + std::to_string(cfg.terms.size()) + ")";
         double fs = lm.fontTiny();
-        drawText(r, g.termList.x + g.termList.w - measureText(more, fs) - lm.wPct(4), g.termList.y + lm.hPct(3), fs, more, Color{0.45, 0.46, 0.52});
+        drawText(r, g.termList.x + g.termList.w - measureText(more, fs) - lm.wPct(4), g.termList.y + lm.hPct(3), fs,
+                 more, Color{0.45, 0.46, 0.52});
     }
 
     // Catalog
@@ -268,12 +285,15 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
         }
         double c = added ? 0.42 : (hov ? 0.98 : 0.84);
         std::string label = added ? std::string("  ") + info.name + " (added)" : cr.label;
-        drawText(r, cr.rect.x + lm.wPct(12), ty, lm.fontSmall(), fitText(label, lm.fontSmall(), cr.rect.w - lm.wPct(16)), Color{c, c, c + 0.03});
+        drawText(r, cr.rect.x + lm.wPct(12), ty, lm.fontSmall(),
+                 fitText(label, lm.fontSmall(), cr.rect.w - lm.wPct(16)), Color{c, c, c + 0.03});
     }
 
     // Hint line
-    if (hint.empty()) hint = "Click a term to add it. Click a value to edit (Tab moves, Esc cancels). Negative weights = penalties.";
-    drawText(r, d.x + pad, g.footerHintY, lm.fontTiny(), fitText(hint, lm.fontTiny(), d.w - 2 * pad), Color{0.62, 0.64, 0.70});
+    if (hint.empty())
+        hint = "Click a term to add it. Click a value to edit (Tab moves, Esc cancels). Negative weights = penalties.";
+    drawText(r, d.x + pad, g.footerHintY, lm.fontTiny(), fitText(hint, lm.fontTiny(), d.w - 2 * pad),
+             Color{0.62, 0.64, 0.70});
 
     // Footer controls
     const auto& presets = FitnessConfig::presetNames();
@@ -289,28 +309,30 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
                 double fs = lm.fontSmall();
                 drawText(r, w.rect.x - measureText(kDelayLabel, fs) - lm.wPct(8), w.rect.y + (w.rect.h - 7 * fs) * 0.5,
                          fs, kDelayLabel, Color{0.85, 0.86, 0.90});
-                ui::drawTextField(r, w.rect, formatFixed(cfg.scoreDelay), _editDelay ? &_edit : nullptr, lm.winH, lm.uiScale);
+                ui::drawTextField(r, w.rect, formatFixed(cfg.scoreDelay), _editDelay ? &_edit : nullptr, lm.winH,
+                                  lm.uiScale);
                 break;
             }
             case Hit::Preset:
                 if (w.index == 0) {
                     double fs = lm.fontSmall();
-                    drawText(r, w.rect.x - measureText("Presets:", fs) - lm.wPct(8), w.rect.y + (w.rect.h - 7 * fs) * 0.5, fs, "Presets:", Theme::LabelText);
+                    drawText(r, w.rect.x - measureText("Presets:", fs) - lm.wPct(8),
+                             w.rect.y + (w.rect.h - 7 * fs) * 0.5, fs, "Presets:", Theme::LabelText);
                 }
                 ui::drawButton(r, w.rect, presets[w.index], false, lm.uiScale, lm.winH);
                 break;
-            case Hit::Save:  ui::drawButton(r, w.rect, "Save...", false, lm.uiScale, lm.winH); break;
-            case Hit::Load:  ui::drawButton(r, w.rect, "Load...", false, lm.uiScale, lm.winH); break;
+            case Hit::Save: ui::drawButton(r, w.rect, "Save...", false, lm.uiScale, lm.winH); break;
+            case Hit::Load: ui::drawButton(r, w.rect, "Load...", false, lm.uiScale, lm.winH); break;
             case Hit::Reset: ui::drawButton(r, w.rect, "Reset", false, lm.uiScale, lm.winH); break;
             case Hit::Close: {
                 ui::drawButton(r, w.rect, "Close", false, lm.uiScale, lm.winH);
                 std::string note = editor.isSimRunning() ? "Applies on next Run / Reset" : "Applies on next Run";
                 double fs = lm.fontTiny();
                 double noteX = w.rect.x - measureText(note, fs) - lm.wPct(10);
-                double minX = d.x;   // keep clear of the score delay field
-                for (auto& o : g.widgets) if (o.hit == Hit::ScoreDelay) minX = o.rect.x + o.rect.w + lm.wPct(10);
-                if (noteX >= minX)
-                    drawText(r, noteX, w.rect.y + (w.rect.h - 7 * fs) * 0.5, fs, note, Theme::HintText);
+                double minX = d.x;  // keep clear of the score delay field
+                for (auto& o : g.widgets)
+                    if (o.hit == Hit::ScoreDelay) minX = o.rect.x + o.rect.w + lm.wPct(10);
+                if (noteX >= minX) drawText(r, noteX, w.rect.y + (w.rect.h - 7 * fs) * 0.5, fs, note, Theme::HintText);
                 break;
             }
             default: break;
@@ -320,8 +342,10 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
     // Tooltips for the buttons and checkboxes (terms have the hint line instead).
     std::string tipKey;
     for (auto& tr : g.termRows) {
-        if (tr.toggle.contains(mx, uiY)) tipKey = "enable";
-        else if (tr.remove.contains(mx, uiY)) tipKey = "remove";
+        if (tr.toggle.contains(mx, uiY))
+            tipKey = "enable";
+        else if (tr.remove.contains(mx, uiY))
+            tipKey = "remove";
     }
     for (auto& w : g.widgets) {
         if (!w.rect.contains(mx, uiY)) continue;
@@ -329,10 +353,10 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
             case Hit::StopOnFall: tipKey = "stopOnFall"; break;
             case Hit::ScoreDelay: tipKey = "scoreDelay"; break;
             case Hit::Preset: tipKey = "preset:" + presets[w.index]; break;
-            case Hit::Save:   tipKey = "save"; break;
-            case Hit::Load:   tipKey = "load"; break;
-            case Hit::Reset:  tipKey = "reset"; break;
-            case Hit::Close:  tipKey = "close"; break;
+            case Hit::Save: tipKey = "save"; break;
+            case Hit::Load: tipKey = "load"; break;
+            case Hit::Reset: tipKey = "reset"; break;
+            case Hit::Close: tipKey = "close"; break;
             default: break;
         }
     }
@@ -366,7 +390,8 @@ void FitnessEditor::beginDelayEdit(const FitnessConfig& cfg, bool selectAll) {
 
 void FitnessEditor::commitEdit(FitnessConfig& cfg) {
     double v;
-    if (_editDelay && evalNumber(_edit.text, v)) cfg.scoreDelay = std::max(0.0, v);
+    if (_editDelay && evalNumber(_edit.text, v))
+        cfg.scoreDelay = std::max(0.0, v);
     else if (_editRow >= 0 && _editRow < (int)cfg.terms.size() && evalNumber(_edit.text, v))
         termField(cfg.terms[_editRow], _editField) = v;
     // invalid input: keep old value
@@ -375,7 +400,10 @@ void FitnessEditor::commitEdit(FitnessConfig& cfg) {
 
 // Tab order: weight -> param -> param 2 (where the term has them) -> next row's weight.
 void FitnessEditor::tabEdit(FitnessConfig& cfg, int dir) {
-    if (_editDelay) { commitEdit(cfg); return; }
+    if (_editDelay) {
+        commitEdit(cfg);
+        return;
+    }
     int row = _editRow;
     int field = _editField;
     commitEdit(cfg);
@@ -389,14 +417,20 @@ void FitnessEditor::tabEdit(FitnessConfig& cfg, int dir) {
     if (order.empty()) return;
     int n = (int)order.size(), idx = 0;
     for (int i = 0; i < n; ++i)
-        if (order[i].first == row && order[i].second == field) { idx = i; break; }
+        if (order[i].first == row && order[i].second == field) {
+            idx = i;
+            break;
+        }
     auto next = order[((idx + dir) % n + n) % n];
-    if (next.first < _termScroll) _termScroll = next.first;
-    else if (next.first >= _termScroll + _visibleTermRows) _termScroll = next.first - _visibleTermRows + 1;
+    if (next.first < _termScroll)
+        _termScroll = next.first;
+    else if (next.first >= _termScroll + _visibleTermRows)
+        _termScroll = next.first - _visibleTermRows + 1;
     beginEdit(next.first, next.second, cfg, true);
 }
 
-bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, int mods, double mx, double my, const LayoutMetrics& lm) {
+bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, int mods, double mx, double my,
+                                      const LayoutMetrics& lm) {
     if (!_visible) return false;
     if (button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS) return true;
     auto* sp = editor.getSimParams();
@@ -407,31 +441,35 @@ bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, in
     int idx = -1;
     Hit hit = hitTest(g, mx, uiY, idx);
 
-    const int hitField = hit == Hit::Weight ? FieldWeight : hit == Hit::Param ? FieldParam
-                       : hit == Hit::Param2 ? FieldParam2 : -1;
+    const int hitField = hit == Hit::Weight   ? FieldWeight
+                         : hit == Hit::Param  ? FieldParam
+                         : hit == Hit::Param2 ? FieldParam2
+                                              : -1;
     const UIRect* delayRect = nullptr;
-    for (auto& w : g.widgets) if (w.hit == Hit::ScoreDelay) delayRect = &w.rect;
+    for (auto& w : g.widgets)
+        if (w.hit == Hit::ScoreDelay) delayRect = &w.rect;
     if (_editDelay && hit == Hit::ScoreDelay && delayRect) {
         _edit.mouseDown(*delayRect, mx, lm.fontSmall(), (mods & GLFW_MOD_SHIFT) != 0);
         return true;
     }
     bool clickedActiveField = _editRow >= 0 && idx == _editRow && hitField == _editField;
     if (clickedActiveField) {
-        for (auto& tr : g.termRows) if (tr.termIndex == idx)
-            _edit.mouseDown(tr.field(_editField), mx, lm.fontSmall(), (mods & GLFW_MOD_SHIFT) != 0);
+        for (auto& tr : g.termRows)
+            if (tr.termIndex == idx)
+                _edit.mouseDown(tr.field(_editField), mx, lm.fontSmall(), (mods & GLFW_MOD_SHIFT) != 0);
         return true;
     }
     if (isEditing()) commitEdit(cfg);
 
     auto startEdit = [&](int field) {
         beginEdit(idx, field, cfg, false);
-        for (auto& tr : g.termRows) if (tr.termIndex == idx)
-            _edit.mouseDown(tr.field(field), mx, lm.fontSmall(), false);
+        for (auto& tr : g.termRows)
+            if (tr.termIndex == idx) _edit.mouseDown(tr.field(field), mx, lm.fontSmall(), false);
     };
     switch (hit) {
         case Hit::Toggle: cfg.terms[idx].enabled = !cfg.terms[idx].enabled; break;
         case Hit::Weight: startEdit(FieldWeight); break;
-        case Hit::Param:  startEdit(FieldParam); break;
+        case Hit::Param: startEdit(FieldParam); break;
         case Hit::Param2: startEdit(FieldParam2); break;
         case Hit::Remove: cfg.terms.erase(cfg.terms.begin() + idx); break;
         case Hit::CatalogItem: {
@@ -447,11 +485,17 @@ bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, in
             beginDelayEdit(cfg, false);
             if (delayRect) _edit.mouseDown(*delayRect, mx, lm.fontSmall(), false);
             break;
-        case Hit::Preset: cfg = FitnessConfig::preset(FitnessConfig::presetNames()[idx]); _termScroll = 0; break;
-        case Hit::Reset:  cfg = FitnessConfig{}; _termScroll = 0; break;
-        case Hit::Save:   editor.showFitnessSaveDialog(); break;
-        case Hit::Load:   editor.showFitnessLoadDialog(); break;
-        case Hit::Close:  hide(); break;
+        case Hit::Preset:
+            cfg = FitnessConfig::preset(FitnessConfig::presetNames()[idx]);
+            _termScroll = 0;
+            break;
+        case Hit::Reset:
+            cfg = FitnessConfig{};
+            _termScroll = 0;
+            break;
+        case Hit::Save: editor.showFitnessSaveDialog(); break;
+        case Hit::Load: editor.showFitnessLoadDialog(); break;
+        case Hit::Close: hide(); break;
         default: break;
     }
     return true;
@@ -461,11 +505,14 @@ bool FitnessEditor::handleKey(Editor& editor, int key, int mods, GLFWwindow* win
     if (!_visible) return false;
     auto* sp = editor.getSimParams();
     if (isEditing()) {
-        if (!sp) { cancelEdit(); return true; }
+        if (!sp) {
+            cancelEdit();
+            return true;
+        }
         double v;
         switch (_edit.handleKey(window, key, mods)) {
-            case TextKeyResult::Commit:  commitEdit(sp->fitness); break;
-            case TextKeyResult::Cancel:  cancelEdit(); break;
+            case TextKeyResult::Commit: commitEdit(sp->fitness); break;
+            case TextKeyResult::Cancel: cancelEdit(); break;
             case TextKeyResult::TabNext: tabEdit(sp->fitness, +1); break;
             case TextKeyResult::TabPrev: tabEdit(sp->fitness, -1); break;
             case TextKeyResult::Changed: _edit.invalid = !evalNumber(_edit.text, v); break;
@@ -473,13 +520,13 @@ bool FitnessEditor::handleKey(Editor& editor, int key, int mods, GLFWwindow* win
         }
         return true;
     }
-    if (key == GLFW_KEY_TAB && sp && !sp->fitness.terms.empty()) {   // Tab from nothing: first field
+    if (key == GLFW_KEY_TAB && sp && !sp->fitness.terms.empty()) {  // Tab from nothing: first field
         beginEdit(0, false, sp->fitness, true);
         _termScroll = 0;
         return true;
     }
     if (key == GLFW_KEY_ESCAPE) hide();
-    return true; // modal
+    return true;  // modal
 }
 
 bool FitnessEditor::handleChar(unsigned int cp) {
@@ -508,4 +555,4 @@ bool FitnessEditor::handleScroll(Editor& editor, double yoff, double mx, double 
     return true;
 }
 
-} // namespace mech
+}  // namespace mech

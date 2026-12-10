@@ -28,41 +28,38 @@ public:
     void endFrame();
 
     // Draw a filled box centered at position, size (w,h), angle in radians
-    void drawBox(const Vec2& position, double angle, double w, double h,
-                 double r, double g, double b, double a = 1.0);
+    void drawBox(const Vec2& position, double angle, double w, double h, double r, double g, double b, double a = 1.0);
 
     // Draw a circle
-    void drawCircle(const Vec2& position, double radius,
-                    double r, double g, double b, double a = 1.0);
+    void drawCircle(const Vec2& position, double radius, double r, double g, double b, double a = 1.0);
 
     // Draw a line segment
-    void drawLine(const Vec2& p1, const Vec2& p2,
-                  double r, double g, double b, double a = 1.0, double thickness = 1.0);
+    void drawLine(const Vec2& p1, const Vec2& p2, double r, double g, double b, double a = 1.0, double thickness = 1.0);
 
     // Outline versions of drawBox / drawCircle (line loop, thickness in pixels)
-    void drawBoxOutline(const Vec2& position, double angle, double w, double h,
-                        double r, double g, double b, double a = 1.0, double thickness = 1.0);
-    void drawCircleOutline(const Vec2& position, double radius,
-                           double r, double g, double b, double a = 1.0, double thickness = 1.0);
+    void drawBoxOutline(const Vec2& position, double angle, double w, double h, double r, double g, double b,
+                        double a = 1.0, double thickness = 1.0);
+    void drawCircleOutline(const Vec2& position, double radius, double r, double g, double b, double a = 1.0,
+                           double thickness = 1.0);
 
     // Convex polygon from part-local vertices, placed at position/angle.
-    void drawPolygon(const Vec2& position, double angle, const std::vector<Vec2>& localVerts,
-                     double r, double g, double b, double a = 1.0);
-    void drawPolygonOutline(const Vec2& position, double angle, const std::vector<Vec2>& localVerts,
-                            double r, double g, double b, double a = 1.0, double thickness = 1.0);
+    void drawPolygon(const Vec2& position, double angle, const std::vector<Vec2>& localVerts, double r, double g,
+                     double b, double a = 1.0);
+    void drawPolygonOutline(const Vec2& position, double angle, const std::vector<Vec2>& localVerts, double r, double g,
+                            double b, double a = 1.0, double thickness = 1.0);
     // Capsule along the local x axis: `length` includes the caps, `diameter` is its thickness.
-    void drawCapsule(const Vec2& position, double angle, double length, double diameter,
-                     double r, double g, double b, double a = 1.0);
-    void drawCapsuleOutline(const Vec2& position, double angle, double length, double diameter,
-                            double r, double g, double b, double a = 1.0, double thickness = 1.0);
+    void drawCapsule(const Vec2& position, double angle, double length, double diameter, double r, double g, double b,
+                     double a = 1.0);
+    void drawCapsuleOutline(const Vec2& position, double angle, double length, double diameter, double r, double g,
+                            double b, double a = 1.0, double thickness = 1.0);
 
     // Connected line strip whose alpha fades linearly from aStart to aEnd
-    void drawPolyline(const std::vector<Vec2>& pts, double r, double g, double b,
-                      double aStart, double aEnd, double thickness = 1.0);
+    void drawPolyline(const std::vector<Vec2>& pts, double r, double g, double b, double aStart, double aEnd,
+                      double thickness = 1.0);
 
     // Draw a small thruster flame (scale multiplies its length/width)
-    void drawThruster(const Vec2& position, const Vec2& direction, double force,
-                      double scale = 1.0, double alpha = 0.6);
+    void drawThruster(const Vec2& position, const Vec2& direction, double force, double scale = 1.0,
+                      double alpha = 0.6);
 
     // Draw measurement ticks on top of the ground so motion is readable.
     // groundTopY is the world Y of the top face of the ground, fromX/toX is
@@ -73,14 +70,13 @@ public:
 
     // Filled terrain (surfaces down to viewBottom, obstacles) plus spawn/finish
     // markers. Colour is the fill; the surface edge is drawn lighter.
-    void drawTerrain(const TerrainDesign& terrain, double viewBottom,
-                     double r, double g, double b, double alpha = 1.0);
+    void drawTerrain(const TerrainDesign& terrain, double viewBottom, double r, double g, double b, double alpha = 1.0);
     // drawTerrain in two halves so robots can stand mid-walkway in the 2.5D look:
     // back (walls, walkway tops, shadows, obstacle sides) -> robots inside
     // beginActors()/endActors() -> front (front faces, rims, obstacle fronts,
     // spawn/finish markers). Without a tileset or depth, back draws everything.
-    void drawTerrainBack(const TerrainDesign& terrain, double viewBottom,
-                         double r, double g, double b, double alpha = 1.0);
+    void drawTerrainBack(const TerrainDesign& terrain, double viewBottom, double r, double g, double b,
+                         double alpha = 1.0);
     void drawTerrainFront(const TerrainDesign& terrain, double viewBottom, double alpha = 1.0);
     // Where robots are drawn: physics positions projected half way across the
     // walkway (identity unless the last drawTerrainBack used the depth look).
@@ -94,13 +90,13 @@ public:
     // The mid-walkway transform a view with this world rect would use (pure math;
     // the caller decides whether the depth look applies).
     static ActorTransform actorTransformFor(double left, double right, double bottom, double top);
-    void beginActors();   // pushes the actor transform onto the modelview matrix
+    void beginActors();  // pushes the actor transform onto the modelview matrix
     void beginActors(const ActorTransform& xf);
     void endActors();
     // Parallax backdrop of the terrain's tileset over the given world rect
     // (no-op without a tileset). Draw before the terrain.
-    void drawTerrainBackground(const TerrainDesign& terrain, double left, double right,
-                               double bottom, double top, double alpha = 1.0);
+    void drawTerrainBackground(const TerrainDesign& terrain, double left, double right, double bottom, double top,
+                               double alpha = 1.0);
     // 2.5D look for tileset terrains: set per view (world rect) before drawing it.
     // Enabled: walkway top faces / extruded obstacles toward a vanishing point at
     // the eye, layered parallax background, contact shadows and foreground props.
@@ -110,19 +106,21 @@ public:
     // step fronts) and clears the queue.
     void queueContactShadow(const Vec2& pos, double halfWidth, double alpha = 1.0);
     // Near-camera silhouettes, drawn after robots (depth view only).
-    void drawTerrainForeground(const TerrainDesign& terrain, double left, double right,
-                               double bottom, double top, double alpha = 1.0);
+    void drawTerrainForeground(const TerrainDesign& terrain, double left, double right, double bottom, double top,
+                               double alpha = 1.0);
 
     GLFWwindow* window() const { return _window; }
 
     int width() const { return _width; }
     int height() const { return _height; }
-    void setSize(int w, int h) { _width = w; _height = h; }
+    void setSize(int w, int h) {
+        _width = w;
+        _height = h;
+    }
 
     // Push a sub-viewport (e.g. for a zoomed follow-camera corner). Clips drawing
     // to the given pixel rect and sets up an orthographic projection for it.
-    void pushSubViewport(int x, int y, int w, int h,
-                         double left, double right, double bottom, double top);
+    void pushSubViewport(int x, int y, int w, int h, double left, double right, double bottom, double top);
     // Restore the full-framebuffer viewport and the main projection.
     void popSubViewport();
 
@@ -138,20 +136,26 @@ private:
     void drawMarkerTick(double x, double groundY, int xi, double alpha);
     // Textured surfaces + obstacles; false if the terrain has no usable tileset.
     bool drawTerrainTextured(const TerrainDesign& terrain, double viewBottom, double alpha, bool front);
-    void drawTerrainFlat(const TerrainDesign& terrain, double viewBottom,
-                         double r, double g, double b, double alpha);
-    void drawTerrainMarkers(const TerrainDesign& terrain, double alpha);   // spawn + finish
-    Vec2 depthBack(const Vec2& p, bool clampUp) const;   // back-edge point of a front point
+    void drawTerrainFlat(const TerrainDesign& terrain, double viewBottom, double r, double g, double b, double alpha);
+    void drawTerrainMarkers(const TerrainDesign& terrain, double alpha);  // spawn + finish
+    Vec2 depthBack(const Vec2& p, bool clampUp) const;  // back-edge point of a front point
 
-    void resolveShadows(const TerrainDesign& terrain);   // queue -> _shadows (ground lookups once per frame)
+    void resolveShadows(const TerrainDesign& terrain);  // queue -> _shadows (ground lookups once per frame)
     void drawQueuedShadows(const Tileset& ts, bool onObstacles, bool nearHalf);
 
-    struct QueuedShadow { Vec2 pos; double halfWidth, alpha; };
+    struct QueuedShadow {
+        Vec2 pos;
+        double halfWidth, alpha;
+    };
     std::vector<QueuedShadow> _shadowQueue;
-    struct ResolvedShadow { Vec2 c; double rx = 0, ry = 0, alpha = 0; bool onObstacle = false; };
+    struct ResolvedShadow {
+        Vec2 c;
+        double rx = 0, ry = 0, alpha = 0;
+        bool onObstacle = false;
+    };
     std::vector<ResolvedShadow> _shadows;
     bool _depthOn = false;
-    bool _actorsMidDepth = false;   // set by drawTerrainBack
+    bool _actorsMidDepth = false;  // set by drawTerrainBack
     double _eyeX = 0.0, _eyeY = 0.0;
 
     GLFWwindow* _window = nullptr;
@@ -163,4 +167,4 @@ private:
     double _projBottom = 0.0, _projTop = 0.0;
 };
 
-} // namespace mech
+}  // namespace mech

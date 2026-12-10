@@ -59,7 +59,9 @@ void Renderer::shutdown() {
     _window = nullptr;
 }
 
-void Renderer::beginFrame() { beginFrameCentered(0.0, 1.0, 7.0); }
+void Renderer::beginFrame() {
+    beginFrameCentered(0.0, 1.0, 7.0);
+}
 
 void Renderer::beginFrameCentered(double centerX, double centerY, double halfH) {
     int fbW = _width, fbH = _height;
@@ -72,7 +74,7 @@ void Renderer::beginFrameCentered(double centerX, double centerY, double halfH) 
     // Use the actual framebuffer aspect so the image is not squeezed or
     // lopsided on HiDPI/Retina displays.
     double aspect = (fbH > 0) ? (double)fbW / (double)fbH : 1.0;
-    double halfW = halfH * aspect;   // match framebuffer aspect to avoid distortion
+    double halfW = halfH * aspect;  // match framebuffer aspect to avoid distortion
     glOrtho(centerX - halfW, centerX + halfW, centerY - halfH, centerY + halfH, -1.0, 1.0);
     _projLeft = centerX - halfW;
     _projRight = centerX + halfW;
@@ -87,8 +89,7 @@ void Renderer::endFrame() {
     glfwPollEvents();
 }
 
-void Renderer::pushSubViewport(int x, int y, int w, int h,
-                               double left, double right, double bottom, double top) {
+void Renderer::pushSubViewport(int x, int y, int w, int h, double left, double right, double bottom, double top) {
     int fbW = _width, fbH = _height;
     glfwGetFramebufferSize(_window, &fbW, &fbH);
 
@@ -133,15 +134,10 @@ void Renderer::popSubViewport() {
     glLoadIdentity();
 }
 
-void Renderer::drawBox(const Vec2& position, double angle, double w, double h,
-                       double r, double g, double b, double a) {
+void Renderer::drawBox(const Vec2& position, double angle, double w, double h, double r, double g, double b, double a) {
     double c = std::cos(angle), s = std::sin(angle);
-    Vec2 corners[4] = {
-        Vec2(-w * 0.5, -h * 0.5),
-        Vec2(w * 0.5, -h * 0.5),
-        Vec2(w * 0.5, h * 0.5),
-        Vec2(-w * 0.5, h * 0.5)
-    };
+    Vec2 corners[4] = {Vec2(-w * 0.5, -h * 0.5), Vec2(w * 0.5, -h * 0.5), Vec2(w * 0.5, h * 0.5),
+                       Vec2(-w * 0.5, h * 0.5)};
     Vec2 transformed[4];
     for (int i = 0; i < 4; i++) {
         transformed[i].x = position.x + corners[i].x * c - corners[i].y * s;
@@ -160,22 +156,19 @@ void Renderer::drawBox(const Vec2& position, double angle, double w, double h,
     glEnd();
 }
 
-void Renderer::drawCircle(const Vec2& position, double radius,
-                          double r, double g, double b, double a) {
+void Renderer::drawCircle(const Vec2& position, double radius, double r, double g, double b, double a) {
     const int segs = 24;
     glColor4d(r, g, b, a);
     glBegin(GL_TRIANGLE_FAN);
     glVertex2d(position.x, position.y);
     for (int i = 0; i <= segs; i++) {
         double ang = 2.0 * 3.14159265 * i / segs;
-        glVertex2d(position.x + std::cos(ang) * radius,
-                   position.y + std::sin(ang) * radius);
+        glVertex2d(position.x + std::cos(ang) * radius, position.y + std::sin(ang) * radius);
     }
     glEnd();
 }
 
-void Renderer::drawLine(const Vec2& p1, const Vec2& p2,
-                        double r, double g, double b, double a, double thickness) {
+void Renderer::drawLine(const Vec2& p1, const Vec2& p2, double r, double g, double b, double a, double thickness) {
     glLineWidth((float)thickness);
     glColor4d(r, g, b, a);
     glBegin(GL_LINES);
@@ -184,8 +177,7 @@ void Renderer::drawLine(const Vec2& p1, const Vec2& p2,
     glEnd();
 }
 
-void Renderer::drawThruster(const Vec2& position, const Vec2& direction, double force,
-                            double scale, double alpha) {
+void Renderer::drawThruster(const Vec2& position, const Vec2& direction, double force, double scale, double alpha) {
     if (force <= 0.0 || scale <= 0.0 || alpha <= 0.0) return;
     Vec2 dir = direction.normalized();
     double len = std::min(force * 0.01, 1.0) * scale;
@@ -204,8 +196,8 @@ void Renderer::drawThruster(const Vec2& position, const Vec2& direction, double 
     glEnd();
 }
 
-void Renderer::drawBoxOutline(const Vec2& position, double angle, double w, double h,
-                              double r, double g, double b, double a, double thickness) {
+void Renderer::drawBoxOutline(const Vec2& position, double angle, double w, double h, double r, double g, double b,
+                              double a, double thickness) {
     double c = std::cos(angle), s = std::sin(angle);
     const double hx = w * 0.5, hy = h * 0.5;
     const double cx[4] = {-hx, hx, hx, -hx};
@@ -213,8 +205,7 @@ void Renderer::drawBoxOutline(const Vec2& position, double angle, double w, doub
     glLineWidth((float)thickness);
     glColor4d(r, g, b, a);
     glBegin(GL_LINE_LOOP);
-    for (int i = 0; i < 4; i++)
-        glVertex2d(position.x + cx[i] * c - cy[i] * s, position.y + cx[i] * s + cy[i] * c);
+    for (int i = 0; i < 4; i++) glVertex2d(position.x + cx[i] * c - cy[i] * s, position.y + cx[i] * s + cy[i] * c);
     glEnd();
 }
 
@@ -232,19 +223,19 @@ static std::vector<Vec2> capsuleLocal(double length, double diameter) {
     const int segs = 10;
     std::vector<Vec2> pts;
     pts.reserve(2 * (segs + 1));
-    for (int i = 0; i <= segs; ++i) { // right cap, bottom -> top
+    for (int i = 0; i <= segs; ++i) {  // right cap, bottom -> top
         const double a = -M_PI / 2 + M_PI * i / segs;
         pts.push_back(Vec2(h + std::cos(a) * r, std::sin(a) * r));
     }
-    for (int i = 0; i <= segs; ++i) { // left cap, top -> bottom
+    for (int i = 0; i <= segs; ++i) {  // left cap, top -> bottom
         const double a = M_PI / 2 + M_PI * i / segs;
         pts.push_back(Vec2(-h + std::cos(a) * r, std::sin(a) * r));
     }
     return pts;
 }
 
-void Renderer::drawPolygon(const Vec2& position, double angle, const std::vector<Vec2>& localVerts,
-                           double r, double g, double b, double a) {
+void Renderer::drawPolygon(const Vec2& position, double angle, const std::vector<Vec2>& localVerts, double r, double g,
+                           double b, double a) {
     if (localVerts.size() < 3) return;
     const auto pts = placePoints(position, angle, localVerts);
     glColor4d(r, g, b, a);
@@ -253,8 +244,8 @@ void Renderer::drawPolygon(const Vec2& position, double angle, const std::vector
     glEnd();
 }
 
-void Renderer::drawPolygonOutline(const Vec2& position, double angle, const std::vector<Vec2>& localVerts,
-                                  double r, double g, double b, double a, double thickness) {
+void Renderer::drawPolygonOutline(const Vec2& position, double angle, const std::vector<Vec2>& localVerts, double r,
+                                  double g, double b, double a, double thickness) {
     if (localVerts.size() < 2) return;
     const auto pts = placePoints(position, angle, localVerts);
     glLineWidth((float)thickness);
@@ -264,18 +255,18 @@ void Renderer::drawPolygonOutline(const Vec2& position, double angle, const std:
     glEnd();
 }
 
-void Renderer::drawCapsule(const Vec2& position, double angle, double length, double diameter,
-                           double r, double g, double b, double a) {
+void Renderer::drawCapsule(const Vec2& position, double angle, double length, double diameter, double r, double g,
+                           double b, double a) {
     drawPolygon(position, angle, capsuleLocal(length, diameter), r, g, b, a);
 }
 
-void Renderer::drawCapsuleOutline(const Vec2& position, double angle, double length, double diameter,
-                                  double r, double g, double b, double a, double thickness) {
+void Renderer::drawCapsuleOutline(const Vec2& position, double angle, double length, double diameter, double r,
+                                  double g, double b, double a, double thickness) {
     drawPolygonOutline(position, angle, capsuleLocal(length, diameter), r, g, b, a, thickness);
 }
 
-void Renderer::drawCircleOutline(const Vec2& position, double radius,
-                                 double r, double g, double b, double a, double thickness) {
+void Renderer::drawCircleOutline(const Vec2& position, double radius, double r, double g, double b, double a,
+                                 double thickness) {
     const int segs = 24;
     glLineWidth((float)thickness);
     glColor4d(r, g, b, a);
@@ -287,8 +278,8 @@ void Renderer::drawCircleOutline(const Vec2& position, double radius,
     glEnd();
 }
 
-void Renderer::drawPolyline(const std::vector<Vec2>& pts, double r, double g, double b,
-                            double aStart, double aEnd, double thickness) {
+void Renderer::drawPolyline(const std::vector<Vec2>& pts, double r, double g, double b, double aStart, double aEnd,
+                            double thickness) {
     if (pts.size() < 2) return;
     glLineWidth((float)thickness);
     glBegin(GL_LINE_STRIP);
@@ -303,7 +294,7 @@ void Renderer::drawPolyline(const std::vector<Vec2>& pts, double r, double g, do
 void Renderer::pushUI() {
     int fbW = _width, fbH = _height;
     glfwGetFramebufferSize(_window, &fbW, &fbH);
-    glViewport(0,0,fbW,fbH);
+    glViewport(0, 0, fbW, fbH);
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     glOrtho(0, _width, 0, _height, -1, 1);
@@ -313,7 +304,7 @@ void Renderer::pushUI() {
 void Renderer::popUI() {
     int fbW = _width, fbH = _height;
     glfwGetFramebufferSize(_window, &fbW, &fbH);
-    glViewport(0,0,fbW,fbH);
+    glViewport(0, 0, fbW, fbH);
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     glOrtho(_projLeft, _projRight, _projBottom, _projTop, -1.0, 1.0);
@@ -321,23 +312,29 @@ void Renderer::popUI() {
     glLoadIdentity();
 }
 void Renderer::setProjection(double left, double right, double bottom, double top) {
-    _projLeft = left; _projRight = right; _projBottom = bottom; _projTop = top;
+    _projLeft = left;
+    _projRight = right;
+    _projBottom = bottom;
+    _projTop = top;
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
-    glOrtho(left,right,bottom,top,-1,1);
+    glOrtho(left, right, bottom, top, -1, 1);
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
 }
 void Renderer::beginFrameWithCamera(double left, double right, double bottom, double top) {
     int fbW = _width, fbH = _height;
     glfwGetFramebufferSize(_window, &fbW, &fbH);
-    glViewport(0,0,fbW,fbH);
-    glClearColor(0.07,0.09,0.12,1.0);
+    glViewport(0, 0, fbW, fbH);
+    glClearColor(0.07, 0.09, 0.12, 1.0);
     glClear(GL_COLOR_BUFFER_BIT);
-    _projLeft = left; _projRight = right; _projBottom = bottom; _projTop = top;
+    _projLeft = left;
+    _projRight = right;
+    _projBottom = bottom;
+    _projTop = top;
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
-    glOrtho(left,right,bottom,top,-1,1);
+    glOrtho(left, right, bottom, top, -1, 1);
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
 }
@@ -348,7 +345,10 @@ void Renderer::drawMarkerTick(double x, double groundY, int xi, double alpha) {
     double tickH = isMajor ? 0.30 : 0.14;
     double tickW = isMajor ? 0.07 : 0.05;
     // Origin gets a taller, high-contrast marker.
-    if (isOrigin) { tickH = 0.45; tickW = 0.10; }
+    if (isOrigin) {
+        tickH = 0.45;
+        tickW = 0.10;
+    }
 
     // Tick as a thin box sitting on top of the ground.
     Vec2 centre(x, groundY + tickH * 0.5);
@@ -378,36 +378,47 @@ void Renderer::drawGroundMarkers(const TerrainDesign& terrain, double fromX, dou
     const int end = (int)std::ceil(toX) + 1;
     for (int xi = start; xi <= end; ++xi) {
         const double y = terrain.heightAt((double)xi);
-        if (y <= terrain.killY) continue; // gap
+        if (y <= terrain.killY) continue;  // gap
         drawMarkerTick((double)xi, y, xi, alpha);
     }
 }
 
 namespace {
 // Textured terrain look (world metres).
-constexpr double kRimDepth = 0.25;     // walkway edge strip below the surface
-constexpr double kPanelBand = 1.5;     // steel panels this far below the surface, backfill under it
-constexpr double kPlateMaxH = 0.3;     // obstacles thinner than this use the beam texture
+constexpr double kRimDepth = 0.25;  // walkway edge strip below the surface
+constexpr double kPanelBand = 1.5;  // steel panels this far below the surface, backfill under it
+constexpr double kPlateMaxH = 0.3;  // obstacles thinner than this use the beam texture
 // 2.5D: the physics line is the walkway's FRONT edge; its back edge is pulled toward
 // the eye (vanishing point) by kDepthK, so floors below eye level show their top face.
 constexpr double kDepthK = 0.12;
-constexpr double kBackWallH = 3.0;     // corridor wall standing on the walkway's back edge
-constexpr double kAoWidth = 0.35;      // fraction of the top face darkened near the back wall
+constexpr double kBackWallH = 3.0;  // corridor wall standing on the walkway's back edge
+constexpr double kAoWidth = 0.35;  // fraction of the top face darkened near the back wall
 
-void texVertex(double x, double y, double s, double t) { glTexCoord2d(s, t); glVertex2d(x, y); }
+void texVertex(double x, double y, double s, double t) {
+    glTexCoord2d(s, t);
+    glVertex2d(x, y);
+}
 
 // World-projected quad strip under one segment (image top = up).
 void projectedQuad(const Tileset& ts, Tileset::Region r, Vec2 p, Vec2 q, double pBot, double qBot) {
     const double sx = ts.sizeX[r], sy = ts.sizeY[r];
     auto v = [&](double x, double y) { texVertex(x, y, x / sx, -y / sy); };
-    v(p.x, p.y); v(q.x, q.y); v(q.x, qBot);
-    v(p.x, p.y); v(q.x, qBot); v(p.x, pBot);
+    v(p.x, p.y);
+    v(q.x, q.y);
+    v(q.x, qBot);
+    v(p.x, p.y);
+    v(q.x, qBot);
+    v(p.x, pBot);
 }
 
 // Quad p0,p1 (front) -> b1,b0 (back) with u along the edge and v front(1)..back(0).
 void faceQuad(Vec2 p0, Vec2 p1, Vec2 b0, Vec2 b1, double u0, double u1, double vFront = 1.0, double vBack = 0.0) {
-    texVertex(p0.x, p0.y, u0, vFront); texVertex(p1.x, p1.y, u1, vFront); texVertex(b1.x, b1.y, u1, vBack);
-    texVertex(p0.x, p0.y, u0, vFront); texVertex(b1.x, b1.y, u1, vBack); texVertex(b0.x, b0.y, u0, vBack);
+    texVertex(p0.x, p0.y, u0, vFront);
+    texVertex(p1.x, p1.y, u1, vFront);
+    texVertex(b1.x, b1.y, u1, vBack);
+    texVertex(p0.x, p0.y, u0, vFront);
+    texVertex(b1.x, b1.y, u1, vBack);
+    texVertex(b0.x, b0.y, u0, vBack);
 }
 
 // One half of a depth face. Robots stand at half depth (the projection is linear
@@ -415,24 +426,28 @@ void faceQuad(Vec2 p0, Vec2 p1, Vec2 b0, Vec2 b1, double u0, double u1, double v
 // (front -> mid) is drawn after them and the far half (mid -> back) before.
 void halfFaceQuad(Vec2 p0, Vec2 p1, Vec2 b0, Vec2 b1, double u0, double u1, bool nearHalf) {
     const Vec2 m0 = p0 + (b0 - p0) * 0.5, m1 = p1 + (b1 - p1) * 0.5;
-    if (nearHalf) faceQuad(p0, p1, m0, m1, u0, u1, 1.0, 0.5);
-    else faceQuad(m0, m1, b0, b1, u0, u1, 0.5, 0.0);
+    if (nearHalf)
+        faceQuad(p0, p1, m0, m1, u0, u1, 1.0, 0.5);
+    else
+        faceQuad(m0, m1, b0, b1, u0, u1, 0.5, 0.0);
 }
 
 // Stable per-index hash in [0,1) for placing props.
 double hash01(long long i) {
     uint64_t x = (uint64_t)i * 0x9E3779B97F4A7C15ull;
-    x ^= x >> 31; x *= 0xBF58476D1CE4E5B9ull; x ^= x >> 27;
+    x ^= x >> 31;
+    x *= 0xBF58476D1CE4E5B9ull;
+    x ^= x >> 27;
     return (double)(x >> 11) / 9007199254740992.0;
 }
-} // namespace
+}  // namespace
 
 namespace {
 // Vanishing point of a view: a little above centre, so floors show their top.
 Vec2 depthEye(double left, double right, double bottom, double top) {
     return Vec2((left + right) * 0.5, bottom + (top - bottom) * 0.62);
 }
-} // namespace
+}  // namespace
 
 void Renderer::setDepthView(double left, double right, double bottom, double top, bool enabled) {
     _depthOn = enabled;
@@ -443,7 +458,7 @@ void Renderer::setDepthView(double left, double right, double bottom, double top
 
 Vec2 Renderer::depthBack(const Vec2& p, bool clampUp) const {
     Vec2 b = p + (Vec2(_eyeX, _eyeY) - p) * kDepthK;
-    if (clampUp && b.y < p.y) b.y = p.y;   // floors above the eye: top face hidden
+    if (clampUp && b.y < p.y) b.y = p.y;  // floors above the eye: top face hidden
     return b;
 }
 
@@ -453,7 +468,10 @@ bool Renderer::drawTerrainTextured(const TerrainDesign& t, double viewBottom, do
     const double floorY = viewBottom - 1.0;
 
     // Obstacle geometry (corners CCW), shared by the depth and front passes.
-    struct Box { const TerrainObstacle* o; Vec2 corner[4]; };
+    struct Box {
+        const TerrainObstacle* o;
+        Vec2 corner[4];
+    };
     std::vector<Box> boxes;
     boxes.reserve(t.obstacles.size());
     for (const auto& o : t.obstacles) {
@@ -477,7 +495,7 @@ bool Renderer::drawTerrainTextured(const TerrainDesign& t, double viewBottom, do
         // depth between the two passes, so the back pass draws the far half of
         // every depth face and the front pass the near half.
         const bool nearHalf = front;
-        if (!nearHalf) resolveShadows(t);   // once per frame; both passes reuse it
+        if (!nearHalf) resolveShadows(t);  // once per frame; both passes reuse it
         std::vector<std::vector<Vec2>> backs;
         for (const auto& s : t.surfaces) {
             std::vector<Vec2> back(s.points.size());
@@ -496,32 +514,36 @@ bool Renderer::drawTerrainTextured(const TerrainDesign& t, double viewBottom, do
         };
 
         if (!nearHalf) {
-        // Back wall standing on the back edge. UVs come from the fixed front
-        // points (not the eye-dependent back edge), so its pattern moves with it.
-        glColor4d(0.62, 0.64, 0.66, alpha);
-        glBindTexture(GL_TEXTURE_2D, ts->tex[Tileset::Background]);
-        const double bx = ts->sizeX[Tileset::Background], by = ts->sizeY[Tileset::Background];
-        glBegin(GL_TRIANGLES);
-        forSegments(false, [&](const std::vector<Vec2>& pts, const std::vector<Vec2>& back, size_t i) {
-            auto v = [&](size_t k, double up) {
-                texVertex(back[k].x, back[k].y + up, pts[k].x / bx, -(pts[k].y + up) / by);
-            };
-            v(i, 0); v(i + 1, 0); v(i + 1, kBackWallH);
-            v(i, 0); v(i + 1, kBackWallH); v(i, kBackWallH);
-        });
-        glEnd();
-        // Ceiling beam capping the wall.
-        glColor4d(0.8, 0.8, 0.82, alpha);
-        glBindTexture(GL_TEXTURE_2D, ts->tex[Tileset::Plate]);
-        glBegin(GL_TRIANGLES);
-        forSegments(false, [&](const std::vector<Vec2>& pts, const std::vector<Vec2>& back, size_t i) {
-            const Vec2 p(back[i].x, back[i].y + kBackWallH), q(back[i + 1].x, back[i + 1].y + kBackWallH);
-            const Vec2 pb(p.x, p.y - kRimDepth), qb(q.x, q.y - kRimDepth);
-            const double sx = ts->sizeX[Tileset::Plate];
-            faceQuad(pb, qb, p, q, pts[i].x / sx, pts[i + 1].x / sx);
-        });
-        glEnd();
-        } // far half only
+            // Back wall standing on the back edge. UVs come from the fixed front
+            // points (not the eye-dependent back edge), so its pattern moves with it.
+            glColor4d(0.62, 0.64, 0.66, alpha);
+            glBindTexture(GL_TEXTURE_2D, ts->tex[Tileset::Background]);
+            const double bx = ts->sizeX[Tileset::Background], by = ts->sizeY[Tileset::Background];
+            glBegin(GL_TRIANGLES);
+            forSegments(false, [&](const std::vector<Vec2>& pts, const std::vector<Vec2>& back, size_t i) {
+                auto v = [&](size_t k, double up) {
+                    texVertex(back[k].x, back[k].y + up, pts[k].x / bx, -(pts[k].y + up) / by);
+                };
+                v(i, 0);
+                v(i + 1, 0);
+                v(i + 1, kBackWallH);
+                v(i, 0);
+                v(i + 1, kBackWallH);
+                v(i, kBackWallH);
+            });
+            glEnd();
+            // Ceiling beam capping the wall.
+            glColor4d(0.8, 0.8, 0.82, alpha);
+            glBindTexture(GL_TEXTURE_2D, ts->tex[Tileset::Plate]);
+            glBegin(GL_TRIANGLES);
+            forSegments(false, [&](const std::vector<Vec2>& pts, const std::vector<Vec2>& back, size_t i) {
+                const Vec2 p(back[i].x, back[i].y + kBackWallH), q(back[i + 1].x, back[i + 1].y + kBackWallH);
+                const Vec2 pb(p.x, p.y - kRimDepth), qb(q.x, q.y - kRimDepth);
+                const double sx = ts->sizeX[Tileset::Plate];
+                faceQuad(pb, qb, p, q, pts[i].x / sx, pts[i + 1].x / sx);
+            });
+            glEnd();
+        }  // far half only
 
         // Side faces of vertical steps (hidden ones end up under the front fill).
         glColor4d(0.75, 0.75, 0.78, alpha);
@@ -546,21 +568,27 @@ bool Renderer::drawTerrainTextured(const TerrainDesign& t, double viewBottom, do
         // Ambient occlusion where the floor meets the back wall (both sides of the
         // crease); it only reaches kAoWidth < 0.5 into the face, so far half only.
         if (!nearHalf) {
-        glDisable(GL_TEXTURE_2D);
-        glBegin(GL_TRIANGLES);
-        forSegments(false, [&](const std::vector<Vec2>& pts, const std::vector<Vec2>& back, size_t i) {
-            const Vec2 &p = back[i], &q = back[i + 1];
-            const Vec2 pf = p + (pts[i] - p) * kAoWidth, qf = q + (pts[i + 1] - q) * kAoWidth;
-            const Vec2 pu(p.x, p.y + 0.45), qu(q.x, q.y + 0.45);
-            for (const auto& quad : {std::array<Vec2, 2>{pf, qf}, std::array<Vec2, 2>{pu, qu}}) {
-                glColor4d(0, 0, 0, 0.5 * alpha); glVertex2d(p.x, p.y); glVertex2d(q.x, q.y);
-                glColor4d(0, 0, 0, 0.0);         glVertex2d(quad[1].x, quad[1].y);
-                glColor4d(0, 0, 0, 0.5 * alpha); glVertex2d(p.x, p.y);
-                glColor4d(0, 0, 0, 0.0);         glVertex2d(quad[1].x, quad[1].y); glVertex2d(quad[0].x, quad[0].y);
-            }
-        });
-        glEnd();
-        glEnable(GL_TEXTURE_2D);
+            glDisable(GL_TEXTURE_2D);
+            glBegin(GL_TRIANGLES);
+            forSegments(false, [&](const std::vector<Vec2>& pts, const std::vector<Vec2>& back, size_t i) {
+                const Vec2 &p = back[i], &q = back[i + 1];
+                const Vec2 pf = p + (pts[i] - p) * kAoWidth, qf = q + (pts[i + 1] - q) * kAoWidth;
+                const Vec2 pu(p.x, p.y + 0.45), qu(q.x, q.y + 0.45);
+                for (const auto& quad : {std::array<Vec2, 2>{pf, qf}, std::array<Vec2, 2>{pu, qu}}) {
+                    glColor4d(0, 0, 0, 0.5 * alpha);
+                    glVertex2d(p.x, p.y);
+                    glVertex2d(q.x, q.y);
+                    glColor4d(0, 0, 0, 0.0);
+                    glVertex2d(quad[1].x, quad[1].y);
+                    glColor4d(0, 0, 0, 0.5 * alpha);
+                    glVertex2d(p.x, p.y);
+                    glColor4d(0, 0, 0, 0.0);
+                    glVertex2d(quad[1].x, quad[1].y);
+                    glVertex2d(quad[0].x, quad[0].y);
+                }
+            });
+            glEnd();
+            glEnable(GL_TEXTURE_2D);
         }
 
         // Shadows on the walkway floor (under obstacles' extrusions, which stand on it).
@@ -576,7 +604,7 @@ bool Renderer::drawTerrainTextured(const TerrainDesign& t, double viewBottom, do
         glBindTexture(GL_TEXTURE_2D, ts->tex[Tileset::Side]);
         glBegin(GL_TRIANGLES);
         for (const Box* box : order) {
-            for (int k = 0; k < 4; ++k) {   // corners are CCW: outward normal = (dy, -dx)
+            for (int k = 0; k < 4; ++k) {  // corners are CCW: outward normal = (dy, -dx)
                 const Vec2 &p = box->corner[k], &q = box->corner[(k + 1) % 4];
                 const Vec2 d = q - p;
                 const double len = d.length();
@@ -584,9 +612,10 @@ bool Renderer::drawTerrainTextured(const TerrainDesign& t, double viewBottom, do
                 const Vec2 nrm(d.y / len, -d.x / len);
                 const Vec2 mid = (p + q) * 0.5;
                 if ((_eyeX - mid.x) * nrm.x + (_eyeY - mid.y) * nrm.y <= 0.0) continue;
-                const double shade = 0.68 + 0.32 * nrm.y;   // lit from above
+                const double shade = 0.68 + 0.32 * nrm.y;  // lit from above
                 glColor4d(shade, shade, shade * 1.02, alpha);
-                halfFaceQuad(p, q, depthBack(p, false), depthBack(q, false), 0.0, len / ts->sizeX[Tileset::Side], nearHalf);
+                halfFaceQuad(p, q, depthBack(p, false), depthBack(q, false), 0.0, len / ts->sizeX[Tileset::Side],
+                             nearHalf);
             }
         }
         glEnd();
@@ -606,7 +635,8 @@ bool Renderer::drawTerrainTextured(const TerrainDesign& t, double viewBottom, do
             for (size_t i = 0; i + 1 < s.points.size(); ++i) {
                 const Vec2 &p = s.points[i], &q = s.points[i + 1];
                 if (q.x - p.x < 1e-9) continue;
-                projectedQuad(*ts, Tileset::Panel, p, q, std::max(floorY, p.y - kPanelBand), std::max(floorY, q.y - kPanelBand));
+                projectedQuad(*ts, Tileset::Panel, p, q, std::max(floorY, p.y - kPanelBand),
+                              std::max(floorY, q.y - kPanelBand));
             }
             glEnd();
             glBindTexture(GL_TEXTURE_2D, ts->tex[Tileset::Deep]);
@@ -635,10 +665,14 @@ bool Renderer::drawTerrainTextured(const TerrainDesign& t, double viewBottom, do
                     if (len < 1e-9) continue;
                     const bool vertical = std::fabs(d.x) < 1e-9;
                     if (vertical == (pass == 0)) {
-                        const Vec2 in(d.y / len * kRimDepth, -d.x / len * kRimDepth);   // right of travel = solid
+                        const Vec2 in(d.y / len * kRimDepth, -d.x / len * kRimDepth);  // right of travel = solid
                         const double u0 = arc / ts->sizeX[reg], u1 = (arc + len) / ts->sizeX[reg];
-                        texVertex(p.x, p.y, u0, 0.0); texVertex(q.x, q.y, u1, 0.0); texVertex(q.x + in.x, q.y + in.y, u1, 1.0);
-                        texVertex(p.x, p.y, u0, 0.0); texVertex(q.x + in.x, q.y + in.y, u1, 1.0); texVertex(p.x + in.x, p.y + in.y, u0, 1.0);
+                        texVertex(p.x, p.y, u0, 0.0);
+                        texVertex(q.x, q.y, u1, 0.0);
+                        texVertex(q.x + in.x, q.y + in.y, u1, 1.0);
+                        texVertex(p.x, p.y, u0, 0.0);
+                        texVertex(q.x + in.x, q.y + in.y, u1, 1.0);
+                        texVertex(p.x + in.x, p.y + in.y, u0, 1.0);
                     }
                     arc += len;
                 }
@@ -651,16 +685,23 @@ bool Renderer::drawTerrainTextured(const TerrainDesign& t, double viewBottom, do
             const TerrainObstacle& o = *box.o;
             const bool thin = std::min(o.w, o.h) < kPlateMaxH;
             const Tileset::Region reg = thin ? Tileset::Plate : Tileset::Crate;
-            const bool alongY = thin && o.h > o.w;   // thin + tall: run the beam along local y
+            const bool alongY = thin && o.h > o.w;  // thin + tall: run the beam along local y
             glBindTexture(GL_TEXTURE_2D, ts->tex[reg]);
             glBegin(GL_QUADS);
             for (int k = 0; k < 4; ++k) {
                 const double lx = (k == 1 || k == 2 ? 0.5 : -0.5) * o.w;
                 const double ly = (k >= 2 ? 0.5 : -0.5) * o.h;
                 double u, v;
-                if (!thin) { u = lx / ts->sizeX[reg]; v = -ly / ts->sizeY[reg]; }
-                else if (!alongY) { u = lx / ts->sizeX[reg]; v = k >= 2 ? 0.0 : 1.0; }
-                else { u = ly / ts->sizeX[reg]; v = (k == 1 || k == 2) ? 0.0 : 1.0; }
+                if (!thin) {
+                    u = lx / ts->sizeX[reg];
+                    v = -ly / ts->sizeY[reg];
+                } else if (!alongY) {
+                    u = lx / ts->sizeX[reg];
+                    v = k >= 2 ? 0.0 : 1.0;
+                } else {
+                    u = ly / ts->sizeX[reg];
+                    v = (k == 1 || k == 2) ? 0.0 : 1.0;
+                }
                 texVertex(box.corner[k].x, box.corner[k].y, u, v);
             }
             glEnd();
@@ -671,8 +712,8 @@ bool Renderer::drawTerrainTextured(const TerrainDesign& t, double viewBottom, do
     return true;
 }
 
-void Renderer::drawTerrainBackground(const TerrainDesign& t, double left, double right,
-                                     double bottom, double top, double alpha) {
+void Renderer::drawTerrainBackground(const TerrainDesign& t, double left, double right, double bottom, double top,
+                                     double alpha) {
     if (alpha <= 0.0) return;
     const Tileset* ts = findTileset(t.tileset);
     if (!ts) return;
@@ -689,7 +730,7 @@ void Renderer::drawTerrainBackground(const TerrainDesign& t, double left, double
         glEnd();
     };
     if (!_depthOn) {
-        glColor4d(0.55, 0.58, 0.62, alpha);   // single dimmed backdrop so robots stand out
+        glColor4d(0.55, 0.58, 0.62, alpha);  // single dimmed backdrop so robots stand out
         layerQuad(Tileset::Background, 0.5, 1.0);
     } else {
         // Distant cavern (slow, darkest) then a row of fogged pillars in between;
@@ -699,10 +740,11 @@ void Renderer::drawTerrainBackground(const TerrainDesign& t, double left, double
         constexpr double kPillarSpeed = 0.5, kPillarGap = 3.5, kPillarScale = 1.6;
         const double ox = cx * (1.0 - kPillarSpeed), oy = cy * (1.0 - kPillarSpeed);
         const double pw = ts->sizeX[Tileset::Pillar] * kPillarScale, ph = ts->sizeY[Tileset::Pillar] * kPillarScale;
-        glColor4d(0.36, 0.4, 0.46, alpha);   // fog: darker + bluer than the near wall
+        glColor4d(0.36, 0.4, 0.46, alpha);  // fog: darker + bluer than the near wall
         glBindTexture(GL_TEXTURE_2D, ts->tex[Tileset::Pillar]);
         glBegin(GL_QUADS);
-        for (long long i = (long long)std::floor((left - ox) / kPillarGap) - 1; i <= (long long)std::ceil((right - ox) / kPillarGap); ++i) {
+        for (long long i = (long long)std::floor((left - ox) / kPillarGap) - 1;
+             i <= (long long)std::ceil((right - ox) / kPillarGap); ++i) {
             if (hash01(i) < 0.25) continue;
             const double x0 = ox + i * kPillarGap + hash01(i * 7 + 3) * 1.2;
             texVertex(x0, bottom, 0.0, -(bottom - oy) / ph);
@@ -716,8 +758,8 @@ void Renderer::drawTerrainBackground(const TerrainDesign& t, double left, double
     glDisable(GL_TEXTURE_2D);
 }
 
-void Renderer::drawTerrainForeground(const TerrainDesign& t, double left, double right,
-                                     double bottom, double top, double alpha) {
+void Renderer::drawTerrainForeground(const TerrainDesign& t, double left, double right, double bottom, double top,
+                                     double alpha) {
     if (alpha <= 0.0 || !_depthOn) return;
     const Tileset* ts = findTileset(t.tileset);
     if (!ts) return;
@@ -730,7 +772,8 @@ void Renderer::drawTerrainForeground(const TerrainDesign& t, double left, double
     glBindTexture(GL_TEXTURE_2D, ts->tex[Tileset::Foreground]);
     glColor4d(0.3, 0.32, 0.35, 0.9 * alpha);
     glBegin(GL_QUADS);
-    for (long long i = (long long)std::floor((left - ox) / kGap) - 1; i <= (long long)std::ceil((right - ox) / kGap); ++i) {
+    for (long long i = (long long)std::floor((left - ox) / kGap) - 1; i <= (long long)std::ceil((right - ox) / kGap);
+         ++i) {
         if (hash01(i * 13 + 5) < 0.35) continue;
         const double x0 = ox + i * kGap + hash01(i * 31 + 1) * 2.5;
         texVertex(x0, bottom, 0.0, -(bottom - oy) / h);
@@ -762,7 +805,7 @@ public:
     // surf: highest surface polyline at x; all: also counting obstacles (-inf if nothing).
     void at(double x, double& surf, double& all) const {
         double best = -std::numeric_limits<double>::infinity();
-        auto segment = [&](const Vec2& a, const Vec2& b) {   // as in TerrainDesign::heightAt
+        auto segment = [&](const Vec2& a, const Vec2& b) {  // as in TerrainDesign::heightAt
             const double lo = std::min(a.x, b.x), hi = std::max(a.x, b.x);
             if (x < lo - 1e-9 || x > hi + 1e-9) return;
             best = std::max(best, hi - lo < 1e-9 ? std::max(a.y, b.y) : a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x));
@@ -775,16 +818,18 @@ public:
                 continue;
             }
             // Segments i..i+1 that can contain x: pts[i].x <= x + eps and pts[i+1].x >= x - eps.
-            const auto lo = std::lower_bound(pts.begin(), pts.end(), x - 1e-9,
-                                             [](const Vec2& p, double v) { return p.x < v; }) - pts.begin();
-            const auto hi = std::upper_bound(pts.begin(), pts.end(), x + 1e-9,
-                                             [](double v, const Vec2& p) { return v < p.x; }) - pts.begin();
+            const auto lo =
+                std::lower_bound(pts.begin(), pts.end(), x - 1e-9, [](const Vec2& p, double v) { return p.x < v; }) -
+                pts.begin();
+            const auto hi =
+                std::upper_bound(pts.begin(), pts.end(), x + 1e-9, [](double v, const Vec2& p) { return v < p.x; }) -
+                pts.begin();
             const long first = std::max<long>(0, (long)lo - 1);
             const long last = std::min<long>((long)hi - 1, (long)pts.size() - 2);
             for (long i = first; i <= last; ++i) segment(pts[i], pts[i + 1]);
         }
         surf = best;
-        for (const auto& o : _t.obstacles) {   // as in TerrainDesign::heightAt (rotated-box extents)
+        for (const auto& o : _t.obstacles) {  // as in TerrainDesign::heightAt (rotated-box extents)
             const double c = std::fabs(std::cos(o.angle)), s = std::fabs(std::sin(o.angle));
             const double hx = c * o.w * 0.5 + s * o.h * 0.5, hy = s * o.w * 0.5 + c * o.h * 0.5;
             if (std::fabs(x - o.pos.x) <= hx) best = std::max(best, o.pos.y + hy);
@@ -796,7 +841,7 @@ private:
     const TerrainDesign& _t;
     std::vector<bool> _sorted;
 };
-} // namespace
+}  // namespace
 
 void Renderer::resolveShadows(const TerrainDesign& t) {
     _shadows.clear();
@@ -812,13 +857,13 @@ void Renderer::resolveShadows(const TerrainDesign& t) {
         if (h < -0.05 || h > kMaxH) continue;
         const Vec2 front(sh.pos.x, all), back = depthBack(front, true);
         const double faceH = back.y - front.y;
-        if (faceH < 0.02) continue;   // top face not visible from here
+        if (faceH < 0.02) continue;  // top face not visible from here
         ResolvedShadow r;
         r.c = (front + back) * 0.5;
         r.rx = sh.halfWidth * (1.0 + 0.3 * std::max(0.0, h));
         r.ry = faceH * 0.45;
         r.alpha = 0.6 * sh.alpha * (1.0 - std::max(0.0, h) / kMaxH);
-        r.onObstacle = all > surf + 1e-6;   // standing on an obstacle
+        r.onObstacle = all > surf + 1e-6;  // standing on an obstacle
         _shadows.push_back(r);
     }
 }
@@ -833,33 +878,38 @@ void Renderer::drawQueuedShadows(const Tileset& ts, bool onObstacles, bool nearH
         // c lies on the mid-walkway line: the half below it is in front of the robot.
         const double y0 = nearHalf ? sh.c.y - sh.ry : sh.c.y, y1 = nearHalf ? sh.c.y : sh.c.y + sh.ry;
         const double v0 = nearHalf ? 0.0 : 0.5, v1 = nearHalf ? 0.5 : 1.0;
-        texVertex(sh.c.x - sh.rx, y0, 0, v0); texVertex(sh.c.x + sh.rx, y0, 1, v0);
-        texVertex(sh.c.x + sh.rx, y1, 1, v1); texVertex(sh.c.x - sh.rx, y1, 0, v1);
+        texVertex(sh.c.x - sh.rx, y0, 0, v0);
+        texVertex(sh.c.x + sh.rx, y0, 1, v0);
+        texVertex(sh.c.x + sh.rx, y1, 1, v1);
+        texVertex(sh.c.x - sh.rx, y1, 0, v1);
     }
     glEnd();
 }
 
-void Renderer::drawTerrain(const TerrainDesign& t, double viewBottom,
-                           double r, double g, double b, double alpha) {
+void Renderer::drawTerrain(const TerrainDesign& t, double viewBottom, double r, double g, double b, double alpha) {
     drawTerrainBack(t, viewBottom, r, g, b, alpha);
     drawTerrainFront(t, viewBottom, alpha);
 }
 
-void Renderer::drawTerrainBack(const TerrainDesign& t, double viewBottom,
-                               double r, double g, double b, double alpha) {
+void Renderer::drawTerrainBack(const TerrainDesign& t, double viewBottom, double r, double g, double b, double alpha) {
     _actorsMidDepth = false;
     if (alpha > 0.0) {
-        if (drawTerrainTextured(t, viewBottom, alpha, false)) _actorsMidDepth = _depthOn;
-        else drawTerrainFlat(t, viewBottom, r, g, b, alpha);
+        if (drawTerrainTextured(t, viewBottom, alpha, false))
+            _actorsMidDepth = _depthOn;
+        else
+            drawTerrainFlat(t, viewBottom, r, g, b, alpha);
     }
     // The near halves of the shadows are drawn by drawTerrainFront; drop them now
     // if it won't (no depth look) so they never leak into the next view.
-    if (!_actorsMidDepth) { _shadowQueue.clear(); _shadows.clear(); }
+    if (!_actorsMidDepth) {
+        _shadowQueue.clear();
+        _shadows.clear();
+    }
 }
 
 void Renderer::drawTerrainFront(const TerrainDesign& t, double viewBottom, double alpha) {
     if (alpha > 0.0) {
-        drawTerrainTextured(t, viewBottom, alpha, true);   // no-op (false) without a tileset
+        drawTerrainTextured(t, viewBottom, alpha, true);  // no-op (false) without a tileset
         drawTerrainMarkers(t, alpha);
     }
     _shadowQueue.clear();
@@ -876,7 +926,7 @@ Renderer::ActorTransform midWalkway(const Vec2& eye) {
     xf.offset = Vec2(eye.x * h, eye.y * h);
     return xf;
 }
-} // namespace
+}  // namespace
 
 Renderer::ActorTransform Renderer::actorTransform() const {
     return _actorsMidDepth ? midWalkway(Vec2(_eyeX, _eyeY)) : ActorTransform{};
@@ -886,7 +936,9 @@ Renderer::ActorTransform Renderer::actorTransformFor(double left, double right, 
     return midWalkway(depthEye(left, right, bottom, top));
 }
 
-void Renderer::beginActors() { beginActors(actorTransform()); }
+void Renderer::beginActors() {
+    beginActors(actorTransform());
+}
 
 void Renderer::beginActors(const ActorTransform& xf) {
     glPushMatrix();
@@ -894,10 +946,11 @@ void Renderer::beginActors(const ActorTransform& xf) {
     glScaled(xf.scale, xf.scale, 1.0);
 }
 
-void Renderer::endActors() { glPopMatrix(); }
+void Renderer::endActors() {
+    glPopMatrix();
+}
 
-void Renderer::drawTerrainFlat(const TerrainDesign& t, double viewBottom,
-                               double r, double g, double b, double alpha) {
+void Renderer::drawTerrainFlat(const TerrainDesign& t, double viewBottom, double r, double g, double b, double alpha) {
     for (const auto& s : t.surfaces) {
         const double floorY = viewBottom - 1.0;
         // Fill under each left-to-right segment (vertical cliffs have no area).
@@ -907,8 +960,12 @@ void Renderer::drawTerrainFlat(const TerrainDesign& t, double viewBottom,
             const Vec2& p = s.points[i];
             const Vec2& q = s.points[i + 1];
             if (q.x - p.x < 1e-9) continue;
-            glVertex2d(p.x, p.y); glVertex2d(q.x, q.y); glVertex2d(q.x, floorY);
-            glVertex2d(p.x, p.y); glVertex2d(q.x, floorY); glVertex2d(p.x, floorY);
+            glVertex2d(p.x, p.y);
+            glVertex2d(q.x, q.y);
+            glVertex2d(q.x, floorY);
+            glVertex2d(p.x, p.y);
+            glVertex2d(q.x, floorY);
+            glVertex2d(p.x, floorY);
         }
         glEnd();
         // Surface edge
@@ -947,4 +1004,4 @@ void Renderer::drawTerrainMarkers(const TerrainDesign& t, double alpha) {
     }
 }
 
-} // namespace mech
+}  // namespace mech

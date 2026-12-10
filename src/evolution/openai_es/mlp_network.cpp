@@ -4,8 +4,7 @@
 
 namespace mech {
 
-MlpNetwork::MlpNetwork(int in, int out, int hidden)
-    : _in(in), _out(out), _hidden(hidden) {
+MlpNetwork::MlpNetwork(int in, int out, int hidden) : _in(in), _out(out), _hidden(hidden) {
     int n = paramCountFor(in, out, hidden);
     _params.assign(n, 0.0);
     _hiddenBuf.assign(hidden, 0.0);
@@ -35,7 +34,7 @@ std::vector<double> MlpNetwork::compute(const std::vector<double>& input) {
             double inVal = (i < (int)input.size()) ? input[i] : 0.0;
             sum += _params[rowOff + i] * inVal;
         }
-        sum += _params[w1Size + h]; // b1
+        sum += _params[w1Size + h];  // b1
         _hiddenBuf[h] = tanh_fast(sum);
     }
 
@@ -56,4 +55,4 @@ std::unique_ptr<INetwork> MlpNetwork::clone() const {
     return std::make_unique<MlpNetwork>(_in, _out, _hidden, _params, _fitness);
 }
 
-} // namespace mech
+}  // namespace mech

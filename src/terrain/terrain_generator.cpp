@@ -9,14 +9,19 @@ namespace {
 
 constexpr double kStartPadLeft = -6.0;  // flat ground behind the spawn point
 constexpr double kStartPadRight = 2.0;  // flat ground in front of the spawn point
-constexpr double kRunOut = 6.0;         // flat ground after the features
-constexpr double kCliffDepth = 2.0;     // drop at surface ends / gap edges
-constexpr double kHillDx = 0.25;        // polyline resolution for smooth features
+constexpr double kRunOut = 6.0;  // flat ground after the features
+constexpr double kCliffDepth = 2.0;  // drop at surface ends / gap edges
+constexpr double kHillDx = 0.25;  // polyline resolution for smooth features
 constexpr double kMinPointDist = 0.02;  // > Box2D linear slop
 
-void setErr(std::string* err, const std::string& m) { if (err) *err = m; }
+void setErr(std::string* err, const std::string& m) {
+    if (err) *err = m;
+}
 
-double smoothstep(double t) { t = std::clamp(t, 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+double smoothstep(double t) {
+    t = std::clamp(t, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
 
 // Builds surfaces left to right. A "gap" closes the current surface (with a
 // cliff edge) and starts a new one, so falling in is fatal (killY), not a pit
@@ -59,11 +64,15 @@ struct Builder {
 
 // Each feature appends geometry from b.last over roughly `len` metres.
 
-void featureFlat(Builder& b, double len) { b.lineTo(Vec2(b.last.x + len, b.last.y)); }
+void featureFlat(Builder& b, double len) {
+    b.lineTo(Vec2(b.last.x + len, b.last.y));
+}
 
 void featureHills(Builder& b, double len, double d, Rng& r) {
     const double amp = 0.05 + 0.55 * d;
-    struct Wave { double k, phase, a; } waves[3];
+    struct Wave {
+        double k, phase, a;
+    } waves[3];
     for (auto& w : waves) {
         const double wavelength = r.nextDouble(2.5, 8.0) * std::max(0.3, 1.2 - 0.5 * d);
         w.k = 2.0 * M_PI / wavelength;
@@ -96,8 +105,8 @@ void featureStairs(Builder& b, double len, double d, Rng& r) {
         for (int i = 0; i < steps && b.last.x < end - 0.3; ++i) {
             const double run = r.nextDouble(0.5, 1.0) * std::max(0.4, 1.1 - 0.4 * d);
             const double hRise = rise * r.nextDouble(0.7, 1.0) * dir;
-            b.lineTo(Vec2(b.last.x, b.last.y + hRise));             // riser
-            b.lineTo(Vec2(std::min(end, b.last.x + run), b.last.y)); // tread
+            b.lineTo(Vec2(b.last.x, b.last.y + hRise));  // riser
+            b.lineTo(Vec2(std::min(end, b.last.x + run), b.last.y));  // tread
         }
         dir = (r.nextDouble() < 0.6) ? -dir : dir;
         featureFlat(b, r.nextDouble(0.5, 1.5));
@@ -131,7 +140,7 @@ void featureRubble(Builder& b, double len, double d, Rng& r) {
 }
 
 void featureSlope(Builder& b, double len, double d, Rng& r) {
-    const double maxAngle = std::min(5.0 + 20.0 * d, 75.0) * M_PI / 180.0; // >90deg would fold back
+    const double maxAngle = std::min(5.0 + 20.0 * d, 75.0) * M_PI / 180.0;  // >90deg would fold back
     const double end = b.last.x + len;
     int dir = 1;
     while (b.last.x < end - 0.5) {
@@ -144,32 +153,32 @@ void featureSlope(Builder& b, double len, double d, Rng& r) {
 
 void appendFeature(Builder& b, TerrainGenType type, double len, double d, Rng& r) {
     switch (type) {
-    case TerrainGenType::Flat:   featureFlat(b, len); break;
-    case TerrainGenType::Hills:  featureHills(b, len, d, r); break;
-    case TerrainGenType::Stairs: featureStairs(b, len, d, r); break;
-    case TerrainGenType::Gaps:   featureGaps(b, len, d, r); break;
-    case TerrainGenType::Rubble: featureRubble(b, len, d, r); break;
-    case TerrainGenType::Slope:  featureSlope(b, len, d, r); break;
-    case TerrainGenType::Mixed: {
-        const double end = b.last.x + len;
-        while (b.last.x < end - 1.0) {
-            const auto sub = (TerrainGenType)r.nextInt(1, (int)TerrainGenType::Mixed); // skip Flat/Mixed
-            const double segLen = std::min(end - b.last.x, r.nextDouble(6.0, 12.0));
-            appendFeature(b, sub, segLen, d, r);
-            featureFlat(b, 1.0);
+        case TerrainGenType::Flat: featureFlat(b, len); break;
+        case TerrainGenType::Hills: featureHills(b, len, d, r); break;
+        case TerrainGenType::Stairs: featureStairs(b, len, d, r); break;
+        case TerrainGenType::Gaps: featureGaps(b, len, d, r); break;
+        case TerrainGenType::Rubble: featureRubble(b, len, d, r); break;
+        case TerrainGenType::Slope: featureSlope(b, len, d, r); break;
+        case TerrainGenType::Mixed: {
+            const double end = b.last.x + len;
+            while (b.last.x < end - 1.0) {
+                const auto sub = (TerrainGenType)r.nextInt(1, (int)TerrainGenType::Mixed);  // skip Flat/Mixed
+                const double segLen = std::min(end - b.last.x, r.nextDouble(6.0, 12.0));
+                appendFeature(b, sub, segLen, d, r);
+                featureFlat(b, 1.0);
+            }
+            break;
         }
-        break;
-    }
     }
 }
 
-} // namespace
+}  // namespace
 
 TerrainDesign generateTerrain(const GeneratorParams& params) {
     TerrainDesign t;
     t.generator = params;
     t.generator.enabled = true;
-    t.generator.difficulty = std::max(0.0, params.difficulty); // unbounded; 1 = old max
+    t.generator.difficulty = std::max(0.0, params.difficulty);  // unbounded; 1 = old max
     t.generator.length = std::max(2.0, params.length);
     t.name = std::string(terrainGenTypeName(params.type)) + " #" + std::to_string(params.seed);
     t.surfaces.clear();
@@ -192,7 +201,7 @@ TerrainDesign generateTerrain(const GeneratorParams& params) {
         for (auto& p : surf.points) lowest = std::min(lowest, p.y);
     t.spawnX = 0.0;
     t.killY = lowest - 1.0;
-    if (params.mirror) t.mirrorX(t.spawnX);   // leftward course
+    if (params.mirror) t.mirrorX(t.spawnX);  // leftward course
     return t;
 }
 
@@ -206,30 +215,53 @@ bool parseGeneratorSpec(const std::string& spec, GeneratorParams& out, std::stri
         if (tok.empty()) continue;
         const size_t eq = tok.find('=');
         if (first && eq == std::string::npos) {
-            if (!terrainGenTypeFromString(tok, p.type)) { setErr(err, "unknown terrain type '" + tok + "'"); return false; }
+            if (!terrainGenTypeFromString(tok, p.type)) {
+                setErr(err, "unknown terrain type '" + tok + "'");
+                return false;
+            }
             first = false;
             continue;
         }
         first = false;
-        if (eq == std::string::npos) { setErr(err, "expected key=value, got '" + tok + "'"); return false; }
+        if (eq == std::string::npos) {
+            setErr(err, "expected key=value, got '" + tok + "'");
+            return false;
+        }
         const std::string k = tok.substr(0, eq), v = tok.substr(eq + 1);
         char* end = nullptr;
         const double num = std::strtod(v.c_str(), &end);
         if (k == "type") {
-            if (!terrainGenTypeFromString(v, p.type)) { setErr(err, "unknown terrain type '" + v + "'"); return false; }
+            if (!terrainGenTypeFromString(v, p.type)) {
+                setErr(err, "unknown terrain type '" + v + "'");
+                return false;
+            }
             continue;
         }
         if (k == "dir") {
-            if (v == "left") p.mirror = true;
-            else if (v == "right") p.mirror = false;
-            else { setErr(err, "dir must be left or right, got '" + v + "'"); return false; }
+            if (v == "left")
+                p.mirror = true;
+            else if (v == "right")
+                p.mirror = false;
+            else {
+                setErr(err, "dir must be left or right, got '" + v + "'");
+                return false;
+            }
             continue;
         }
-        if (end == v.c_str()) { setErr(err, "bad number for " + k + ": '" + v + "'"); return false; }
-        if (k == "seed") p.seed = (uint64_t)std::max(0.0, num);
-        else if (k == "difficulty" || k == "d") p.difficulty = std::max(0.0, num);
-        else if (k == "length" || k == "len") p.length = std::max(2.0, num);
-        else { setErr(err, "unknown key '" + k + "'"); return false; }
+        if (end == v.c_str()) {
+            setErr(err, "bad number for " + k + ": '" + v + "'");
+            return false;
+        }
+        if (k == "seed")
+            p.seed = (uint64_t)std::max(0.0, num);
+        else if (k == "difficulty" || k == "d")
+            p.difficulty = std::max(0.0, num);
+        else if (k == "length" || k == "len")
+            p.length = std::max(2.0, num);
+        else {
+            setErr(err, "unknown key '" + k + "'");
+            return false;
+        }
     }
     out = p;
     return true;
@@ -242,4 +274,4 @@ std::string formatGeneratorSpec(const GeneratorParams& p) {
     return ss.str();
 }
 
-} // namespace mech
+}  // namespace mech

@@ -8,36 +8,37 @@
 namespace mech {
 
 namespace {
-struct LayerInfo { const char* name; const char* key; };
-const LayerInfo kLayers[kRenderLayerCount] = {
-    {"Ground",          "ground"},
-    {"Ground markers",  "markers"},
-    {"Grid / axes",     "grid"},
-    {"Bodies",          "bodies"},
-    {"Joints",          "joints"},
-    {"Thrusters",       "thrusters"},
-    {"Thruster flames", "flames"},
-    {"Sensors",         "sensors"},
-    {"Vision rays",     "rays"},
+struct LayerInfo {
+    const char* name;
+    const char* key;
 };
-} // namespace
+const LayerInfo kLayers[kRenderLayerCount] = {
+    {"Ground", "ground"},          {"Ground markers", "markers"}, {"Grid / axes", "grid"},
+    {"Bodies", "bodies"},          {"Joints", "joints"},          {"Thrusters", "thrusters"},
+    {"Thruster flames", "flames"}, {"Sensors", "sensors"},        {"Vision rays", "rays"},
+};
+}  // namespace
 
-const char* renderLayerName(RenderLayer l) { return kLayers[(int)l].name; }
-const char* renderLayerKey(RenderLayer l) { return kLayers[(int)l].key; }
+const char* renderLayerName(RenderLayer l) {
+    return kLayers[(int)l].name;
+}
+const char* renderLayerKey(RenderLayer l) {
+    return kLayers[(int)l].key;
+}
 
 const char* RenderSettings::populationModeName(PopulationMode m) {
     switch (m) {
-        case PopulationMode::All:        return "All";
+        case PopulationMode::All: return "All";
         case PopulationMode::LeaderOnly: return "Leader only";
-        case PopulationMode::TopN:       return "Top N";
+        case PopulationMode::TopN: return "Top N";
     }
     return "?";
 }
 
 const char* RenderSettings::colorModeName(BodyColorMode m) {
     switch (m) {
-        case BodyColorMode::Default:  return "Default";
-        case BodyColorMode::Fitness:  return "Fitness";
+        case BodyColorMode::Default: return "Default";
+        case BodyColorMode::Fitness: return "Fitness";
         case BodyColorMode::PerRobot: return "Per robot";
     }
     return "?";
@@ -64,8 +65,10 @@ void RenderSettings::clamp() {
     leftPanelFrac = std::clamp(leftPanelFrac, kLeftPanelMin, kLeftPanelMax);
     rightPanelFrac = std::clamp(rightPanelFrac, kRightPanelMin, kRightPanelMax);
     if (previewW > 0) {
-        previewW = std::clamp(previewW, 0.05, 1.0); previewH = std::clamp(previewH, 0.05, 1.0);
-        previewX = std::clamp(previewX, 0.0, 1.0 - previewW); previewY = std::clamp(previewY, 0.0, 1.0 - previewH);
+        previewW = std::clamp(previewW, 0.05, 1.0);
+        previewH = std::clamp(previewH, 0.05, 1.0);
+        previewX = std::clamp(previewX, 0.0, 1.0 - previewW);
+        previewY = std::clamp(previewY, 0.0, 1.0 - previewH);
     }
     if (leftPanelFrac + rightPanelFrac > 1.0 - kMinCanvasFrac)
         rightPanelFrac = std::max(kRightPanelMin, 1.0 - kMinCanvasFrac - leftPanelFrac);
@@ -115,7 +118,7 @@ std::string RenderSettings::toJson() const {
 
 bool RenderSettings::fromJson(const std::string& text) {
     if (text.find('{') == std::string::npos) return false;
-    RenderSettings d; // defaults for missing keys
+    RenderSettings d;  // defaults for missing keys
     RenderSettings out;
     auto num = [&](const char* key, double def) {
         std::string v = json::extractValue(text, key);
@@ -186,20 +189,43 @@ void hsvToRgb(double h, double s, double v, double& r, double& g, double& b) {
     double f = h * 6.0 - i;
     double p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
     switch ((int)i % 6) {
-        case 0: r = v; g = t; b = p; break;
-        case 1: r = q; g = v; b = p; break;
-        case 2: r = p; g = v; b = t; break;
-        case 3: r = p; g = q; b = v; break;
-        case 4: r = t; g = p; b = v; break;
-        default: r = v; g = p; b = q; break;
+        case 0:
+            r = v;
+            g = t;
+            b = p;
+            break;
+        case 1:
+            r = q;
+            g = v;
+            b = p;
+            break;
+        case 2:
+            r = p;
+            g = v;
+            b = t;
+            break;
+        case 3:
+            r = p;
+            g = q;
+            b = v;
+            break;
+        case 4:
+            r = t;
+            g = p;
+            b = v;
+            break;
+        default:
+            r = v;
+            g = p;
+            b = q;
+            break;
     }
 }
 
 void heatColor(double t, double& r, double& g, double& b) {
     t = std::clamp(t, 0.0, 1.0);
     // stops: 0 dark blue, 0.33 cyan, 0.66 yellow, 1 red
-    static const double stops[4][3] = {
-        {0.15, 0.20, 0.55}, {0.20, 0.75, 0.85}, {0.95, 0.85, 0.25}, {0.95, 0.25, 0.20}};
+    static const double stops[4][3] = {{0.15, 0.20, 0.55}, {0.20, 0.75, 0.85}, {0.95, 0.85, 0.25}, {0.95, 0.25, 0.20}};
     double x = t * 3.0;
     int i = std::min(2, (int)x);
     double f = x - i;
@@ -211,8 +237,16 @@ void heatColor(double t, double& r, double& g, double& b) {
 void signedColor(double t, double& r, double& g, double& b) {
     t = std::clamp(t, -1.0, 1.0);
     const double gr = 0.55, gg = 0.56, gb = 0.62;
-    if (t >= 0) { r = gr + (0.95 - gr) * t; g = gg + (0.30 - gg) * t; b = gb + (0.25 - gb) * t; }
-    else { double u = -t; r = gr + (0.25 - gr) * u; g = gg + (0.55 - gg) * u; b = gb + (0.95 - gb) * u; }
+    if (t >= 0) {
+        r = gr + (0.95 - gr) * t;
+        g = gg + (0.30 - gg) * t;
+        b = gb + (0.25 - gb) * t;
+    } else {
+        double u = -t;
+        r = gr + (0.25 - gr) * u;
+        g = gg + (0.55 - gg) * u;
+        b = gb + (0.95 - gb) * u;
+    }
 }
 
-} // namespace mech
+}  // namespace mech

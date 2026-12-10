@@ -22,5 +22,5 @@ std::string extractObject(const std::string& json, const std::string& key);
 // Escape a string for writing inside double quotes.
 std::string escape(const std::string& s);
 
-} // namespace json
-} // namespace mech
+}  // namespace json
+}  // namespace mech

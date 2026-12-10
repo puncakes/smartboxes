@@ -9,7 +9,9 @@ namespace mech {
 
 namespace {
 
-void setErr(std::string* err, const std::string& m) { if (err) *err = m; }
+void setErr(std::string* err, const std::string& m) {
+    if (err) *err = m;
+}
 
 // ---------------------------------------------------------------------------
 // Inflate (RFC 1951)
@@ -26,8 +28,10 @@ struct BitReader {
     uint32_t bits(int n) {
         while (bitCount < n) {
             uint32_t byte = 0;
-            if (pos < size) byte = p[pos++];
-            else overrun = true;
+            if (pos < size)
+                byte = p[pos++];
+            else
+                overrun = true;
             bitBuf |= byte << bitCount;
             bitCount += 8;
         }
@@ -36,7 +40,10 @@ struct BitReader {
         bitCount -= n;
         return v;
     }
-    void alignByte() { bitBuf = 0; bitCount = 0; }
+    void alignByte() {
+        bitBuf = 0;
+        bitCount = 0;
+    }
 };
 
 // Canonical Huffman table: counts per length + symbols sorted by code.
@@ -69,20 +76,22 @@ struct Huffman {
     }
 };
 
-const uint16_t kLenBase[29] = {3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
-                               35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
-const uint8_t kLenExtra[29] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2,
-                               3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
-const uint16_t kDistBase[30] = {1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
-                                257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
-const uint8_t kDistExtra[30] = {0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6,
-                                7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13};
+const uint16_t kLenBase[29] = {3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
+                               31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
+const uint8_t kLenExtra[29] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
+const uint16_t kDistBase[30] = {1,   2,   3,   4,   5,   7,    9,    13,   17,   25,   33,   49,   65,    97,    129,
+                                193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
+const uint8_t kDistExtra[30] = {0, 0, 0, 0, 1, 1, 2, 2,  3,  3,  4,  4,  5,  5,  6,
+                                6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13};
 
 bool inflateBlock(BitReader& br, const Huffman& lit, const Huffman& dist, std::vector<uint8_t>& out) {
     for (;;) {
         const int sym = lit.decode(br);
         if (sym < 0 || br.overrun) return false;
-        if (sym < 256) { out.push_back((uint8_t)sym); continue; }
+        if (sym < 256) {
+            out.push_back((uint8_t)sym);
+            continue;
+        }
         if (sym == 256) return true;
         const int li = sym - 257;
         if (li >= 29) return false;
@@ -105,7 +114,7 @@ bool inflateRaw(BitReader& br, std::vector<uint8_t>& out) {
             br.alignByte();
             if (br.pos + 4 > br.size) return false;
             const uint32_t len = br.p[br.pos] | (br.p[br.pos + 1] << 8);
-            br.pos += 4;   // LEN + NLEN
+            br.pos += 4;  // LEN + NLEN
             if (br.pos + len > br.size) return false;
             out.insert(out.end(), br.p + br.pos, br.p + br.pos + len);
             br.pos += len;
@@ -133,12 +142,20 @@ bool inflateRaw(BitReader& br, std::vector<uint8_t>& out) {
             while (n < hlit + hdist) {
                 const int sym = clh.decode(br);
                 if (sym < 0 || br.overrun) return false;
-                if (sym < 16) { lengths[n++] = (uint8_t)sym; continue; }
+                if (sym < 16) {
+                    lengths[n++] = (uint8_t)sym;
+                    continue;
+                }
                 int rep = 0;
                 uint8_t val = 0;
-                if (sym == 16) { if (n == 0) return false; val = lengths[n - 1]; rep = 3 + (int)br.bits(2); }
-                else if (sym == 17) rep = 3 + (int)br.bits(3);
-                else rep = 11 + (int)br.bits(7);
+                if (sym == 16) {
+                    if (n == 0) return false;
+                    val = lengths[n - 1];
+                    rep = 3 + (int)br.bits(2);
+                } else if (sym == 17)
+                    rep = 3 + (int)br.bits(3);
+                else
+                    rep = 11 + (int)br.bits(7);
                 if (n + rep > hlit + hdist) return false;
                 while (rep--) lengths[n++] = val;
             }
@@ -154,7 +171,9 @@ bool inflateRaw(BitReader& br, std::vector<uint8_t>& out) {
     return true;
 }
 
-uint32_t be32(const uint8_t* p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
+uint32_t be32(const uint8_t* p) {
+    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
 
 int paeth(int a, int b, int c) {
     const int p = a + b - c, pa = std::abs(p - a), pb = std::abs(p - b), pc = std::abs(p - c);
@@ -162,7 +181,7 @@ int paeth(int a, int b, int c) {
     return pb <= pc ? b : c;
 }
 
-} // namespace
+}  // namespace
 
 bool zlibInflate(const uint8_t* data, size_t size, std::vector<uint8_t>& out) {
     if (size < 2 || (data[0] & 0x0F) != 8 || ((data[0] << 8) | data[1]) % 31 != 0 || (data[1] & 0x20)) return false;
@@ -172,10 +191,16 @@ bool zlibInflate(const uint8_t* data, size_t size, std::vector<uint8_t>& out) {
 
 bool readPngRgba(const std::string& path, int& width, int& height, std::vector<uint8_t>& rgba, std::string* err) {
     std::ifstream f(path, std::ios::binary);
-    if (!f) { setErr(err, "cannot open " + path); return false; }
+    if (!f) {
+        setErr(err, "cannot open " + path);
+        return false;
+    }
     const std::vector<uint8_t> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
-    if (file.size() < 8 || std::memcmp(file.data(), sig, 8) != 0) { setErr(err, "not a PNG file"); return false; }
+    if (file.size() < 8 || std::memcmp(file.data(), sig, 8) != 0) {
+        setErr(err, "not a PNG file");
+        return false;
+    }
 
     uint32_t w = 0, h = 0;
     int depth = 0, colorType = -1, interlace = 0;
@@ -187,23 +212,37 @@ bool readPngRgba(const std::string& path, int& width, int& height, std::vector<u
         const char* type = (const char*)&file[pos + 4];
         const uint8_t* d = &file[pos + 8];
         if (!std::memcmp(type, "IHDR", 4) && len >= 13) {
-            w = be32(d); h = be32(d + 4); depth = d[8]; colorType = d[9]; interlace = d[12];
-        } else if (!std::memcmp(type, "PLTE", 4)) palette.assign(d, d + len);
-        else if (!std::memcmp(type, "tRNS", 4)) trns.assign(d, d + len);
-        else if (!std::memcmp(type, "IDAT", 4)) idat.insert(idat.end(), d, d + len);
-        else if (!std::memcmp(type, "IEND", 4)) break;
+            w = be32(d);
+            h = be32(d + 4);
+            depth = d[8];
+            colorType = d[9];
+            interlace = d[12];
+        } else if (!std::memcmp(type, "PLTE", 4))
+            palette.assign(d, d + len);
+        else if (!std::memcmp(type, "tRNS", 4))
+            trns.assign(d, d + len);
+        else if (!std::memcmp(type, "IDAT", 4))
+            idat.insert(idat.end(), d, d + len);
+        else if (!std::memcmp(type, "IEND", 4))
+            break;
         pos += 12 + len;
     }
-    if (w == 0 || h == 0 || w > 16384 || h > 16384) { setErr(err, "bad PNG header"); return false; }
-    if (interlace) { setErr(err, "interlaced PNG not supported"); return false; }
+    if (w == 0 || h == 0 || w > 16384 || h > 16384) {
+        setErr(err, "bad PNG header");
+        return false;
+    }
+    if (interlace) {
+        setErr(err, "interlaced PNG not supported");
+        return false;
+    }
     int channels = 0;
     switch (colorType) {
-    case 0: channels = 1; break;
-    case 2: channels = 3; break;
-    case 3: channels = 1; break;
-    case 4: channels = 2; break;
-    case 6: channels = 4; break;
-    default: setErr(err, "unsupported PNG colour type"); return false;
+        case 0: channels = 1; break;
+        case 2: channels = 3; break;
+        case 3: channels = 1; break;
+        case 4: channels = 2; break;
+        case 6: channels = 4; break;
+        default: setErr(err, "unsupported PNG colour type"); return false;
     }
     if (colorType == 3 ? (depth != 1 && depth != 2 && depth != 4 && depth != 8) : depth != 8) {
         setErr(err, "unsupported PNG bit depth " + std::to_string(depth));
@@ -212,10 +251,16 @@ bool readPngRgba(const std::string& path, int& width, int& height, std::vector<u
 
     std::vector<uint8_t> raw;
     raw.reserve((size_t)w * h * channels + h);
-    if (!zlibInflate(idat.data(), idat.size(), raw)) { setErr(err, "corrupt PNG data"); return false; }
+    if (!zlibInflate(idat.data(), idat.size(), raw)) {
+        setErr(err, "corrupt PNG data");
+        return false;
+    }
     const size_t stride = ((size_t)w * channels * depth + 7) / 8;
     const int bpp = std::max(1, channels * depth / 8);
-    if (raw.size() < (stride + 1) * h) { setErr(err, "truncated PNG data"); return false; }
+    if (raw.size() < (stride + 1) * h) {
+        setErr(err, "truncated PNG data");
+        return false;
+    }
 
     // Undo row filters in place.
     std::vector<uint8_t> img(stride * h);
@@ -230,12 +275,12 @@ bool readPngRgba(const std::string& path, int& width, int& height, std::vector<u
             const int c = (up && x >= (size_t)bpp) ? up[x - bpp] : 0;
             int v = src[x];
             switch (filter) {
-            case 0: break;
-            case 1: v += a; break;
-            case 2: v += b; break;
-            case 3: v += (a + b) / 2; break;
-            case 4: v += paeth(a, b, c); break;
-            default: setErr(err, "bad PNG filter"); return false;
+                case 0: break;
+                case 1: v += a; break;
+                case 2: v += b; break;
+                case 3: v += (a + b) / 2; break;
+                case 4: v += paeth(a, b, c); break;
+                default: setErr(err, "bad PNG filter"); return false;
             }
             row[x] = (uint8_t)v;
         }
@@ -247,18 +292,21 @@ bool readPngRgba(const std::string& path, int& width, int& height, std::vector<u
         for (uint32_t x = 0; x < w; ++x) {
             uint8_t* o = &rgba[((size_t)y * w + x) * 4];
             switch (colorType) {
-            case 0: o[0] = o[1] = o[2] = row[x]; break;
-            case 4: o[0] = o[1] = o[2] = row[x * 2]; o[3] = row[x * 2 + 1]; break;
-            case 2: std::memcpy(o, row + x * 3, 3); break;
-            case 6: std::memcpy(o, row + x * 4, 4); break;
-            case 3: {
-                const int perByte = 8 / depth;
-                const int shift = (perByte - 1 - (int)(x % perByte)) * depth;
-                const int idx = (row[x / perByte] >> shift) & ((1 << depth) - 1);
-                if ((size_t)idx * 3 + 2 < palette.size()) std::memcpy(o, &palette[idx * 3], 3);
-                if ((size_t)idx < trns.size()) o[3] = trns[idx];
-                break;
-            }
+                case 0: o[0] = o[1] = o[2] = row[x]; break;
+                case 4:
+                    o[0] = o[1] = o[2] = row[x * 2];
+                    o[3] = row[x * 2 + 1];
+                    break;
+                case 2: std::memcpy(o, row + x * 3, 3); break;
+                case 6: std::memcpy(o, row + x * 4, 4); break;
+                case 3: {
+                    const int perByte = 8 / depth;
+                    const int shift = (perByte - 1 - (int)(x % perByte)) * depth;
+                    const int idx = (row[x / perByte] >> shift) & ((1 << depth) - 1);
+                    if ((size_t)idx * 3 + 2 < palette.size()) std::memcpy(o, &palette[idx * 3], 3);
+                    if ((size_t)idx < trns.size()) o[3] = trns[idx];
+                    break;
+                }
             }
         }
     }
@@ -267,4 +315,4 @@ bool readPngRgba(const std::string& path, int& width, int& height, std::vector<u
     return true;
 }
 
-} // namespace mech
+}  // namespace mech

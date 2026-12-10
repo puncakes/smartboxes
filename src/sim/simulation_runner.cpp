@@ -28,7 +28,7 @@ void SimulationRunner::setTerrain(const TerrainDesign& terrain) {
 // stacked in one spot and lets worlds be stepped in parallel.
 // The world count depends only on the population size (never on the thread
 // count), so results are identical for any --threads value.
-static constexpr int kMaxWorlds = 64; // Box2D allows B2_MAX_WORLDS (128) in total
+static constexpr int kMaxWorlds = 64;  // Box2D allows B2_MAX_WORLDS (128) in total
 
 static int worldCountFor(size_t robots, int cap) {
     return (int)std::max<size_t>(1, std::min<size_t>(robots, (size_t)std::clamp(cap, 1, kMaxWorlds)));
@@ -93,13 +93,12 @@ bool SimulationRunner::prepareBrain(bool test) {
     _brainTpl = tpl;
     computeCountsFromDesign();
     if (!tpl->classic)
-        log() << "Training " << trainTargetLabel(_design, _target) << " (" << _inputCount << " inputs, "
-                  << _outputCount << " outputs); other networks frozen.\n";
+        log() << "Training " << trainTargetLabel(_design, _target) << " (" << _inputCount << " inputs, " << _outputCount
+              << " outputs); other networks frozen.\n";
     return true;
 }
 
 void SimulationRunner::createPopulation() {
-
     bool seeded = false;
     if (_seed) {
         if (_seed->inputCount() != _inputCount || _seed->outputCount() != _outputCount) {
@@ -119,7 +118,7 @@ void SimulationRunner::createPopulation() {
     if (seeded) {
         if (_strategy->seedFrom(*_seed))
             log() << "Seeded population from " << (_seedInfo.path.empty() ? "saved network" : _seedInfo.path)
-                      << " (saved fitness " << _seedInfo.fitness << ")\n";
+                  << " (saved fitness " << _seedInfo.fitness << ")\n";
         else
             std::cerr << "Seed network does not fit the " << _strategy->name()
                       << " strategy; starting from random networks.\n";
@@ -207,7 +206,7 @@ void SimulationRunner::rebuildPlayback() {
     _worldBegin = {0, 1};
     _population.clear();
     Robot r(_inputCount, _outputCount);
-    if (_playbackNet) r.setNetwork(_playbackNet->clone());   // test drive: no trainee
+    if (_playbackNet) r.setNetwork(_playbackNet->clone());  // test drive: no trainee
     r.setBrain(_brainTpl);
     r.buildFromDesignOffset(*_worlds[0], _design, _terrain.spawnOffset(_design), 0, 0, _terrain.finishX);
     _population.push_back(std::move(r));
@@ -238,8 +237,11 @@ bool SimulationRunner::refreshTest(const RobotDesign& design) {
     if (!_running || !_test) return false;
     const RobotDesign prev = _design;
     _design = design;
-    if (!prepareBrain(true)) { _design = prev; return false; }   // _brainTpl is only replaced on success
-    _overrides.clear();   // indices into the old alternates
+    if (!prepareBrain(true)) {
+        _design = prev;
+        return false;
+    }  // _brainTpl is only replaced on success
+    _overrides.clear();  // indices into the old alternates
     if (!_population.empty()) _population[0].setBrain(_brainTpl);
     return true;
 }
@@ -308,19 +310,21 @@ void SimulationRunner::evolvePopulation() {
     if (_strategy) _strategy->setFitnesses(fits);
     if (_strategy) _strategy->nextGeneration();
     const double evaluatedDifficulty = _difficulty;
-    if (_config.env.procedural) setTerrain(terrainForGeneration(_generation + 1)); // applied by rebuild
+    if (_config.env.procedural) setTerrain(terrainForGeneration(_generation + 1));  // applied by rebuild
     rebuildFromGa();
     _genTime = 0.0;
     _generation++;
     // Report the generation just evaluated (the strategy's own best is taken
     // after breeding, when fresh offspring have fitness 0).
     double best = -1e300, mean = 0.0;
-    for (double f : fits) { best = std::max(best, f); mean += f; }
+    for (double f : fits) {
+        best = std::max(best, f);
+        mean += f;
+    }
     if (!fits.empty()) mean /= (double)fits.size();
     _history.push_back(GenStats{_generation - 1, best, mean, _championFitness});
-    log() << "Generation " << _generation
-              << " [" << (_strategy ? _strategy->name() : "?") << "] best fitness " << best
-              << " mean " << mean << " champion " << _championFitness;
+    log() << "Generation " << _generation << " [" << (_strategy ? _strategy->name() : "?") << "] best fitness " << best
+          << " mean " << mean << " champion " << _championFitness;
     if (_config.env.procedural) {
         log() << " difficulty " << evaluatedDifficulty;
         if ((_generation - 1) % std::max(1, _config.env.validateEvery) == 0 || _config.env.validateEvery <= 1)
@@ -353,13 +357,12 @@ void SimulationRunner::startPopulation(const RobotDesign& design, const Evolutio
 
     if (_config.env.procedural) {
         buildValidationSet();
-        setTerrain(terrainForGeneration(0)); // applied when the worlds are built
+        setTerrain(terrainForGeneration(0));  // applied when the worlds are built
     }
     createPopulation();
     log() << "Population simulation started: pop=" << _config.population
-              << " strategy=" << strategyName(_config.strategy)
-              << " inputs=" << _inputCount << " outputs=" << _outputCount
-              << " worlds=" << _worlds.size() << "\n";
+          << " strategy=" << strategyName(_config.strategy) << " inputs=" << _inputCount << " outputs=" << _outputCount
+          << " worlds=" << _worlds.size() << "\n";
 }
 
 void SimulationRunner::startPlayback(const RobotDesign& design, const EvolutionConfig& cfg,
@@ -367,7 +370,7 @@ void SimulationRunner::startPlayback(const RobotDesign& design, const EvolutionC
     if (_running) stop();
     if (!net) return;
     _config = cfg;
-    _config.generations = 0; // loop until stopped
+    _config.generations = 0;  // loop until stopped
     _design = design;
     if (!prepareBrain()) return;
     if (net->inputCount() != _inputCount || net->outputCount() != _outputCount) {
@@ -413,7 +416,8 @@ NetworkFileInfo SimulationRunner::championInfo() const {
             case TrainTarget::Role::Master: info.role = "master"; break;
             case TrainTarget::Role::Skill:
                 info.role = "skill";
-                if (_target.skill >= 0 && _target.skill < (int)s->skills.size()) info.skill = s->skills[_target.skill].name;
+                if (_target.skill >= 0 && _target.skill < (int)s->skills.size())
+                    info.skill = s->skills[_target.skill].name;
                 break;
         }
         if (validTrainTarget(_design, _target)) info.layoutHash = trainTargetLayout(_design, _target).hash();
@@ -494,9 +498,12 @@ bool SimulationRunner::stepBatch(int maxSteps) {
     // Steps step(dt) would take before the generation ends (same accumulation).
     int k = 0;
     for (double g = _genTime; k < maxSteps && (g += dt) < _config.duration;) ++k;
-    if (k == 0 || allScoringStopped()) return step(dt);   // this one ends the generation
+    if (k == 0 || allScoringStopped()) return step(dt);  // this one ends the generation
     stepWorlds(k);
-    for (int i = 0; i < k; ++i) { _totalTime += dt; _genTime += dt; }
+    for (int i = 0; i < k; ++i) {
+        _totalTime += dt;
+        _genTime += dt;
+    }
     return _running;
 }
 
@@ -505,7 +512,10 @@ bool SimulationRunner::step(double dt) {
 
     _totalTime += dt;
     _genTime += dt;
-    if (_test) { stepWorlds(); return true; }   // no episode end: drive until stopped / reset
+    if (_test) {
+        stepWorlds();
+        return true;
+    }  // no episode end: drive until stopped / reset
     if (_genTime < _config.duration && !allScoringStopped()) {
         stepWorlds();
     } else {
@@ -546,7 +556,8 @@ void SimulationRunner::runGenerations(int count) {
 // are, the rest of the episode cannot change any score (finalizeScore pads the remainder).
 bool SimulationRunner::allScoringStopped() const {
     if (_population.empty()) return false;
-    for (const auto& r : _population) if (!r.scoringStopped()) return false;
+    for (const auto& r : _population)
+        if (!r.scoringStopped()) return false;
     return true;
 }
 
@@ -563,7 +574,7 @@ const GeneticAlgorithm& SimulationRunner::ga() const {
     return dummy;
 }
 
-} // namespace mech
+}  // namespace mech
 
 namespace mech {
 
@@ -580,4 +591,4 @@ int SimulationRunner::worldsNeeded(const EvolutionConfig& cfg) const {
     return n;
 }
 
-} // namespace mech
+}  // namespace mech

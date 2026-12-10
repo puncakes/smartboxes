@@ -20,9 +20,21 @@ struct Vec2 {
     Vec2 operator*(double s) const { return {x * s, y * s}; }
     Vec2 operator/(double s) const { return {x / s, y / s}; }
 
-    Vec2& operator+=(const Vec2& o) { x += o.x; y += o.y; return *this; }
-    Vec2& operator-=(const Vec2& o) { x -= o.x; y -= o.y; return *this; }
-    Vec2& operator*=(double s) { x *= s; y *= s; return *this; }
+    Vec2& operator+=(const Vec2& o) {
+        x += o.x;
+        y += o.y;
+        return *this;
+    }
+    Vec2& operator-=(const Vec2& o) {
+        x -= o.x;
+        y -= o.y;
+        return *this;
+    }
+    Vec2& operator*=(double s) {
+        x *= s;
+        y *= s;
+        return *this;
+    }
 
     double length() const { return std::sqrt(x * x + y * y); }
     double lengthSq() const { return x * x + y * y; }
@@ -52,39 +64,48 @@ struct Mat3 {
     Mat3() { identity(); }
 
     void identity() {
-        m[0][0] = 1; m[0][1] = 0; m[0][2] = 0;
-        m[1][0] = 0; m[1][1] = 1; m[1][2] = 0;
-        m[2][0] = 0; m[2][1] = 0; m[2][2] = 1;
+        m[0][0] = 1;
+        m[0][1] = 0;
+        m[0][2] = 0;
+        m[1][0] = 0;
+        m[1][1] = 1;
+        m[1][2] = 0;
+        m[2][0] = 0;
+        m[2][1] = 0;
+        m[2][2] = 1;
     }
 
     static Mat3 translation(double tx, double ty) {
-        Mat3 r; r.m[0][2] = tx; r.m[1][2] = ty; return r;
+        Mat3 r;
+        r.m[0][2] = tx;
+        r.m[1][2] = ty;
+        return r;
     }
     static Mat3 rotation(double radians) {
         Mat3 r;
         const double c = std::cos(radians), s = std::sin(radians);
-        r.m[0][0] = c; r.m[0][1] = -s;
-        r.m[1][0] = s; r.m[1][1] = c;
+        r.m[0][0] = c;
+        r.m[0][1] = -s;
+        r.m[1][0] = s;
+        r.m[1][1] = c;
         return r;
     }
     static Mat3 scale(double sx, double sy) {
-        Mat3 r; r.m[0][0] = sx; r.m[1][1] = sy; return r;
+        Mat3 r;
+        r.m[0][0] = sx;
+        r.m[1][1] = sy;
+        return r;
     }
 
     Vec2 transformPoint(const Vec2& p) const {
-        return {m[0][0] * p.x + m[0][1] * p.y + m[0][2],
-                m[1][0] * p.x + m[1][1] * p.y + m[1][2]};
+        return {m[0][0] * p.x + m[0][1] * p.y + m[0][2], m[1][0] * p.x + m[1][1] * p.y + m[1][2]};
     }
-    Vec2 transformVector(const Vec2& v) const {
-        return {m[0][0] * v.x + m[0][1] * v.y,
-                m[1][0] * v.x + m[1][1] * v.y};
-    }
+    Vec2 transformVector(const Vec2& v) const { return {m[0][0] * v.x + m[0][1] * v.y, m[1][0] * v.x + m[1][1] * v.y}; }
 
     Mat3 operator*(const Mat3& o) const {
         Mat3 r;
         for (int i = 0; i < 3; ++i)
-            for (int j = 0; j < 3; ++j)
-                r.m[i][j] = m[i][0] * o.m[0][j] + m[i][1] * o.m[1][j] + m[i][2] * o.m[2][j];
+            for (int j = 0; j < 3; ++j) r.m[i][j] = m[i][0] * o.m[0][j] + m[i][1] * o.m[1][j] + m[i][2] * o.m[2][j];
         return r;
     }
 };
@@ -94,6 +115,7 @@ struct Mat3 {
 // ---------------------------------------------------------------------------
 class Rng {
     uint64_t state_ = 0x9E3779B97F4A7C15ULL;
+
 public:
     explicit Rng(uint64_t seed = 0x9E3779B97F4A7C15ULL) : state_(seed) {
         if (state_ == 0) state_ = 0x9E3779B97F4A7C15ULL;
@@ -104,11 +126,11 @@ public:
         state_ ^= state_ << 17;
         return state_;
     }
-    double nextDouble() { // [0, 1)
-        return (nextU64() >> 11) * (1.0 / 9007199254740992.0); // 2^53
+    double nextDouble() {  // [0, 1)
+        return (nextU64() >> 11) * (1.0 / 9007199254740992.0);  // 2^53
     }
     double nextDouble(double mn, double mx) { return mn + nextDouble() * (mx - mn); }
-    int nextInt(int mn, int mx) { // [mn, mx)
+    int nextInt(int mn, int mx) {  // [mn, mx)
         return mn + static_cast<int>(nextDouble() * (mx - mn));
     }
     void seed(uint64_t s) { state_ = s ? s : 0x9E3779B97F4A7C15ULL; }
@@ -136,7 +158,10 @@ inline double tanh_fast(double x) {
 // 4x4 column-major, for OpenGL MVP.
 struct Mat4 {
     double m[4][4] = {};
-    Mat4() { for (int i = 0; i < 4; ++i) for (int j = 0; j < 4; ++j) m[i][j] = (i == j) ? 1.0 : 0.0; }
+    Mat4() {
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j) m[i][j] = (i == j) ? 1.0 : 0.0;
+    }
     double* ptr() { return &m[0][0]; }
     const double* ptr() const { return &m[0][0]; }
 };
@@ -152,4 +177,4 @@ inline Mat4 ortho(double left, double right, double bottom, double top, double n
     return r;
 }
 
-} // namespace mech
+}  // namespace mech

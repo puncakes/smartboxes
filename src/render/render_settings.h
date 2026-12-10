@@ -12,12 +12,21 @@ struct LayerStyle {
 };
 
 enum class RenderLayer {
-    Ground, GroundMarkers, Grid, Bodies, Joints, Thrusters, ThrusterFlames, Sensors, VisionRays, Count
+    Ground,
+    GroundMarkers,
+    Grid,
+    Bodies,
+    Joints,
+    Thrusters,
+    ThrusterFlames,
+    Sensors,
+    VisionRays,
+    Count
 };
 constexpr int kRenderLayerCount = (int)RenderLayer::Count;
 
-const char* renderLayerName(RenderLayer l);   // UI label, e.g. "Thruster flames"
-const char* renderLayerKey(RenderLayer l);    // JSON key prefix, e.g. "flames"
+const char* renderLayerName(RenderLayer l);  // UI label, e.g. "Thruster flames"
+const char* renderLayerKey(RenderLayer l);  // JSON key prefix, e.g. "flames"
 
 struct RenderSettings {
     enum class PopulationMode { All, LeaderOnly, TopN };
@@ -29,14 +38,14 @@ struct RenderSettings {
     // Population
     PopulationMode populationMode = PopulationMode::All;
     int topN = 10;
-    double ghostOpacity = 0.18;   // alpha of non-leader robots
+    double ghostOpacity = 0.18;  // alpha of non-leader robots
 
     // Dead robots (fitness no longer updating: fell with "stop scoring on fall")
     DeadMode deadMode = DeadMode::Show;
-    double deadOpacity = 0.08;      // alpha in Fade mode (replaces ghost opacity)
-    bool deadTint = false;          // desaturate + redden dead bodies
-    bool deadHideDetails = false;   // skip joints/thrusters/sensors/overlays of dead robots
-    bool fallenIsDead = false;      // treat any fallen robot as dead, even if still scoring
+    double deadOpacity = 0.08;  // alpha in Fade mode (replaces ghost opacity)
+    bool deadTint = false;  // desaturate + redden dead bodies
+    bool deadHideDetails = false;  // skip joints/thrusters/sensors/overlays of dead robots
+    bool fallenIsDead = false;  // treat any fallen robot as dead, even if still scoring
 
     // Bodies
     BodyColorMode colorMode = BodyColorMode::Default;
@@ -50,9 +59,10 @@ struct RenderSettings {
     bool jointMotorColor = false;
     bool comMarkers = false;
     bool skillLabels = true;
-    bool depthEffects = true;       // 2.5D look for tileset terrains (top faces, layers, shadows)
-    bool contactShadows = true;     // soft shadows under robot bodies (needs depthEffects; costs with big populations)
-    bool foregroundProps = false;   // near-camera silhouettes over the robots (needs depthEffects)        // active skill of switched controllers above the leader
+    bool depthEffects = true;  // 2.5D look for tileset terrains (top faces, layers, shadows)
+    bool contactShadows = true;  // soft shadows under robot bodies (needs depthEffects; costs with big populations)
+    bool foregroundProps =
+        false;  // near-camera silhouettes over the robots (needs depthEffects)        // active skill of switched controllers above the leader
 
     // Scales
     double flameScale = 1.0;
@@ -64,7 +74,7 @@ struct RenderSettings {
     bool leftPanelCollapsed = false, rightPanelCollapsed = false;
     static constexpr double kLeftPanelMin = 0.15, kLeftPanelMax = 0.45;
     static constexpr double kRightPanelMin = 0.22, kRightPanelMax = 0.5;
-    static constexpr double kMinCanvasFrac = 0.25; // panels never squeeze the canvas below this
+    static constexpr double kMinCanvasFrac = 0.25;  // panels never squeeze the canvas below this
     // Preview window as fractions of the canvas (left, bottom, width, height);
     // previewW <= 0 = default placement (bottom-right corner).
     double previewX = 0, previewY = 0, previewW = -1, previewH = -1;
@@ -83,8 +93,14 @@ struct RenderSettings {
         const bool lc = leftPanelCollapsed, rc = rightPanelCollapsed;
         const double px = previewX, py = previewY, pw = previewW, ph = previewH;
         *this = RenderSettings();
-        leftPanelFrac = l; rightPanelFrac = r; leftPanelCollapsed = lc; rightPanelCollapsed = rc;
-        previewX = px; previewY = py; previewW = pw; previewH = ph;
+        leftPanelFrac = l;
+        rightPanelFrac = r;
+        leftPanelCollapsed = lc;
+        rightPanelCollapsed = rc;
+        previewX = px;
+        previewY = py;
+        previewW = pw;
+        previewH = ph;
     }
     void clamp();
 
@@ -106,4 +122,4 @@ void heatColor(double t, double& r, double& g, double& b);
 // t in [-1,1]: blue -> grey -> red
 void signedColor(double t, double& r, double& g, double& b);
 
-} // namespace mech
+}  // namespace mech

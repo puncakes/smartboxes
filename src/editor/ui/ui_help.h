@@ -17,4 +17,4 @@ const char* fitnessButtonHelp(const std::string& key);
 // Skills & Sessions window widgets ("train", "flip", "autoSave", ...); shown in its help strip.
 const char* skillTrainerHelp(const std::string& id);
 
-} // namespace mech
+}  // namespace mech

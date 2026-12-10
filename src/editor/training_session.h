@@ -35,8 +35,8 @@ struct SessionSnapshot {
     int championGeneration = -1;
     int championVersion = 0;
     std::vector<GenStats> history;
-    std::string savedPath;      // last file the champion was saved to
-    int savedVersion = -1;      // championVersion saved there
+    std::string savedPath;  // last file the champion was saved to
+    int savedVersion = -1;  // championVersion saved there
 };
 const char* sessionStateName(SessionSnapshot::State s);
 
@@ -49,12 +49,12 @@ public:
         TrainTarget target;
         EvolutionConfig config;
         TerrainDesign terrain;
-        std::string slotPath;               // where "Save best" / auto-save write
-        std::unique_ptr<INetwork> seed;     // optional: seed the population
+        std::string slotPath;  // where "Save best" / auto-save write
+        std::unique_ptr<INetwork> seed;  // optional: seed the population
         NetworkFileInfo seedInfo;
-        std::unique_ptr<INetwork> playback; // set: watch this network, no evolution
-        int worldCap = 8;                   // set by SessionManager::start (from the population)
-        std::string summary;                // what it runs with (shown in the window)
+        std::unique_ptr<INetwork> playback;  // set: watch this network, no evolution
+        int worldCap = 8;  // set by SessionManager::start (from the population)
+        std::string summary;  // what it runs with (shown in the window)
     };
 
     TrainingSession(int id, std::string label, Setup setup, Speed speed);
@@ -78,13 +78,16 @@ public:
     SessionSnapshot snapshot() const;
 
     Speed speed() const { return _speed.load(); }
-    void setSpeed(Speed s) { _speed = s; _cv.notify_all(); }
+    void setSpeed(Speed s) {
+        _speed = s;
+        _cv.notify_all();
+    }
     bool paused() const { return _paused.load(); }
     void setPaused(bool p);
     bool autoSave() const { return _autoSave.load(); }
     void setAutoSave(bool on) { _autoSave = on; }
-    void stopRun();      // ends the run (champion kept)
-    void restart();      // runs again from scratch with the same setup (reloads frozen files)
+    void stopRun();  // ends the run (champion kept)
+    void restart();  // runs again from scratch with the same setup (reloads frozen files)
 
     // Writes the champion to `path` ("" = the slot file).
     bool saveChampion(const std::string& path, std::string* err);
@@ -96,8 +99,8 @@ public:
     // UI-thread access to a background session's runner (drawing its preview).
     // Asks the thread to pause between steps, so it is never starved.
     std::unique_lock<std::mutex> lockForUi();
-    SimulationRunner& runner() { return _runner; }   // hold lockForUi() (or be in the foreground)
-    ChampionReplay& replay() { return _replay; }      // UI thread only
+    SimulationRunner& runner() { return _runner; }  // hold lockForUi() (or be in the foreground)
+    ChampionReplay& replay() { return _replay; }  // UI thread only
 
     bool inForeground() const { return _foreground; }
 
@@ -107,7 +110,7 @@ public:
 private:
     friend class SessionManager;
     void threadMain(int worldCap);
-    void refreshSnapshot(const SimulationRunner& r, SessionSnapshot::State s);   // caller holds _mtx
+    void refreshSnapshot(const SimulationRunner& r, SessionSnapshot::State s);  // caller holds _mtx
     void maybeAutoSave(SimulationRunner& r);
     SessionSnapshot::State runState(const SimulationRunner& r) const;
 
@@ -118,13 +121,13 @@ private:
     std::string _designName;
     std::string _summary;
     int _worldCap = 0;
-    int _worldsReserved = 0;           // worlds it may create (population + validation + replay)
-    std::unique_ptr<Setup> _setup;   // consumed by the thread when it starts the run
+    int _worldsReserved = 0;  // worlds it may create (population + validation + replay)
+    std::unique_ptr<Setup> _setup;  // consumed by the thread when it starts the run
 
     SimulationRunner _runner;
     ChampionReplay _replay;
 
-    mutable std::mutex _mtx;             // guards _runner (and the stepping)
+    mutable std::mutex _mtx;  // guards _runner (and the stepping)
     std::condition_variable _cv;
     std::thread _thread;
     std::atomic<bool> _quit{false};
@@ -132,11 +135,11 @@ private:
     std::atomic<bool> _autoSave{false};
     std::atomic<int> _uiWaiting{0};
     std::atomic<Speed> _speed{Speed::Fast};
-    bool _foreground = false;            // runner swapped into the editor (guarded by _mtx)
-    bool _restart = false;               // guarded by _mtx
-    bool _started = false;               // the run was started (guarded by _mtx)
+    bool _foreground = false;  // runner swapped into the editor (guarded by _mtx)
+    bool _restart = false;  // guarded by _mtx
+    bool _started = false;  // the run was started (guarded by _mtx)
 
-    mutable std::mutex _snapMtx;         // guards _snap
+    mutable std::mutex _snapMtx;  // guards _snap
     SessionSnapshot _snap;
 };
 
@@ -154,8 +157,8 @@ public:
     ~SessionManager();
 
     // Starts a background session; nullptr (and *err) if there is no room.
-    TrainingSession* start(std::string label, TrainingSession::Setup setup,
-                           TrainingSession::Speed speed, std::string* err);
+    TrainingSession* start(std::string label, TrainingSession::Setup setup, TrainingSession::Speed speed,
+                           std::string* err);
     // Moves the editor's running main-view run into a new background session.
     TrainingSession* adopt(std::string label, SimulationRunner& fg, std::string slotPath);
     void remove(int id, SimulationRunner& fg);
@@ -164,14 +167,13 @@ public:
     TrainingSession* find(int id);
     const std::vector<std::unique_ptr<TrainingSession>>& sessions() const { return _sessions; }
     bool empty() const { return _sessions.empty(); }
-    int activeCount() const;   // starting / running / paused
+    int activeCount() const;  // starting / running / paused
 
     // Main view: swap the session's runner into `fg` (nullptr = back to the
     // editor's own runner). The seed network always stays with `fg`.
     void focus(TrainingSession* s, SimulationRunner& fg);
     TrainingSession* focused() { return _focused; }
     int focusedId() const { return _focused ? _focused->id() : -1; }
-
 
     // Sessions training the same slot as `s` (warn: they overwrite each other).
     bool duplicateTarget(const TrainingSession& s) const;
@@ -182,4 +184,4 @@ private:
     int _nextId = 1;
 };
 
-} // namespace mech
+}  // namespace mech

@@ -39,4 +39,4 @@ public:
     virtual EvoStrategyType type() const = 0;
 };
 
-} // namespace mech
+}  // namespace mech

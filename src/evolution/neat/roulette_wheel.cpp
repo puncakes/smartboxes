@@ -34,9 +34,10 @@ int singleThrowExcluding(const RouletteWheelLayout& rwl, int excludeIdx) {
         acc += rwl.probabilities[i];
         if (r <= acc) return i;
     }
-    for (int i = n - 1; i >= 0; --i) if (i != excludeIdx) return i;
+    for (int i = n - 1; i >= 0; --i)
+        if (i != excludeIdx) return i;
     return -1;
 }
 
-} // namespace RouletteWheel
-} // namespace mech
+}  // namespace RouletteWheel
+}  // namespace mech

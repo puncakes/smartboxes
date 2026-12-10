@@ -8,51 +8,57 @@
 namespace mech {
 namespace ui {
 
-bool drawButton(Renderer& renderer, const UIRect& r, const std::string& label,
-                bool highlighted, double uiScale, int winH) {
+bool drawButton(Renderer& renderer, const UIRect& r, const std::string& label, bool highlighted, double uiScale,
+                int winH) {
     const auto [mx, uiY] = mousePos(renderer, winH);
     bool hover = r.contains(mx, uiY);
-    bool down = hover && (glfwGetMouseButton(renderer.window(), GLFW_MOUSE_BUTTON_LEFT)==GLFW_PRESS);
+    bool down = hover && (glfwGetMouseButton(renderer.window(), GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS);
 
     Color bg = Theme::BtnBg;
-    if (highlighted) bg = Theme::BtnActive;
-    else if (down) bg = Color{0.14, 0.14, 0.20};
-    else if (hover) bg = Theme::BtnHover;
+    if (highlighted)
+        bg = Theme::BtnActive;
+    else if (down)
+        bg = Color{0.14, 0.14, 0.20};
+    else if (hover)
+        bg = Theme::BtnHover;
 
     drawUIRect(renderer, r, bg);
     drawUIRectOutline(renderer, r, Theme::BtnBorder);
 
     double ts = Style::FontBody * uiScale;
     double tw = measureText(label, ts);
-    double tx = r.x + (r.w - tw)*0.5;
-    double ty = r.y + (r.h - 7*ts)*0.5;
+    double tx = r.x + (r.w - tw) * 0.5;
+    double ty = r.y + (r.h - 7 * ts) * 0.5;
     drawText(renderer, tx, ty, ts, label, Color{0.92, 0.92, 0.95});
     return hover;
 }
 
-bool drawToggle(Renderer& renderer, const UIRect& r, const std::string& label,
-                bool on, double uiScale, int winH) {
+bool drawToggle(Renderer& renderer, const UIRect& r, const std::string& label, bool on, double uiScale, int winH) {
     return drawButton(renderer, r, label, on, uiScale, winH);
 }
 
-bool drawCheckbox(Renderer& renderer, const UIRect& r, const std::string& label,
-                  bool checked, double uiScale, int winH) {
+bool drawCheckbox(Renderer& renderer, const UIRect& r, const std::string& label, bool checked, double uiScale,
+                  int winH) {
     const auto [mx, uiY] = mousePos(renderer, winH);
     bool hover = r.contains(mx, uiY);
     double box = std::min(r.h - 2.0, 12.0 * uiScale);
     double bx = r.x + 2.0, by = r.y + (r.h - box) * 0.5;
     if (hover) drawUIRect(renderer, r, Color{0.17, 0.18, 0.23});
-    if (checked) drawUIRect(renderer, bx, by, box, box, Theme::BtnActive);
-    else drawUIRect(renderer, bx, by, box, box, Theme::FieldBg);
+    if (checked)
+        drawUIRect(renderer, bx, by, box, box, Theme::BtnActive);
+    else
+        drawUIRect(renderer, bx, by, box, box, Theme::FieldBg);
     drawUIRectOutline(renderer, bx, by, box, box, Theme::BtnBorder);
     if (checked) {
         // tick mark
-        drawUILine(renderer, bx + box*0.22, by + box*0.52, bx + box*0.42, by + box*0.28, Color{0.95, 0.97, 0.95}, 2.0);
-        drawUILine(renderer, bx + box*0.42, by + box*0.28, bx + box*0.80, by + box*0.76, Color{0.95, 0.97, 0.95}, 2.0);
+        drawUILine(renderer, bx + box * 0.22, by + box * 0.52, bx + box * 0.42, by + box * 0.28,
+                   Color{0.95, 0.97, 0.95}, 2.0);
+        drawUILine(renderer, bx + box * 0.42, by + box * 0.28, bx + box * 0.80, by + box * 0.76,
+                   Color{0.95, 0.97, 0.95}, 2.0);
     }
     double ts = Style::FontSmall * uiScale;
-    drawText(renderer, bx + box + 6.0, r.y + (r.h - 7*ts)*0.5, ts,
-             fitText(label, ts, r.w - box - 10.0), Color{checked ? 0.90 : 0.68, checked ? 0.92 : 0.69, checked ? 0.95 : 0.74});
+    drawText(renderer, bx + box + 6.0, r.y + (r.h - 7 * ts) * 0.5, ts, fitText(label, ts, r.w - box - 10.0),
+             Color{checked ? 0.90 : 0.68, checked ? 0.92 : 0.69, checked ? 0.95 : 0.74});
     return hover;
 }
 
@@ -60,12 +66,12 @@ namespace {
 double sliderTextW(const UIRect& r, double uiScale) {
     return std::min(r.w * 0.35, 38.0 * uiScale);
 }
-} // namespace
+}  // namespace
 
 UIRect sliderTrack(const UIRect& r, double uiScale) {
     double tw = sliderTextW(r, uiScale);
     double knob = std::max(4.0, r.h * 0.35);
-    return UIRect{ r.x + knob, r.y, std::max(1.0, r.w - tw - 2*knob), r.h };
+    return UIRect{r.x + knob, r.y, std::max(1.0, r.w - tw - 2 * knob), r.h};
 }
 
 double sliderValueAt(const UIRect& r, double mx, double minV, double maxV, double uiScale) {
@@ -82,35 +88,38 @@ bool drawSlider(Renderer& renderer, const UIRect& r, double value, double minV, 
     double f = (maxV > minV) ? std::clamp((value - minV) / (maxV - minV), 0.0, 1.0) : 0.0;
     double cy = t.y + t.h * 0.5;
     double trackH = std::max(3.0, r.h * 0.22);
-    drawUIRect(renderer, t.x, cy - trackH*0.5, t.w, trackH, Theme::FieldBg);
-    drawUIRectOutline(renderer, t.x, cy - trackH*0.5, t.w, trackH, Theme::FieldBorder);
-    drawUIRect(renderer, t.x, cy - trackH*0.5, t.w * f, trackH, Color{0.30, 0.52, 0.80});
+    drawUIRect(renderer, t.x, cy - trackH * 0.5, t.w, trackH, Theme::FieldBg);
+    drawUIRectOutline(renderer, t.x, cy - trackH * 0.5, t.w, trackH, Theme::FieldBorder);
+    drawUIRect(renderer, t.x, cy - trackH * 0.5, t.w * f, trackH, Color{0.30, 0.52, 0.80});
     double knob = std::max(4.0, r.h * 0.35);
     double kx = t.x + t.w * f;
     double kr = (active || hover) ? 0.95 : 0.80;
-    drawUIRect(renderer, kx - knob, cy - knob, knob*2, knob*2, Color{kr, kr, kr + 0.03});
-    drawUIRectOutline(renderer, kx - knob, cy - knob, knob*2, knob*2, Color{0.25, 0.27, 0.33});
+    drawUIRect(renderer, kx - knob, cy - knob, knob * 2, knob * 2, Color{kr, kr, kr + 0.03});
+    drawUIRectOutline(renderer, kx - knob, cy - knob, knob * 2, knob * 2, Color{0.25, 0.27, 0.33});
     if (!valueText.empty()) {
         double ts = Style::FontTiny * uiScale;
         double tw = measureText(valueText, ts);
-        drawText(renderer, r.x + r.w - tw, r.y + (r.h - 7*ts)*0.5, ts, valueText, Color{0.78, 0.80, 0.86});
+        drawText(renderer, r.x + r.w - tw, r.y + (r.h - 7 * ts) * 0.5, ts, valueText, Color{0.78, 0.80, 0.86});
     }
     return hover;
 }
 
-void drawLabel(Renderer& renderer, double x, double y, double scale,
-               const std::string& text, const Color& color) {
+void drawLabel(Renderer& renderer, double x, double y, double scale, const std::string& text, const Color& color) {
     drawText(renderer, x, y, scale, text, color.withAlpha(1.0));
 }
 
 namespace {
-int g_want = 0;                          // GLFW standard cursor shape, 0 = arrow
-std::map<int, GLFWcursor*> g_cursors;    // created lazily, kept for the app lifetime
+int g_want = 0;  // GLFW standard cursor shape, 0 = arrow
+std::map<int, GLFWcursor*> g_cursors;  // created lazily, kept for the app lifetime
 GLFWcursor* g_current = nullptr;
-} // namespace
+}  // namespace
 
-void beginFrameCursor() { g_want = 0; }
-void requestCursor(int shape) { g_want = shape; }
+void beginFrameCursor() {
+    g_want = 0;
+}
+void requestCursor(int shape) {
+    g_want = shape;
+}
 
 void endFrameCursor(GLFWwindow* window) {
     if (!window) return;
@@ -118,31 +127,38 @@ void endFrameCursor(GLFWwindow* window) {
     if (g_want) {
         auto it = g_cursors.find(g_want);
         if (it == g_cursors.end()) it = g_cursors.emplace(g_want, glfwCreateStandardCursor(g_want)).first;
-        want = it->second;   // may be null if the platform lacks the shape -> arrow
+        want = it->second;  // may be null if the platform lacks the shape -> arrow
     }
-    if (want != g_current) { glfwSetCursor(window, want); g_current = want; }
+    if (want != g_current) {
+        glfwSetCursor(window, want);
+        g_current = want;
+    }
 }
 
-bool drawTextField(Renderer& renderer, const UIRect& r,
-                   const std::string& value, TextEdit* edit,
-                   double winH, double uiScale,
-                   const std::string& placeholder) {
+bool drawTextField(Renderer& renderer, const UIRect& r, const std::string& value, TextEdit* edit, double winH,
+                   double uiScale, const std::string& placeholder) {
     const auto [mx, uiY] = mousePos(renderer, winH);
     bool hover = r.contains(mx, uiY);
     bool isActive = edit && edit->active;
     if (hover || (isActive && edit->dragging)) g_want = GLFW_IBEAM_CURSOR;
 
     Color bg = Theme::FieldBg, border = Theme::FieldBorder;
-    if (isActive){ bg = Theme::FieldActive; border = Theme::FieldActiveBorder; }
-    else if (hover){ bg = Color{0.14, 0.15, 0.18}; }
-    if (isActive && edit->invalid){ border = Color{0.90, 0.35, 0.32}; }
+    if (isActive) {
+        bg = Theme::FieldActive;
+        border = Theme::FieldActiveBorder;
+    } else if (hover) {
+        bg = Color{0.14, 0.15, 0.18};
+    }
+    if (isActive && edit->invalid) {
+        border = Color{0.90, 0.35, 0.32};
+    }
     drawUIRect(renderer, r, bg);
     drawUIRectOutline(renderer, r, border);
 
     double scale = Style::FontSmall * uiScale;
     double cw = TextEdit::charW(scale);
     double tx = TextEdit::textX(r);
-    double ty = r.y + (r.h - 7*scale)*0.5;
+    double ty = r.y + (r.h - 7 * scale) * 0.5;
     int maxChars = std::max(1, (int)((r.w - 10) / cw));
 
     if (!isActive) {
@@ -160,8 +176,10 @@ bool drawTextField(Renderer& renderer, const UIRect& r,
     if (e.dragging) {
         if (glfwGetMouseButton(renderer.window(), GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) {
             // Auto-scroll when dragging past the edges.
-            if (mx < tx && e.viewStart > 0) e.viewStart--;
-            else if (mx > r.x + r.w && e.viewStart + maxChars < (int)e.text.size()) e.viewStart++;
+            if (mx < tx && e.viewStart > 0)
+                e.viewStart--;
+            else if (mx > r.x + r.w && e.viewStart + maxChars < (int)e.text.size())
+                e.viewStart++;
             e.cursor = e.indexAtX(r, mx, scale);
         } else {
             e.dragging = false;
@@ -178,7 +196,8 @@ bool drawTextField(Renderer& renderer, const UIRect& r,
     if (e.hasSelection()) {
         int s0 = std::max(e.selStart(), e.viewStart), s1 = std::min(e.selEnd(), visEnd);
         if (s1 > s0)
-            drawUIRect(renderer, tx + (s0 - e.viewStart) * cw - 1, r.y + 2, (s1 - s0) * cw, r.h - 4, Color{0.24, 0.38, 0.62});
+            drawUIRect(renderer, tx + (s0 - e.viewStart) * cw - 1, r.y + 2, (s1 - s0) * cw, r.h - 4,
+                       Color{0.24, 0.38, 0.62});
     }
     drawText(renderer, tx, ty, scale, e.text.substr(e.viewStart, visEnd - e.viewStart), Color{0.9, 0.92, 0.95});
 
@@ -205,9 +224,8 @@ std::string fitTextLeft(const std::string& s, double scale, double maxW) {
     return "..." + t;
 }
 
-
-void drawTooltip(Renderer& renderer, double mx, double uiY, double winW, double winH,
-                 const std::string& text, double fs, double uiScale) {
+void drawTooltip(Renderer& renderer, double mx, double uiY, double winW, double winH, const std::string& text,
+                 double fs, double uiScale) {
     if (text.empty()) return;
     const double maxW = 260.0 * uiScale, pad = 6.0 * uiScale, lineH = 10.0 * fs;
     // Greedy word wrap.
@@ -216,11 +234,19 @@ void drawTooltip(Renderer& renderer, double mx, double uiY, double winW, double 
     auto flushWord = [&]() {
         if (word.empty()) return;
         const std::string cand = line.empty() ? word : line + " " + word;
-        if (!line.empty() && measureText(cand, fs) > maxW) { lines.push_back(line); line = word; }
-        else line = cand;
+        if (!line.empty() && measureText(cand, fs) > maxW) {
+            lines.push_back(line);
+            line = word;
+        } else
+            line = cand;
         word.clear();
     };
-    for (char c : text) { if (c == ' ') flushWord(); else word += c; }
+    for (char c : text) {
+        if (c == ' ')
+            flushWord();
+        else
+            word += c;
+    }
     flushWord();
     if (!line.empty()) lines.push_back(line);
     double w = 0;
@@ -239,5 +265,5 @@ void drawTooltip(Renderer& renderer, double mx, double uiY, double winW, double 
         drawText(renderer, x + pad, top - pad - (i + 1) * lineH + 3.0 * fs, fs, lines[i], Color{0.9, 0.92, 0.96});
 }
 
-} // namespace ui
-} // namespace mech
+}  // namespace ui
+}  // namespace mech

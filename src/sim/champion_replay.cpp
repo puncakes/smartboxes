@@ -24,7 +24,8 @@ void ChampionReplay::rebuild(const SimulationRunner& runner) {
     _robot = std::make_unique<Robot>(runner.inputCount(), runner.outputCount());
     _robot->setNetwork(runner.champion()->clone());
     _robot->setBrain(runner.brainTemplate());
-    _robot->buildFromDesignOffset(_world, runner.design(), runner.terrain().spawnOffset(runner.design()), 0, 0, runner.terrain().finishX);
+    _robot->buildFromDesignOffset(_world, runner.design(), runner.terrain().spawnOffset(runner.design()), 0, 0,
+                                  runner.terrain().finishX);
     _seenVersion = runner.championVersion();
     _t = 0.0;
 }
@@ -44,4 +45,4 @@ void ChampionReplay::update(const SimulationRunner& runner, double dt) {
     _t += dt;
 }
 
-} // namespace mech
+}  // namespace mech

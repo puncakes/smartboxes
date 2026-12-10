@@ -11,22 +11,37 @@ namespace mech {
 // are roughly comparable. Penalties carry negative default weights.
 // ---------------------------------------------------------------------------
 enum class FitnessTermType {
-    MoveRight, MaxForwardDistance, AvgForwardVelocity, TargetSpeed,
-    MaxHeight, AvgHeight, Upright,
-    SurvivalTime, FallPenalty,
-    JointEffort, ThrusterUsage, EnergyUsed,
-    AngularJitter, VerticalBounce, FootContact, JointsBroken, GripTime,
+    MoveRight,
+    MaxForwardDistance,
+    AvgForwardVelocity,
+    TargetSpeed,
+    MaxHeight,
+    AvgHeight,
+    Upright,
+    SurvivalTime,
+    FallPenalty,
+    JointEffort,
+    ThrusterUsage,
+    EnergyUsed,
+    AngularJitter,
+    VerticalBounce,
+    FootContact,
+    JointsBroken,
+    GripTime,
     // Terrain
-    CourseProgress, FinishBonus, Stuck, ChestContact,
+    CourseProgress,
+    FinishBonus,
+    Stuck,
+    ChestContact,
     Idle,
-    MoveLeft,   // appended: enum order is not persisted (JSON uses ids)
+    MoveLeft,  // appended: enum order is not persisted (JSON uses ids)
     HeightGain,
 };
 
 struct FitnessTermInfo {
     FitnessTermType type;
-    const char* id;          // stable JSON id
-    const char* name;        // UI label
+    const char* id;  // stable JSON id
+    const char* name;  // UI label
     const char* unit;
     const char* description;
     const char* category;
@@ -48,30 +63,30 @@ struct FitnessTerm {
     bool enabled = true;
     double weight = 1.0;
     double param = 0.0;
-    double param2 = 0.0;   // only used by terms whose info has hasParam2()
+    double param2 = 0.0;  // only used by terms whose info has hasParam2()
 };
 
 // One physics-step observation of a robot, built by Robot::updateScore.
 struct FitnessSample {
     Vec2 chestPos, chestVel;
     double chestAngle = 0.0, chestAngVel = 0.0;
-    double jointEffort = 0.0;   // mean |motorSpeed|/maxMotorSpeed over joints, [0,1]
-    double thrustUsage = 0.0;   // mean force/maxForce over thrusters, [0,1]
-    bool anyContact = false;    // any contact sensor touching
+    double jointEffort = 0.0;  // mean |motorSpeed|/maxMotorSpeed over joints, [0,1]
+    double thrustUsage = 0.0;  // mean force/maxForce over thrusters, [0,1]
+    bool anyContact = false;  // any contact sensor touching
     double dt = 1.0 / 60.0;
 
     // Terrain context. Heights are measured relative to the ground under the
     // chest: groundOffset = groundY - legacy ground top (0 on the flat default),
     // so height terms and the fall test keep their meaning on hills and stairs.
-    bool hasGround = true;      // false over a gap (keeps the last ground offset)
+    bool hasGround = true;  // false over a gap (keeps the last ground offset)
     double groundOffset = 0.0;
-    bool belowKill = false;     // chest below the terrain's killY (fell into a gap / off the end)
-    double startX = 0.0;        // course start (spawn x)
-    double finishX = NAN;       // course finish line (NAN = none)
+    bool belowKill = false;  // chest below the terrain's killY (fell into a gap / off the end)
+    double startX = 0.0;  // course start (spawn x)
+    double finishX = NAN;  // course finish line (NAN = none)
     bool chestContact = false;  // chest touching terrain
-    double energyUsed = 0.0;    // J spent this step (energy budget on)
-    int jointsBroken = 0;       // joints broken so far this episode
-    bool gripping = false;      // a sticky grip weld is holding
+    double energyUsed = 0.0;  // J spent this step (energy budget on)
+    int jointsBroken = 0;  // joints broken so far this episode
+    bool gripping = false;  // a sticky grip weld is holding
 };
 
 // Accumulated per robot per episode.
@@ -79,9 +94,9 @@ struct FitnessStats {
     bool started = false;
     Vec2 startPos, lastPos;
     double startAngle = 0.0;
-    double maxX = 0.0, maxY = 0.0;   // maxX: furthest progress along courseDir (courseDir * x)
-    double baseY = 0.0;              // chest height (terrain-relative) at the first scored step
-    double courseDir = 1.0;          // +1 right, -1 left (towards the terrain's finish)
+    double maxX = 0.0, maxY = 0.0;  // maxX: furthest progress along courseDir (courseDir * x)
+    double baseY = 0.0;  // chest height (terrain-relative) at the first scored step
+    double courseDir = 1.0;  // +1 right, -1 left (towards the terrain's finish)
     double sumY = 0.0, sumUpright = 0.0;
     double sumJointEffort = 0.0, sumThrust = 0.0;
     double sumAbsAngVel = 0.0, sumAbsVy = 0.0, sumSpeedErr = 0.0;
@@ -90,11 +105,11 @@ struct FitnessStats {
     double fallTime = 0.0, time = 0.0;
 
     // Terrain
-    double groundOffset = 0.0;      // last known (kept over gaps)
+    double groundOffset = 0.0;  // last known (kept over gaps)
     double courseStart = 0.0, finishX = NAN;
     bool reachedFinish = false;
     double finishTime = 0.0;
-    double stuckTime = 0.0;         // seconds spent in windows without progress
+    double stuckTime = 0.0;  // seconds spent in windows without progress
     double windowStartTime = 0.0, windowStartMaxX = 0.0;
     int chestContactSteps = 0;
     double energyUsed = 0.0;
@@ -103,7 +118,7 @@ struct FitnessStats {
 
     // Idle death: chest stayed within a radius of idleAnchor for the window.
     bool idleDead = false;
-    double idleTime = 0.0;          // when it died
+    double idleTime = 0.0;  // when it died
     Vec2 idleAnchor;
     double idleAnchorTime = 0.0;
 
@@ -113,7 +128,7 @@ struct FitnessStats {
 };
 
 struct FitnessConfig {
-    std::vector<FitnessTerm> terms = { {FitnessTermType::MaxHeight, true, 10.0, 0.0} };
+    std::vector<FitnessTerm> terms = {{FitnessTermType::MaxHeight, true, 10.0, 0.0}};
     // Once the chest drops below the fall height, positions freeze and
     // per-step rewards stop accumulating (speed error counts as standing still).
     bool stopScoringOnFall = false;
@@ -131,7 +146,7 @@ struct FitnessConfig {
     double evaluate(const FitnessStats& s) const;
     static double termValue(const FitnessTerm& t, const FitnessStats& s);
 
-    double fallHeight() const;   // from first FallPenalty/SurvivalTime param, else 0.3
+    double fallHeight() const;  // from first FallPenalty/SurvivalTime param, else 0.3
     double targetSpeed() const;  // from first TargetSpeed param, else 1.0
     double stuckWindow() const;  // from first Stuck param, else 1.0 s
     const FitnessTerm* idleTerm() const;  // first enabled Idle term, or null
@@ -151,4 +166,4 @@ struct FitnessConfig {
     static FitnessTerm makeTerm(FitnessTermType t);
 };
 
-} // namespace mech
+}  // namespace mech

@@ -16,4 +16,4 @@ bool parseGeneratorSpec(const std::string& spec, GeneratorParams& out, std::stri
 // Inverse of parseGeneratorSpec: "type,seed=N,difficulty=D,length=L".
 std::string formatGeneratorSpec(const GeneratorParams& params);
 
-} // namespace mech
+}  // namespace mech

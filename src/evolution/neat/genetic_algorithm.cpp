@@ -6,9 +6,8 @@
 
 namespace mech {
 
-void GeneticAlgorithm::initialize(const NEATGenome& seedNetwork,
-                                   const GeneticAlgorithmParams& params,
-                                   bool randomizeSeed) {
+void GeneticAlgorithm::initialize(const NEATGenome& seedNetwork, const GeneticAlgorithmParams& params,
+                                  bool randomizeSeed) {
     _populationSize = params.populationSize;
     _mutationChance = std::clamp(params.mutationChance, 0.0, 1.0);
     _percentToMate = std::clamp(params.percentBreeding, 0.0, 1.0);
@@ -19,15 +18,16 @@ void GeneticAlgorithm::initialize(const NEATGenome& seedNetwork,
     // canonically; genomes() is only a derived flattened view.
     specieList.clear();
     int specieCount = 4;
-    for (int i = 0; i < specieCount; i++)
-        specieList.emplace_back((uint32_t)i, i);
+    for (int i = 0; i < specieCount; i++) specieList.emplace_back((uint32_t)i, i);
 
     std::vector<NEATGenome> seedBatch;
     seedBatch.reserve(_populationSize);
     for (int i = 0; i < _populationSize; i++) {
         NEATGenome ng(seedNetwork);
-        if (randomizeSeed) ng.randomize();
-        else if (i > 0) ng.mutate(_mutationChance);
+        if (randomizeSeed)
+            ng.randomize();
+        else if (i > 0)
+            ng.mutate(_mutationChance);
         seedBatch.push_back(std::move(ng));
     }
 
@@ -78,12 +78,10 @@ void GeneticAlgorithm::nextGeneration() {
     // Flatten elites + offspring into a temporary batch for the clustering pass.
     std::vector<NEATGenome> batch;
     for (auto& s : specieList) {
-        for (auto& g : s.genomeList)
-            batch.push_back(std::move(g));
+        for (auto& g : s.genomeList) batch.push_back(std::move(g));
         s.genomeList.clear();
     }
-    batch.insert(batch.end(),
-                 std::make_move_iterator(offspringList.begin()),
+    batch.insert(batch.end(), std::make_move_iterator(offspringList.begin()),
                  std::make_move_iterator(offspringList.end()));
 
     // Re-speciate everything by topology into the species (canonical store).
@@ -126,7 +124,8 @@ std::vector<SpecieStats> GeneticAlgorithm::calcSpecieStats(int& offspringCount) 
         }
     } else {
         for (int i = 0; i < specieCount; i++) {
-            specieStatsArr[i].targetSizeReal = (specieStatsArr[i].meanFitness / totalMeanFitness) * (double)_populationSize;
+            specieStatsArr[i].targetSizeReal =
+                (specieStatsArr[i].meanFitness / totalMeanFitness) * (double)_populationSize;
             specieStatsArr[i].targetSizeInt = (int)std::round(specieStatsArr[i].targetSizeReal);
             totalTargetSizeInt += specieStatsArr[i].targetSizeInt;
         }
@@ -139,7 +138,9 @@ std::vector<SpecieStats> GeneticAlgorithm::calcSpecieStats(int& offspringCount) 
         int idx = 0;
         for (int i = 0; i < targetSizeDeltaInt; i++) {
             while (idx < specieCount && specieStatsArr[idx].targetSizeInt <= 0) idx++;
-            if (idx < specieCount) { specieStatsArr[idx].targetSizeInt++; }
+            if (idx < specieCount) {
+                specieStatsArr[idx].targetSizeInt++;
+            }
             idx = (idx + 1) % specieCount;
         }
     } else if (targetSizeDeltaInt > 0) {
@@ -153,13 +154,11 @@ std::vector<SpecieStats> GeneticAlgorithm::calcSpecieStats(int& offspringCount) 
     }
 
     // ensure champ has non-zero target
-    if (_bestSpecieIdx >= 0 && _bestSpecieIdx < specieCount &&
-        specieStatsArr[_bestSpecieIdx].targetSizeInt == 0) {
+    if (_bestSpecieIdx >= 0 && _bestSpecieIdx < specieCount && specieStatsArr[_bestSpecieIdx].targetSizeInt == 0) {
         specieStatsArr[_bestSpecieIdx].targetSizeInt = 1;
         int idx = rng.nextInt(0, specieCount - 1);
         if (idx == _bestSpecieIdx) idx++;
-        if (idx < specieCount && specieStatsArr[idx].targetSizeInt > 0)
-            specieStatsArr[idx].targetSizeInt--;
+        if (idx < specieCount && specieStatsArr[idx].targetSizeInt > 0) specieStatsArr[idx].targetSizeInt--;
     }
 
     offspringCount = 0;
@@ -174,8 +173,7 @@ std::vector<SpecieStats> GeneticAlgorithm::calcSpecieStats(int& offspringCount) 
         int eliteSizeInt = (int)std::round(eliteSizeReal);
         inst.eliteSizeInt = std::min(eliteSizeInt, inst.targetSizeInt);
 
-        if ((int)i == _bestSpecieIdx && inst.eliteSizeInt == 0)
-            inst.eliteSizeInt = 1;
+        if ((int)i == _bestSpecieIdx && inst.eliteSizeInt == 0) inst.eliteSizeInt = 1;
 
         inst.offspringCount = inst.targetSizeInt - inst.eliteSizeInt;
         offspringCount += inst.offspringCount;
@@ -191,8 +189,7 @@ std::vector<SpecieStats> GeneticAlgorithm::calcSpecieStats(int& offspringCount) 
     return specieStatsArr;
 }
 
-std::vector<NEATGenome> GeneticAlgorithm::createOffspring(const std::vector<SpecieStats>& stats,
-                                                           int offspringCount) {
+std::vector<NEATGenome> GeneticAlgorithm::createOffspring(const std::vector<SpecieStats>& stats, int offspringCount) {
     std::vector<RouletteWheelLayout> rwlArr(stats.size());
     for (size_t i = 0; i < stats.size(); ++i) {
         const auto& gl = specieList[i].genomeList;
@@ -241,8 +238,7 @@ std::vector<std::reference_wrapper<NEATGenome>> GeneticAlgorithm::genomes() {
     for (auto& s : specieList) count += s.genomeList.size();
     view.reserve(count);
     for (auto& s : specieList)
-        for (auto& g : s.genomeList)
-            view.push_back(std::ref(g));
+        for (auto& g : s.genomeList) view.push_back(std::ref(g));
     return view;
 }
 
@@ -252,17 +248,14 @@ std::vector<std::reference_wrapper<const NEATGenome>> GeneticAlgorithm::genomes(
     for (auto& s : specieList) count += s.genomeList.size();
     view.reserve(count);
     for (auto& s : specieList)
-        for (auto& g : s.genomeList)
-            view.push_back(std::cref(g));
+        for (auto& g : s.genomeList) view.push_back(std::cref(g));
     return view;
 }
 
 void GeneticAlgorithm::sortSpecieGenomes() {
     for (auto& s : specieList) {
         std::sort(s.genomeList.begin(), s.genomeList.end(),
-                  [](const NEATGenome& a, const NEATGenome& b) {
-                      return a.fitness > b.fitness;
-                  });
+                  [](const NEATGenome& a, const NEATGenome& b) { return a.fitness > b.fitness; });
     }
 }
 
@@ -284,4 +277,4 @@ void GeneticAlgorithm::updateBestGenome() {
     _bestSpecieIdx = bestSpecieIdx;
 }
 
-} // namespace mech
+}  // namespace mech

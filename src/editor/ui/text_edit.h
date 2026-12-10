@@ -16,19 +16,19 @@ enum class TextKeyResult { None, Changed, Commit, Cancel, TabNext, TabPrev };
 // selection, clipboard, word navigation. Rendering lives in ui::drawTextField.
 struct TextEdit {
     std::string text;
-    int cursor = 0;          // caret index (0..text.size())
-    int anchor = 0;          // selection anchor; selection = [min, max) of cursor/anchor
-    int viewStart = 0;       // first visible character (horizontal scroll)
+    int cursor = 0;  // caret index (0..text.size())
+    int anchor = 0;  // selection anchor; selection = [min, max) of cursor/anchor
+    int viewStart = 0;  // first visible character (horizontal scroll)
     bool active = false;
-    bool dragging = false;   // left button held after mouseDown inside the field
-    bool invalid = false;    // set by owners (e.g. unparsable number) -> red border
+    bool dragging = false;  // left button held after mouseDown inside the field
+    bool invalid = false;  // set by owners (e.g. unparsable number) -> red border
     TextFilter filter = TextFilter::Any;
-    double lastInputTime = 0.0;   // caret stays solid shortly after input
+    double lastInputTime = 0.0;  // caret stays solid shortly after input
     double lastClickTime = -1.0;
 
     void begin(const std::string& s, TextFilter f, bool selectAll);
     void end();
-    void setText(const std::string& s);   // replaces text, caret at end
+    void setText(const std::string& s);  // replaces text, caret at end
 
     bool hasSelection() const { return cursor != anchor; }
     int selStart() const { return cursor < anchor ? cursor : anchor; }
@@ -36,11 +36,11 @@ struct TextEdit {
     std::string selectedText() const;
     void selectAll();
     void deleteSelection();
-    void insert(const std::string& s);    // filtered; replaces selection
+    void insert(const std::string& s);  // filtered; replaces selection
 
     // Returns Changed when the text was modified, or an action for the owner.
     TextKeyResult handleKey(GLFWwindow* window, int key, int mods);
-    bool handleChar(unsigned int cp);     // true when text changed
+    bool handleChar(unsigned int cp);  // true when text changed
 
     // Mouse press inside the field rect. Double-click selects all,
     // shift-click extends the selection; dragging is tracked by drawTextField.
@@ -63,4 +63,4 @@ private:
 // and unary +/-. Returns false on syntax errors or non-finite results.
 bool evalNumber(const std::string& s, double& out);
 
-} // namespace mech
+}  // namespace mech

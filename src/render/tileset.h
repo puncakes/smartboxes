@@ -8,11 +8,24 @@ namespace mech {
 // tools/gen_underground_tileset.py). Each region becomes its own GL texture with
 // GL_REPEAT, so terrain uses world-projected UVs and never assumes a tile grid.
 struct Tileset {
-    enum Region { Rim, Wall, Crate, Deep, Plate, Panel, Background,
-                  Top, Side, Pillar, Foreground, FarWall, RegionCount };
+    enum Region {
+        Rim,
+        Wall,
+        Crate,
+        Deep,
+        Plate,
+        Panel,
+        Background,
+        Top,
+        Side,
+        Pillar,
+        Foreground,
+        FarWall,
+        RegionCount
+    };
     unsigned tex[RegionCount] = {};
-    unsigned shadowTex = 0;           // procedural soft radial blob (alpha only)
-    double sizeX[RegionCount] = {};   // metres covered by one repeat of the region
+    unsigned shadowTex = 0;  // procedural soft radial blob (alpha only)
+    double sizeX[RegionCount] = {};  // metres covered by one repeat of the region
     double sizeY[RegionCount] = {};
 };
 
@@ -26,4 +39,4 @@ const std::vector<std::string>& tilesetNames();
 // nullptr for an empty name or a missing/broken file (reported once).
 const Tileset* findTileset(const std::string& name);
 
-} // namespace mech
+}  // namespace mech

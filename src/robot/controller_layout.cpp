@@ -23,12 +23,16 @@ std::string trainTargetLabel(const RobotDesign& d, const TrainTarget& t) {
 
 static bool isNumber(const std::string& s) {
     if (s.empty()) return false;
-    for (char c : s) if (c < '0' || c > '9') return false;
+    for (char c : s)
+        if (c < '0' || c > '9') return false;
     return true;
 }
 
 bool parseTrainTarget(const RobotDesign& d, const std::string& spec, TrainTarget& out, std::string* err) {
-    auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
+    auto fail = [&](const std::string& m) {
+        if (err) *err = m;
+        return false;
+    };
     std::vector<std::string> parts;
     {
         size_t p = 0;
@@ -43,7 +47,10 @@ bool parseTrainTarget(const RobotDesign& d, const std::string& spec, TrainTarget
     const DesignSubsystem* sub = nullptr;
     for (int id : d.subsystemIds()) {
         const DesignSubsystem* s = d.findSubsystem(id);
-        if (s->name == parts[0] || (isNumber(parts[0]) && std::atoi(parts[0].c_str()) == id)) { sub = s; break; }
+        if (s->name == parts[0] || (isNumber(parts[0]) && std::atoi(parts[0].c_str()) == id)) {
+            sub = s;
+            break;
+        }
     }
     if (!sub) return fail("no subsystem named '" + parts[0] + "'");
     t.subsystem = sub->id;
@@ -55,7 +62,10 @@ bool parseTrainTarget(const RobotDesign& d, const std::string& spec, TrainTarget
         t.role = TrainTarget::Role::Skill;
         t.skill = -1;
         for (size_t i = 0; i < sub->skills.size(); ++i)
-            if (sub->skills[i].name == parts[2]) { t.skill = (int)i; break; }
+            if (sub->skills[i].name == parts[2]) {
+                t.skill = (int)i;
+                break;
+            }
         if (t.skill < 0 && isNumber(parts[2])) t.skill = std::atoi(parts[2].c_str());
         if (t.skill < 0) return fail("subsystem '" + sub->name + "' has no skill '" + parts[2] + "'");
     } else {
@@ -67,7 +77,10 @@ bool parseTrainTarget(const RobotDesign& d, const std::string& spec, TrainTarget
 }
 
 bool validTrainTarget(const RobotDesign& d, const TrainTarget& t, std::string* err) {
-    auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
+    auto fail = [&](const std::string& m) {
+        if (err) *err = m;
+        return false;
+    };
     const DesignSubsystem* s = d.findSubsystem(t.subsystem);
     if (!s) return fail("subsystem " + std::to_string(t.subsystem) + " does not exist");
     const bool sw = s->mode == DesignSubsystem::Mode::Switched;
@@ -81,7 +94,8 @@ bool validTrainTarget(const RobotDesign& d, const TrainTarget& t, std::string* e
             return true;
         case TrainTarget::Role::Skill:
             if (!sw) return fail("'" + s->name + "' has a single network, not skills");
-            if (t.skill < 0 || t.skill >= (int)s->skills.size()) return fail("'" + s->name + "' has no skill " + std::to_string(t.skill));
+            if (t.skill < 0 || t.skill >= (int)s->skills.size())
+                return fail("'" + s->name + "' has no skill " + std::to_string(t.skill));
             return true;
     }
     return false;
@@ -91,7 +105,10 @@ std::vector<TrainTarget> allTrainTargets(const RobotDesign& d) {
     std::vector<TrainTarget> out;
     for (int id : d.subsystemIds()) {
         const DesignSubsystem* s = d.findSubsystem(id);
-        if (s->mode == DesignSubsystem::Mode::Single) { out.push_back({id, TrainTarget::Role::Single, 0}); continue; }
+        if (s->mode == DesignSubsystem::Mode::Single) {
+            out.push_back({id, TrainTarget::Role::Single, 0});
+            continue;
+        }
         if (!s->skills.empty()) out.push_back({id, TrainTarget::Role::Master, 0});
         for (int k = 0; k < (int)s->skills.size(); ++k) out.push_back({id, TrainTarget::Role::Skill, k});
     }
@@ -102,9 +119,10 @@ TrainTarget sanitizeTrainTarget(const RobotDesign& d, const TrainTarget& t) {
     if (validTrainTarget(d, t)) return t;
     // Same subsystem first, then anything.
     auto all = allTrainTargets(d);
-    for (auto& c : all) if (c.subsystem == t.subsystem) return c;
+    for (auto& c : all)
+        if (c.subsystem == t.subsystem) return c;
     if (!all.empty()) return all.front();
-    return TrainTarget{}; // main switched without skills: nothing trainable
+    return TrainTarget{};  // main switched without skills: nothing trainable
 }
 
 // ---------------------------------------------------------------------------
@@ -115,34 +133,48 @@ namespace {
 struct Fnv {
     uint32_t h = 2166136261u;
     void add(int v) {
-        for (int b = 0; b < 4; ++b) { h ^= (uint32_t)((v >> (8 * b)) & 0xff); h *= 16777619u; }
+        for (int b = 0; b < 4; ++b) {
+            h ^= (uint32_t)((v >> (8 * b)) & 0xff);
+            h *= 16777619u;
+        }
     }
-    void add(char tag, int kind, int item, int sub) { add(tag); add(kind); add(item); add(sub); }
+    void add(char tag, int kind, int item, int sub) {
+        add(tag);
+        add(kind);
+        add(item);
+        add(sub);
+    }
 };
-} // namespace
+}  // namespace
 
 int channelOwner(const RobotDesign& d, const InputChannel& ch) {
     using K = InputChannel::Kind;
     switch (ch.kind) {
-        case K::JointAngle: case K::JointSpeed: case K::JointLoad:
-            return d.subsystemOf(DesignItemKind::Joint, ch.itemId);
-        case K::BodyRelPosX: case K::BodyRelPosY: case K::BodyRelAngle:
-        case K::BodyVelX: case K::BodyVelY: case K::BodyAngVel:
+        case K::JointAngle:
+        case K::JointSpeed:
+        case K::JointLoad: return d.subsystemOf(DesignItemKind::Joint, ch.itemId);
+        case K::BodyRelPosX:
+        case K::BodyRelPosY:
+        case K::BodyRelAngle:
+        case K::BodyVelX:
+        case K::BodyVelY:
+        case K::BodyAngVel:
             // The chest (parts[0]) is the robot's reference frame: everyone sees it.
             if (!d.parts.empty() && ch.itemId == d.parts[0].id) return -1;
             return d.subsystemOf(DesignItemKind::Part, ch.itemId);
-        case K::ThrusterForce:
-            return d.subsystemOf(DesignItemKind::Thruster, ch.itemId);
-        case K::Contact: case K::ContactForce: case K::ContactSlope: case K::BodyHeight: case K::AccelX: case K::AccelY:
-            return d.subsystemOf(DesignItemKind::Sensor, ch.itemId);
-        case K::RayProximity: case K::RayHitObstacle: case K::RayHitFinish:
-            return d.subsystemOf(DesignItemKind::RaySensor, ch.itemId);
-        case K::ScannerHeight:
-            return d.subsystemOf(DesignItemKind::Scanner, ch.itemId);
-        case K::Memory:
-            return 0; // memory cells are written by main
-        default:
-            return -1; // chest orientation/height, clocks, compass, energy
+        case K::ThrusterForce: return d.subsystemOf(DesignItemKind::Thruster, ch.itemId);
+        case K::Contact:
+        case K::ContactForce:
+        case K::ContactSlope:
+        case K::BodyHeight:
+        case K::AccelX:
+        case K::AccelY: return d.subsystemOf(DesignItemKind::Sensor, ch.itemId);
+        case K::RayProximity:
+        case K::RayHitObstacle:
+        case K::RayHitFinish: return d.subsystemOf(DesignItemKind::RaySensor, ch.itemId);
+        case K::ScannerHeight: return d.subsystemOf(DesignItemKind::Scanner, ch.itemId);
+        case K::Memory: return 0;  // memory cells are written by main
+        default: return -1;  // chest orientation/height, clocks, compass, energy
     }
 }
 
@@ -150,9 +182,10 @@ int channelOwner(const RobotDesign& d, const OutputChannel& ch) {
     using K = OutputChannel::Kind;
     switch (ch.kind) {
         case K::JointDrive: return d.subsystemOf(DesignItemKind::Joint, ch.itemId);
-        case K::ThrusterThrottle: case K::ThrusterGimbal: return d.subsystemOf(DesignItemKind::Thruster, ch.itemId);
+        case K::ThrusterThrottle:
+        case K::ThrusterGimbal: return d.subsystemOf(DesignItemKind::Thruster, ch.itemId);
         case K::Grip: return d.subsystemOf(DesignItemKind::Sensor, ch.itemId);
-        default: return 0; // memory, clock rate
+        default: return 0;  // memory, clock rate
     }
 }
 
@@ -167,14 +200,18 @@ ControllerLayout buildControllerLayout(const RobotDesign& d, int subsystemId, Co
     const bool all = s->scope == DesignSubsystem::Scope::All;
     Fnv h;
     auto in = [&](const InputChannel& c, int fullIndex) {
-        if (fullIndex >= 0) L.inIdx.push_back(fullIndex);
-        else L.extraIn.push_back(c);
+        if (fullIndex >= 0)
+            L.inIdx.push_back(fullIndex);
+        else
+            L.extraIn.push_back(c);
         L.inNames.push_back(c.name);
         h.add('i', (int)c.kind, fullIndex >= 0 ? c.itemId : c.index, c.sub);
     };
     auto out = [&](const OutputChannel& c, int fullIndex) {
-        if (fullIndex >= 0) L.outIdx.push_back(fullIndex);
-        else L.extraOut.push_back(c);
+        if (fullIndex >= 0)
+            L.outIdx.push_back(fullIndex);
+        else
+            L.extraOut.push_back(c);
         L.outNames.push_back(c.name);
         h.add('o', (int)c.kind, c.itemId, c.index);
     };
@@ -208,7 +245,7 @@ ControllerLayout buildControllerLayout(const RobotDesign& d, int subsystemId, Co
             out({OutputChannel::Kind::Signal, k, "signal" + std::to_string(k), -1}, -1);
     }
     h.add('r', (int)role, 0, 0);
-    L.hashValue = h.h ? h.h : 1; // 0 means "unknown" in network files
+    L.hashValue = h.h ? h.h : 1;  // 0 means "unknown" in network files
     return L;
 }
 
@@ -221,7 +258,7 @@ ControllerLayout trainTargetLayout(const RobotDesign& d, const TrainTarget& t) {
                                  t.role == TrainTarget::Role::Master ? ControllerRole::Master : ControllerRole::Driver);
 }
 
-} // namespace mech
+}  // namespace mech
 
 namespace mech {
 
@@ -230,7 +267,7 @@ std::string slotSpec(const TrainTarget& t) {
     switch (t.role) {
         case TrainTarget::Role::Single: return s + "single";
         case TrainTarget::Role::Master: return s + "master";
-        case TrainTarget::Role::Skill:  return s + "skill:" + std::to_string(t.skill);
+        case TrainTarget::Role::Skill: return s + "skill:" + std::to_string(t.skill);
     }
     return s + "single";
 }
@@ -241,11 +278,16 @@ bool parseSlotSpec(const std::string& spec, TrainTarget& t) {
     t = TrainTarget{};
     t.subsystem = std::atoi(spec.c_str());
     const std::string role = spec.substr(c + 1);
-    if (role == "single") t.role = TrainTarget::Role::Single;
-    else if (role == "master") t.role = TrainTarget::Role::Master;
-    else if (role.rfind("skill:", 0) == 0) { t.role = TrainTarget::Role::Skill; t.skill = std::atoi(role.c_str() + 6); }
-    else return false;
+    if (role == "single")
+        t.role = TrainTarget::Role::Single;
+    else if (role == "master")
+        t.role = TrainTarget::Role::Master;
+    else if (role.rfind("skill:", 0) == 0) {
+        t.role = TrainTarget::Role::Skill;
+        t.skill = std::atoi(role.c_str() + 6);
+    } else
+        return false;
     return true;
 }
 
-} // namespace mech
+}  // namespace mech

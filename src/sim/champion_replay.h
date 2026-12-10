@@ -35,4 +35,4 @@ private:
     void rebuild(const SimulationRunner& runner);
 };
 
-} // namespace mech
+}  // namespace mech

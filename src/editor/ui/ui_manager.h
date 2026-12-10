@@ -28,7 +28,7 @@ public:
     void setRenderer(Renderer* r) { _renderer = r; }
     void setEditor(Editor* e) { _editor = e; }
 
-    void setWindowSize(int w,int h);
+    void setWindowSize(int w, int h);
     void updateUIScale();
     LayoutMetrics layout() const;
 
@@ -39,43 +39,97 @@ public:
     void showLoadDialog();
     void showFitnessSaveDialog() { _fileDialog.show(true, FileDialogPurpose::Fitness); }
     void showFitnessLoadDialog() { _fileDialog.show(false, FileDialogPurpose::Fitness); }
-    void showNetworkSaveDialog() { _openMenu = OpenMenu::None; _networkSlot.clear(); _fileDialog.show(true, FileDialogPurpose::Network); }
-    void showNetworkLoadDialog() { _openMenu = OpenMenu::None; _networkSlot.clear(); _fileDialog.show(false, FileDialogPurpose::Network); }
+    void showNetworkSaveDialog() {
+        _openMenu = OpenMenu::None;
+        _networkSlot.clear();
+        _fileDialog.show(true, FileDialogPurpose::Network);
+    }
+    void showNetworkLoadDialog() {
+        _openMenu = OpenMenu::None;
+        _networkSlot.clear();
+        _fileDialog.show(false, FileDialogPurpose::Network);
+    }
     // Network file for a controller slot ("<sub>:single" / ":master" / ":skill:<k>", see
     // Editor::setSlotFile): pick one to use, or save the run's champion into it.
     void showNetworkSlotDialog(const std::string& slot, bool save) {
-        _openMenu = OpenMenu::None; applyEditBuffer(); _networkSlot = slot; _fileDialog.show(save, FileDialogPurpose::Network);
+        _openMenu = OpenMenu::None;
+        applyEditBuffer();
+        _networkSlot = slot;
+        _fileDialog.show(save, FileDialogPurpose::Network);
     }
-    void showTerrainSaveDialog() { _openMenu = OpenMenu::None; _fileDialog.show(true, FileDialogPurpose::Terrain); }
-    void showTerrainLoadDialog() { _openMenu = OpenMenu::None; _fileDialog.show(false, FileDialogPurpose::Terrain); }
-    void showFitnessEditor() { _openMenu = OpenMenu::None; applyEditBuffer(); _fitnessEditor.show(); }
+    void showTerrainSaveDialog() {
+        _openMenu = OpenMenu::None;
+        _fileDialog.show(true, FileDialogPurpose::Terrain);
+    }
+    void showTerrainLoadDialog() {
+        _openMenu = OpenMenu::None;
+        _fileDialog.show(false, FileDialogPurpose::Terrain);
+    }
+    void showFitnessEditor() {
+        _openMenu = OpenMenu::None;
+        applyEditBuffer();
+        _fitnessEditor.show();
+    }
     // Skills & Sessions window; `select` preselects a row (see Editor::openSkillTrainer).
-    void showSkillTrainer(const std::string& select) { _openMenu = OpenMenu::None; _skillTrainer.show(select); }
-    void hideSkillTrainer() { _skillTrainer.hide(); _reopenSkillTrainer = false; }
+    void showSkillTrainer(const std::string& select) {
+        _openMenu = OpenMenu::None;
+        _skillTrainer.show(select);
+    }
+    void hideSkillTrainer() {
+        _skillTrainer.hide();
+        _reopenSkillTrainer = false;
+    }
     bool isSkillTrainerVisible() const { return _skillTrainer.isVisible(); }
     // Fitness editor opened from the Skills & Sessions window: reopen it after.
-    void editFitnessFromSkillTrainer() { _skillTrainer.hide(); _reopenSkillTrainer = true; showFitnessEditor(); }
+    void editFitnessFromSkillTrainer() {
+        _skillTrainer.hide();
+        _reopenSkillTrainer = true;
+        showFitnessEditor();
+    }
     bool isDialogVisible() const { return _fileDialog.isVisible(); }
     // Unsaved-changes prompt; the choice is routed to Editor::resolveUnsavedPrompt.
-    void showUnsavedPrompt(const std::string& message) { _openMenu = OpenMenu::None; applyEditBuffer(); _confirmDialog.show(message); }
+    void showUnsavedPrompt(const std::string& message) {
+        _openMenu = OpenMenu::None;
+        applyEditBuffer();
+        _confirmDialog.show(message);
+    }
     bool isConfirmVisible() const { return _confirmDialog.isVisible(); }
     std::string getFilename() const { return _fileDialog.designFilename(); }
 
     // Editing field (properties)
     bool isEditingField() const { return _editingField; }
-    bool isEditingAny() const { return _editingField || _fileDialog.isVisible() || _fitnessEditor.isVisible() || _skillTrainer.isVisible() || _confirmDialog.isVisible(); }
+    bool isEditingAny() const {
+        return _editingField || _fileDialog.isVisible() || _fitnessEditor.isVisible() || _skillTrainer.isVisible() ||
+               _confirmDialog.isVisible();
+    }
     const std::string& getEditFieldName() const { return _editFieldName; }
     TextEdit& fieldEdit() { return _edit; }
     int getEditPartId() const { return _editPartId; }
-    void beginEditField(const std::string& fieldName, const std::string& currentValue, int partId, bool selectAll = true);
+    void beginEditField(const std::string& fieldName, const std::string& currentValue, int partId,
+                        bool selectAll = true);
     void cancelEdit();
-    void applyEditBuffer(); // delegates to Editor
+    void applyEditBuffer();  // delegates to Editor
 
     // Right panel tabs
-    void showRenderTab() { _openMenu = OpenMenu::None; applyEditBuffer(); _rightTab = RightTab::Render; }
-    void showTab(RightTab t) { applyEditBuffer(); _rightTab = t; }
-    void showTerrainTab() { applyEditBuffer(); _rightTab = RightTab::Terrain; }
-    void showRobotTabIfTerrain() { if (_rightTab == RightTab::Terrain) { applyEditBuffer(); _rightTab = RightTab::Robot; } }
+    void showRenderTab() {
+        _openMenu = OpenMenu::None;
+        applyEditBuffer();
+        _rightTab = RightTab::Render;
+    }
+    void showTab(RightTab t) {
+        applyEditBuffer();
+        _rightTab = t;
+    }
+    void showTerrainTab() {
+        applyEditBuffer();
+        _rightTab = RightTab::Terrain;
+    }
+    void showRobotTabIfTerrain() {
+        if (_rightTab == RightTab::Terrain) {
+            applyEditBuffer();
+            _rightTab = RightTab::Robot;
+        }
+    }
     void setDesignFilename(const std::string& path) { _fileDialog.setLastPath(FileDialogPurpose::Design, path); }
     void setDialogPath(FileDialogPurpose p, const std::string& path) { _fileDialog.setLastPath(p, path); }
     // Design has no file yet: File > Save opens the Save As dialog instead of overwriting.
@@ -87,11 +141,11 @@ public:
     void closeMenu() { _openMenu = OpenMenu::None; }
 
     // Event handling – return true if consumed
-    bool onMouseButton(int button,int action,int mods,double mx,double my);
-    bool onKey(int key,int scancode,int action,int mods);
+    bool onMouseButton(int button, int action, int mods, double mx, double my);
+    bool onKey(int key, int scancode, int action, int mods);
     bool onChar(unsigned int codepoint);
-    bool onScroll(double xoff,double yoff); // not consumed by UI, passed through
-    bool onCursorPos(double mx,double my);  // true while a UI drag (slider) is active
+    bool onScroll(double xoff, double yoff);  // not consumed by UI, passed through
+    bool onCursorPos(double mx, double my);  // true while a UI drag (slider) is active
 
     // Rendering – pushes UI and renders all panels. Caller must have not pushed UI yet.
     void render();
@@ -106,7 +160,7 @@ private:
 
     OpenMenu _openMenu = OpenMenu::None;
     FileDialog _fileDialog;
-    std::string _networkSlot; // controller slot the open network dialog is for ("" = seed / champion)
+    std::string _networkSlot;  // controller slot the open network dialog is for ("" = seed / champion)
     ConfirmDialog _confirmDialog;
     FitnessEditor _fitnessEditor;
     SkillTrainer _skillTrainer;
@@ -119,13 +173,13 @@ private:
 
     MenuBar _menuBar;
     LibraryPanel _libraryPanel;
-    mutable PropertiesPanel _propertiesPanel; // layout() clamps its scroll state
+    mutable PropertiesPanel _propertiesPanel;  // layout() clamps its scroll state
     StatusBar _statusBar;
     RenderPanel _renderPanel;
     RightTab _rightTab = RightTab::Robot;
     static constexpr int kRightTabCount = 4;
     static const char* const kTabNames[kRightTabCount];
-    double _tabScale = 1.0;   // tab label scale (shrinks to fit the tabs)
+    double _tabScale = 1.0;  // tab label scale (shrinks to fit the tabs)
     UIRect _tabRects[kRightTabCount]{};
     bool _wasRunning = false;
     RightTab _tabBeforeRun = RightTab::Robot;
@@ -140,11 +194,11 @@ private:
     void setPanelCollapsed(PanelSide side, bool collapsed);
     void renderPanelControls(const LayoutMetrics& lm);
 
-    bool activeFieldRect(UIRect& out) const;   // rect of the field being edited
-    void tabField(int dir);                    // commit and move to next/prev field
+    bool activeFieldRect(UIRect& out) const;  // rect of the field being edited
+    void tabField(int dir);  // commit and move to next/prev field
     void updateFieldValidity();
-    void confirmFileDialog(const std::string& filename, bool save); // routes by purpose
+    void confirmFileDialog(const std::string& filename, bool save);  // routes by purpose
     friend class LibraryPanel;
 };
 
-} // namespace mech
+}  // namespace mech

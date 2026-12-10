@@ -29,4 +29,4 @@ public:
     virtual int outputCount() const = 0;
 };
 
-} // namespace mech
+}  // namespace mech

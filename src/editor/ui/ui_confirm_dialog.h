@@ -11,7 +11,10 @@ public:
     enum class Choice { None, Save, Discard, Cancel };
 
     bool isVisible() const { return _visible; }
-    void show(const std::string& message) { _visible = true; _message = message; }
+    void show(const std::string& message) {
+        _visible = true;
+        _message = message;
+    }
     void hide() { _visible = false; }
 
     void render(Renderer& r, const LayoutMetrics& lm);
@@ -20,11 +23,14 @@ public:
     Choice handleKey(int key);
 
 private:
-    struct Geometry { UIRect dialog, save, discard, cancel; double titleY, msgY; };
+    struct Geometry {
+        UIRect dialog, save, discard, cancel;
+        double titleY, msgY;
+    };
     Geometry build(const LayoutMetrics& lm) const;
 
     bool _visible = false;
     std::string _message;
 };
 
-} // namespace mech
+}  // namespace mech

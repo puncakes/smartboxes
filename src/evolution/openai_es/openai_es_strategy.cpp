@@ -45,8 +45,8 @@ void OpenAI_ES_Strategy::initialize(int inputCount, int outputCount, const Evolu
 
 bool OpenAI_ES_Strategy::seedFrom(const INetwork& net) {
     const auto* mlp = dynamic_cast<const MlpNetwork*>(&net);
-    if (!mlp || mlp->inputCount() != _in || mlp->outputCount() != _out ||
-        mlp->hiddenSize() != _hidden || mlp->paramCount() != _paramDim)
+    if (!mlp || mlp->inputCount() != _in || mlp->outputCount() != _out || mlp->hiddenSize() != _hidden ||
+        mlp->paramCount() != _paramDim)
         return false;
     _theta = mlp->getFlatParams();
     _bestTheta = _theta;
@@ -112,11 +112,11 @@ std::vector<double> OpenAI_ES_Strategy::normalizeFitness(const std::vector<doubl
     if (n == 0) return {};
     std::vector<size_t> idx(n);
     std::iota(idx.begin(), idx.end(), 0);
-    std::sort(idx.begin(), idx.end(), [&](size_t a, size_t b){ return fits[a] < fits[b]; });
+    std::sort(idx.begin(), idx.end(), [&](size_t a, size_t b) { return fits[a] < fits[b]; });
     std::vector<double> ranked(n);
     for (size_t rank = 0; rank < n; ++rank) {
-        double r = (double)rank / (double)(n - 1); // 0..1
-        ranked[idx[rank]] = r - 0.5; // -0.5..0.5
+        double r = (double)rank / (double)(n - 1);  // 0..1
+        ranked[idx[rank]] = r - 0.5;  // -0.5..0.5
     }
     // Optional: also scale by std if needed but centered is enough
     return ranked;
@@ -135,7 +135,8 @@ std::vector<double> OpenAI_ES_Strategy::computeGradients(const std::vector<doubl
     for (int d = 0; d < _paramDim; ++d) grad[d] *= scale;
     // weight decay (L2) : gradient of 0.5*wd*||theta||^2 is wd*theta, subtract since we maximize
     double wd = _cfg.es.weightDecay;
-    if (wd > 0) for (int d = 0; d < _paramDim; ++d) grad[d] -= wd * _theta[d];
+    if (wd > 0)
+        for (int d = 0; d < _paramDim; ++d) grad[d] -= wd * _theta[d];
     return grad;
 }
 
@@ -160,7 +161,9 @@ void OpenAI_ES_Strategy::nextGeneration() {
     }
 
     std::cout << "[OpenAI-ES] gradNorm=";
-    double gn = 0; for (auto g: grad) gn += g*g; gn = std::sqrt(gn);
+    double gn = 0;
+    for (auto g : grad) gn += g * g;
+    gn = std::sqrt(gn);
     std::cout << gn << " best=" << _bestFitnessEver << " lr=" << lr << " sigma=" << _cfg.es.sigma << "\n";
 
     // resample for next generation
@@ -172,10 +175,14 @@ const INetwork* OpenAI_ES_Strategy::bestNetwork() const {
     // return individual with best fitness in current pop, or best ever theta as fallback if no eval yet
     const INetwork* best = nullptr;
     double bf = -1e100;
-    for (auto& p : _population) if (p->fitness() > bf) { bf = p->fitness(); best = p.get(); }
+    for (auto& p : _population)
+        if (p->fitness() > bf) {
+            bf = p->fitness();
+            best = p.get();
+        }
     // If we have a bestTheta with higher fitness, we could construct a temp network, but for display use current best.
     // For simplicity, if current best is far worse than ever, we still report ever's fitness via bestFitnessEver().
     return best;
 }
 
-} // namespace mech
+}  // namespace mech

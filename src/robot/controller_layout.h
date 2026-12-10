@@ -19,7 +19,7 @@ struct TrainTarget {
     enum class Role { Single, Master, Skill };
     int subsystem = 0;
     Role role = Role::Single;
-    int skill = 0; // Skill: index into the subsystem's skill list
+    int skill = 0;  // Skill: index into the subsystem's skill list
     bool operator==(const TrainTarget& o) const {
         return subsystem == o.subsystem && role == o.role && (role != Role::Skill || skill == o.skill);
     }
@@ -46,9 +46,9 @@ enum class ControllerRole { Driver, Master };
 struct ControllerLayout {
     int subsystem = 0;
     ControllerRole role = ControllerRole::Driver;
-    std::vector<int> inIdx;               // indices into the robot input vector
-    std::vector<InputChannel> extraIn;    // appended after the inIdx inputs
-    std::vector<int> outIdx;              // indices into the robot output vector (Driver)
+    std::vector<int> inIdx;  // indices into the robot input vector
+    std::vector<InputChannel> extraIn;  // appended after the inIdx inputs
+    std::vector<int> outIdx;  // indices into the robot output vector (Driver)
     std::vector<OutputChannel> extraOut;  // appended after the outIdx outputs
     std::vector<std::string> inNames, outNames;
 
@@ -73,4 +73,4 @@ ControllerLayout trainTargetLayout(const RobotDesign& d, const TrainTarget& t);
 int channelOwner(const RobotDesign& d, const InputChannel& ch);
 int channelOwner(const RobotDesign& d, const OutputChannel& ch);
 
-} // namespace mech
+}  // namespace mech

@@ -5,14 +5,14 @@
 #include "evolution/neat/roulette_wheel.h"
 #include <vector>
 #include <algorithm>
-#include <functional> // for std::reference_wrapper
+#include <functional>  // for std::reference_wrapper
 
 namespace mech {
 
 struct GeneticAlgorithmParams {
     int populationSize = 150;
-    double mutationChance = 1.0;          // chance a crossover child is also mutated
-    double percentBreeding = 0.7;         // share of offspring made by crossover (rest: mutated copies)
+    double mutationChance = 1.0;  // chance a crossover child is also mutated
+    double percentBreeding = 0.7;  // share of offspring made by crossover (rest: mutated copies)
     double breedingPoolPercentage = 0.5;  // best share of each species that may become a parent
     bool elitism = true;
 };
@@ -24,8 +24,7 @@ public:
     // seedNetwork: genome to clone & randomize for initial population
     // randomizeSeed = false: keep the seed's weights (genome 0 is an exact copy,
     // the rest are mutated copies) — used to continue from a saved network.
-    void initialize(const NEATGenome& seedNetwork, const GeneticAlgorithmParams& params,
-                    bool randomizeSeed = true);
+    void initialize(const NEATGenome& seedNetwork, const GeneticAlgorithmParams& params, bool randomizeSeed = true);
 
     void nextGeneration();
 
@@ -75,4 +74,4 @@ private:
     void probabilisticAdjustment(std::vector<SpecieStats>& stats, int totalTargetSizeInt);
 };
 
-} // namespace mech
+}  // namespace mech

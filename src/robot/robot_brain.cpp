@@ -17,12 +17,16 @@ std::unique_ptr<INetwork> loadControllerNetwork(const std::string& path, const C
     NetworkFileInfo info;
     std::string e;
     auto net = loadNetwork(path, &info, &e);
-    if (!net) { if (err) *err = e; return nullptr; }
+    if (!net) {
+        if (err) *err = e;
+        return nullptr;
+    }
     if (net->inputCount() != layout.networkInputs() || net->outputCount() != layout.networkOutputs()) {
         if (err)
-            *err = path + " has " + std::to_string(net->inputCount()) + " inputs/" + std::to_string(net->outputCount()) +
-                   " outputs but its slot needs " + std::to_string(layout.networkInputs()) + "/" +
-                   std::to_string(layout.networkOutputs()) + " - retrain it";
+            *err = path + " has " + std::to_string(net->inputCount()) + " inputs/" +
+                   std::to_string(net->outputCount()) + " outputs but its slot needs " +
+                   std::to_string(layout.networkInputs()) + "/" + std::to_string(layout.networkOutputs()) +
+                   " - retrain it";
         return nullptr;
     }
     if (info.layoutHash && info.layoutHash != layout.hash()) {
@@ -48,10 +52,13 @@ std::shared_ptr<BrainTemplate> BrainTemplate::build(const RobotDesign& design, c
     auto t = std::make_shared<BrainTemplate>();
     t->target = target;
     const bool mainSingle = target.subsystem == 0 && target.role == TrainTarget::Role::Single;
-    if (design.classicController() && mainSingle && withTrainee) return t; // classic
+    if (design.classicController() && mainSingle && withTrainee) return t;  // classic
 
     std::string e;
-    if (!validTrainTarget(design, target, &e)) { if (err) *err = "train target: " + e; return nullptr; }
+    if (!validTrainTarget(design, target, &e)) {
+        if (err) *err = "train target: " + e;
+        return nullptr;
+    }
 
     t->classic = false;
     const auto fullIn = buildInputLayout(design);
@@ -62,14 +69,21 @@ std::shared_ptr<BrainTemplate> BrainTemplate::build(const RobotDesign& design, c
     auto load = [&](const std::string& path, const ControllerLayout& layout, const std::string& what,
                     const char* ifMissing, std::shared_ptr<const INetwork>& out) {
         if (!ok) return;
-        if (path.empty()) { t->warnings.push_back(what + ": no network file (" + ifMissing + ")"); return; }
+        if (path.empty()) {
+            t->warnings.push_back(what + ": no network file (" + ifMissing + ")");
+            return;
+        }
         if (!networkFileExists(path)) {
             t->warnings.push_back(what + ": " + path + " not trained yet (" + ifMissing + ")");
             return;
         }
         std::string le;
         auto net = loadControllerNetwork(path, layout, &le);
-        if (!net) { ok = false; if (err) *err = what + ": " + le; return; }
+        if (!net) {
+            ok = false;
+            if (err) *err = what + ": " + le;
+            return;
+        }
         out = std::shared_ptr<const INetwork>(std::move(net));
     };
 
@@ -86,21 +100,27 @@ std::shared_ptr<BrainTemplate> BrainTemplate::build(const RobotDesign& design, c
         // When not training, the target's own file runs like any other.
         const bool trainee = withTrainee && isTarget;
         if (!c.switched) {
-            if (trainee) c.traineeSingle = true;
-            else load(s.network, c.driver, s.name, "idle", c.single);
+            if (trainee)
+                c.traineeSingle = true;
+            else
+                load(s.network, c.driver, s.name, "idle", c.single);
         } else {
             c.master = buildControllerLayout(design, id, ControllerRole::Master, fullIn, fullOut);
             const bool trainingSkill = trainee && target.role == TrainTarget::Role::Skill;
             c.skills.resize(s.skills.size());
             for (size_t k = 0; k < s.skills.size(); ++k) {
                 c.skillNames.push_back(s.skills[k].name);
-                if (trainingSkill) continue; // the trainee skill runs alone
+                if (trainingSkill) continue;  // the trainee skill runs alone
                 load(s.skills[k].network, c.driver, s.name + " skill '" + s.skills[k].name + "'", "idle", c.skills[k]);
             }
-            if (trainingSkill) c.traineeSkill = target.skill;
-            else if (trainee && target.role == TrainTarget::Role::Master) c.traineeMaster = true;
-            else if (!s.skills.empty()) load(s.master, c.master, s.name + " master", "runs the first skill only", c.masterNet);
-            else t->warnings.push_back(s.name + ": switched but has no skills (idle)");
+            if (trainingSkill)
+                c.traineeSkill = target.skill;
+            else if (trainee && target.role == TrainTarget::Role::Master)
+                c.traineeMaster = true;
+            else if (!s.skills.empty())
+                load(s.master, c.master, s.name + " master", "runs the first skill only", c.masterNet);
+            else
+                t->warnings.push_back(s.name + ": switched but has no skills (idle)");
         }
         t->ctrls.push_back(std::move(c));
     }
@@ -110,7 +130,8 @@ std::shared_ptr<BrainTemplate> BrainTemplate::build(const RobotDesign& design, c
         const DesignSubsystem& s = *design.findSubsystem(c.subsystem);
         for (int pid : s.readPeers) {
             int idx = -1;
-            for (size_t i = 0; i < t->ctrls.size(); ++i) if (t->ctrls[i].subsystem == pid) idx = (int)i;
+            for (size_t i = 0; i < t->ctrls.size(); ++i)
+                if (t->ctrls[i].subsystem == pid) idx = (int)i;
             c.peerCtrl.push_back(idx);
         }
     }
@@ -121,8 +142,8 @@ std::shared_ptr<BrainTemplate> BrainTemplate::buildTest(const RobotDesign& desig
     // Nothing is evolved: the target only has to be a valid slot.
     TrainTarget target;
     target.subsystem = 0;
-    target.role = design.mainSub.mode == DesignSubsystem::Mode::Switched ? TrainTarget::Role::Master
-                                                                         : TrainTarget::Role::Single;
+    target.role =
+        design.mainSub.mode == DesignSubsystem::Mode::Switched ? TrainTarget::Role::Master : TrainTarget::Role::Single;
     auto t = build(design, target, false, err);
     if (!t) return nullptr;
     // Network files the keys / defaults swap in.
@@ -147,14 +168,16 @@ std::shared_ptr<BrainTemplate> BrainTemplate::buildTest(const RobotDesign& desig
 }
 
 int BrainTemplate::ctrlIndex(int subsystemId) const {
-    for (size_t i = 0; i < ctrls.size(); ++i) if (ctrls[i].subsystem == subsystemId) return (int)i;
+    for (size_t i = 0; i < ctrls.size(); ++i)
+        if (ctrls[i].subsystem == subsystemId) return (int)i;
     return -1;
 }
 
 int BrainTemplate::alternateIndex(int ctrl, const std::string& path) const {
     if (ctrl < 0 || ctrl >= (int)ctrls.size()) return -1;
     const auto& p = ctrls[ctrl].alternatePaths;
-    for (size_t i = 0; i < p.size(); ++i) if (p[i] == path) return (int)i;
+    for (size_t i = 0; i < p.size(); ++i)
+        if (p[i] == path) return (int)i;
     return -1;
 }
 
@@ -177,7 +200,7 @@ void RobotBrain::init(std::shared_ptr<const BrainTemplate> tpl) {
             if (c.skills[k]) r.skills[k] = c.skills[k]->clone();
         for (const auto& a : c.alternates) r.alts.push_back(a->clone());
         r.active = c.traineeSkill >= 0 ? c.traineeSkill : 0;
-        r.since = c.holdTime; // the master may pick immediately
+        r.since = c.holdTime;  // the master may pick immediately
         r.signals.assign(std::max(0, c.signalCount), 0.0);
     }
     _prevSignals.assign(_rt.size(), {});
@@ -226,7 +249,8 @@ std::vector<double> RobotBrain::step(const std::vector<double>& fullIn, double d
                 case InputChannel::Kind::PeerSignal:
                 case InputChannel::Kind::PeerSkill: {
                     int p = -1;
-                    for (size_t i = 0; i < T.ctrls.size(); ++i) if (T.ctrls[i].subsystem == ch.index) p = (int)i;
+                    for (size_t i = 0; i < T.ctrls.size(); ++i)
+                        if (T.ctrls[i].subsystem == ch.index) p = (int)i;
                     if (p < 0) break;
                     if (ch.kind == InputChannel::Kind::PeerSignal)
                         x = ch.sub < (int)_prevSignals[p].size() ? _prevSignals[p][ch.sub] : 0.0;
@@ -252,10 +276,13 @@ std::vector<double> RobotBrain::step(const std::vector<double>& fullIn, double d
         if (r.ovr.idle) {
             // Test drive: nothing drives this controller.
         } else if (r.ovr.alt >= 0) {
-            drv = r.alts[r.ovr.alt].get();   // test drive: another file drives this controller
+            drv = r.alts[r.ovr.alt].get();  // test drive: another file drives this controller
         } else if (r.ovr.skill >= 0) {
             // Test drive: the key picks the skill instead of the master.
-            if (r.ovr.skill != r.active) { r.active = r.ovr.skill; r.since = 0.0; }
+            if (r.ovr.skill != r.active) {
+                r.active = r.ovr.skill;
+                r.since = 0.0;
+            }
             drv = r.skills[r.active].get();
         } else if (!c.switched) {
             drv = c.traineeSingle ? trainee : r.single.get();
@@ -273,7 +300,10 @@ std::vector<double> RobotBrain::step(const std::vector<double>& fullIn, double d
                 int best = 0;
                 for (int k = 1; k < n; ++k)
                     if (scores[k] > scores[best]) best = k;
-                if (n > 0 && best != r.active && r.since >= c.holdTime) { r.active = best; r.since = 0.0; }
+                if (n > 0 && best != r.active && r.since >= c.holdTime) {
+                    r.active = best;
+                    r.since = 0.0;
+                }
             }
             if (r.active >= K) r.active = 0;
             drv = K > 0 ? r.skills[r.active].get() : nullptr;
@@ -292,4 +322,4 @@ std::vector<double> RobotBrain::step(const std::vector<double>& fullIn, double d
     return _out;
 }
 
-} // namespace mech
+}  // namespace mech

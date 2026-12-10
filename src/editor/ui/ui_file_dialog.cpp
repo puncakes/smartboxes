@@ -26,9 +26,12 @@ std::string lower(std::string s) {
 
 std::string formatSize(std::uintmax_t b) {
     std::ostringstream o;
-    if (b < 1024) o << b << " B";
-    else if (b < 1024 * 1024) o << std::fixed << std::setprecision(1) << b / 1024.0 << " KB";
-    else o << std::fixed << std::setprecision(1) << b / (1024.0 * 1024.0) << " MB";
+    if (b < 1024)
+        o << b << " B";
+    else if (b < 1024 * 1024)
+        o << std::fixed << std::setprecision(1) << b / 1024.0 << " KB";
+    else
+        o << std::fixed << std::setprecision(1) << b / (1024.0 * 1024.0) << " MB";
     return o.str();
 }
 
@@ -54,10 +57,10 @@ fs::path normalized(const fs::path& p) {
     fs::path w = fs::weakly_canonical(abs, ec);
     return ec ? abs.lexically_normal() : w;
 }
-} // namespace
+}  // namespace
 
 FileDialog::FileDialog() {
-    state(FileDialogPurpose::Design).lastPath = "";   // untitled until saved/loaded
+    state(FileDialogPurpose::Design).lastPath = "";  // untitled until saved/loaded
     state(FileDialogPurpose::Design).filename = "robot.json";
     state(FileDialogPurpose::Fitness).lastPath = "fitness.json";
     state(FileDialogPurpose::Fitness).filename = "fitness.json";
@@ -90,7 +93,11 @@ void FileDialog::show(bool save, FileDialogPurpose p) {
     buildPlaces();
     refresh();
     for (int i = 0; i < (int)_entries.size(); ++i)
-        if (!_entries[i].isDir && _entries[i].name == _name.text) { _selected = i; ensureVisible(); break; }
+        if (!_entries[i].isDir && _entries[i].name == _name.text) {
+            _selected = i;
+            ensureVisible();
+            break;
+        }
 }
 
 void FileDialog::buildPlaces() {
@@ -120,8 +127,7 @@ void FileDialog::refresh() {
     _entries.clear();
     _selected = -1;
     _dirSelectedLast = false;
-    if (_dir.has_parent_path() && _dir != _dir.root_path())
-        _entries.push_back({"..", true, true, "", ""});
+    if (_dir.has_parent_path() && _dir != _dir.root_path()) _entries.push_back({"..", true, true, "", ""});
 
     std::vector<Entry> dirs, files;
     std::error_code ec;
@@ -175,16 +181,25 @@ bool FileDialog::navigate(const Path& target, bool pushHistory) {
     refresh();
     // When going up, select the folder we came from.
     for (int i = 0; i < (int)_entries.size(); ++i)
-        if (_entries[i].isDir && !_entries[i].isParent && _dir / _entries[i].name == prev) { _selected = i; _dirSelectedLast = true; ensureVisible(); break; }
+        if (_entries[i].isDir && !_entries[i].isParent && _dir / _entries[i].name == prev) {
+            _selected = i;
+            _dirSelectedLast = true;
+            ensureVisible();
+            break;
+        }
     return true;
 }
 
-int FileDialog::maxScroll() const { return std::max(0, (int)_entries.size() - _visibleRows); }
+int FileDialog::maxScroll() const {
+    return std::max(0, (int)_entries.size() - _visibleRows);
+}
 
 void FileDialog::ensureVisible() {
     if (_selected < 0) return;
-    if (_selected < _scroll) _scroll = _selected;
-    else if (_selected >= _scroll + _visibleRows) _scroll = _selected - _visibleRows + 1;
+    if (_selected < _scroll)
+        _scroll = _selected;
+    else if (_selected >= _scroll + _visibleRows)
+        _scroll = _selected - _visibleRows + 1;
     _scroll = std::clamp(_scroll, 0, maxScroll());
 }
 
@@ -208,7 +223,10 @@ bool FileDialog::confirm(std::string& outPath, bool& outSave) {
         return false;
     }
     std::string name = trimmed(_name.text);
-    if (name.empty()) { setMessage("Enter a file name.", true); return false; }
+    if (name.empty()) {
+        setMessage("Enter a file name.", true);
+        return false;
+    }
 
     fs::path p(name);
     if (p.is_relative()) p = _dir / p;
@@ -219,7 +237,10 @@ bool FileDialog::confirm(std::string& outPath, bool& outSave) {
     }
     if (_save) {
         if (!p.has_extension()) p += ".json";
-        if (!fs::is_directory(p.parent_path(), ec)) { setMessage("Folder does not exist: " + p.parent_path().string(), true); return false; }
+        if (!fs::is_directory(p.parent_path(), ec)) {
+            setMessage("Folder does not exist: " + p.parent_path().string(), true);
+            return false;
+        }
         if (fs::exists(p, ec) && !_pendingOverwrite) {
             _pendingOverwrite = true;
             setMessage("Overwrite " + p.filename().string() + "? Press Save again to confirm.", false);
@@ -304,12 +325,18 @@ FileDialog::Hit FileDialog::hitTest(const Geometry& g, double mx, double uiY, in
     if (g.jsonHit.contains(mx, uiY)) return Hit::JsonOnly;
     if (g.places.contains(mx, uiY)) {
         int i = (int)((g.places.y + g.places.h - uiY) / g.placeRowH);
-        if (i >= 0 && i < (int)_places.size() && !_places[i].isHeader) { index = i; return Hit::Place; }
+        if (i >= 0 && i < (int)_places.size() && !_places[i].isHeader) {
+            index = i;
+            return Hit::Place;
+        }
         return Hit::Panel;
     }
     if (g.list.contains(mx, uiY)) {
         int i = _scroll + (int)((g.list.y + g.list.h - uiY) / g.rowH);
-        if (i >= 0 && i < (int)_entries.size() && i < _scroll + g.visibleRows) { index = i; return Hit::Entry; }
+        if (i >= 0 && i < (int)_entries.size() && i < _scroll + g.visibleRows) {
+            index = i;
+            return Hit::Entry;
+        }
         return Hit::Panel;
     }
     if (g.dialog.contains(mx, uiY)) return Hit::Panel;
@@ -333,9 +360,10 @@ void FileDialog::render(Renderer& r, const LayoutMetrics& lm) {
     drawUIRect(r, d, Theme::DialogBg);
     drawUIRectOutline(r, d, Theme::DialogBorder);
 
-    const char* what = (_purpose == FileDialogPurpose::Fitness) ? "Fitness Function"
-                     : (_purpose == FileDialogPurpose::Network) ? "Network"
-                     : (_purpose == FileDialogPurpose::Terrain) ? "Terrain" : "Robot Design";
+    const char* what = (_purpose == FileDialogPurpose::Fitness)   ? "Fitness Function"
+                       : (_purpose == FileDialogPurpose::Network) ? "Network"
+                       : (_purpose == FileDialogPurpose::Terrain) ? "Terrain"
+                                                                  : "Robot Design";
     drawText(r, d.x + pad, g.titleY, lm.fontTitle(), std::string(_save ? "Save " : "Load ") + what, Theme::TitleText);
     double sepY = g.titleY - lm.hPct(8);
     drawUILine(r, d.x + lm.wPct(12), sepY, d.x + d.w - lm.wPct(12), sepY, Theme::Divider);
@@ -345,7 +373,8 @@ void FileDialog::render(Renderer& r, const LayoutMetrics& lm) {
     ui::drawButton(r, g.up, "^", false, lm.uiScale, lm.winH);
     if (_backStack.empty()) drawUIRect(r, g.back, Theme::DialogBg.withAlpha(0.6));
     double pathX = g.up.x + g.up.w + lm.wPct(10);
-    drawText(r, pathX, g.pathY, fs, ui::fitTextLeft(_dir.string(), fs, d.x + d.w - pad - pathX), Color{0.80, 0.82, 0.88});
+    drawText(r, pathX, g.pathY, fs, ui::fitTextLeft(_dir.string(), fs, d.x + d.w - pad - pathX),
+             Color{0.80, 0.82, 0.88});
 
     // Panels
     for (const UIRect* b : {&g.places, &g.list}) {
@@ -366,10 +395,13 @@ void FileDialog::render(Renderer& r, const LayoutMetrics& lm) {
         }
         bool current = p.file.empty() && p.dir == _dir;
         bool hov = row.contains(mx, uiY);
-        if (current) drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, Color{0.22, 0.27, 0.36});
-        else if (hov) drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, Color{0.19, 0.20, 0.26});
+        if (current)
+            drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, Color{0.22, 0.27, 0.36});
+        else if (hov)
+            drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, Color{0.19, 0.20, 0.26});
         double indent = p.file.empty() ? lm.wPct(8) : lm.wPct(14);
-        drawText(r, row.x + indent, ty, fs, ui::fitText(p.label, fs, row.w - indent - lm.wPct(4)), Color{hov || current ? 0.97 : 0.82, hov || current ? 0.97 : 0.83, 0.88});
+        drawText(r, row.x + indent, ty, fs, ui::fitText(p.label, fs, row.w - indent - lm.wPct(4)),
+                 Color{hov || current ? 0.97 : 0.82, hov || current ? 0.97 : 0.83, 0.88});
     }
 
     // List header
@@ -387,11 +419,15 @@ void FileDialog::render(Renderer& r, const LayoutMetrics& lm) {
         UIRect row{g.list.x, y, g.list.w - scrollW, g.rowH};
         bool sel = (i == _selected);
         bool hov = row.contains(mx, uiY);
-        if (sel) drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, Color{0.24, 0.32, 0.46});
-        else if (hov) drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, Color{0.18, 0.19, 0.25});
+        if (sel)
+            drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, Color{0.24, 0.32, 0.46});
+        else if (hov)
+            drawUIRect(r, row.x + 1, row.y, row.w - 2, row.h, Color{0.18, 0.19, 0.25});
         double ix = row.x + lm.wPct(6), iy = y + (g.rowH - icon) * 0.5;
-        if (e.isDir) drawUIRect(r, ix, iy, icon * 1.2, icon, Color{0.85, 0.68, 0.32});
-        else drawUIRect(r, ix + icon * 0.1, iy, icon, icon, Color{0.45, 0.65, 0.90});
+        if (e.isDir)
+            drawUIRect(r, ix, iy, icon * 1.2, icon, Color{0.85, 0.68, 0.32});
+        else
+            drawUIRect(r, ix + icon * 0.1, iy, icon, icon, Color{0.45, 0.65, 0.90});
         double nx = ix + icon * 1.2 + lm.wPct(8);
         double ty = y + (g.rowH - 7 * fs) * 0.5;
         double c = sel || hov ? 0.98 : 0.86;
@@ -404,7 +440,8 @@ void FileDialog::render(Renderer& r, const LayoutMetrics& lm) {
     bool onlyParent = _entries.size() == (_entries.empty() || !_entries[0].isParent ? 0u : 1u);
     if (onlyParent && _message.empty()) {
         std::string empty = _jsonOnly ? "(no folders or .json files here)" : "(empty folder)";
-        drawText(r, g.list.x + lm.wPct(10), g.list.y + g.list.h - (_entries.size() + 1.5) * g.rowH, fs, empty, Theme::HintText);
+        drawText(r, g.list.x + lm.wPct(10), g.list.y + g.list.h - (_entries.size() + 1.5) * g.rowH, fs, empty,
+                 Theme::HintText);
     }
     if (scrollW > 0) {
         UIRect track{g.list.x + g.list.w - scrollW, g.list.y, scrollW, g.list.h};
@@ -425,7 +462,8 @@ void FileDialog::render(Renderer& r, const LayoutMetrics& lm) {
         drawUIRectOutline(r, cb, Theme::FieldBorder);
         if (_jsonOnly) {
             double in = cb.w * 0.22;
-            drawUIRect(r, cb.x + in, cb.y + in, cb.w - 2 * in, cb.h - 2 * in, Color{Theme::BtnActive.r, Theme::BtnActive.g + 0.15, Theme::BtnActive.b});
+            drawUIRect(r, cb.x + in, cb.y + in, cb.w - 2 * in, cb.h - 2 * in,
+                       Color{Theme::BtnActive.r, Theme::BtnActive.g + 0.15, Theme::BtnActive.b});
         }
         drawText(r, cb.x + cb.w + lm.wPct(8), cb.y + (cb.h - 7 * fs) * 0.5, fs, ".json only", Color{0.82, 0.83, 0.88});
     }
@@ -433,9 +471,12 @@ void FileDialog::render(Renderer& r, const LayoutMetrics& lm) {
     // Message + buttons
     std::string msg = _message;
     Color msgColor = Theme::MutedText;
-    if (msg.empty()) msg = "Double-click to open. Enter to confirm, Esc to cancel.";
-    else if (_messageIsError) msgColor = Color{0.95, 0.45, 0.42};
-    else msgColor = Color{0.95, 0.75, 0.35};
+    if (msg.empty())
+        msg = "Double-click to open. Enter to confirm, Esc to cancel.";
+    else if (_messageIsError)
+        msgColor = Color{0.95, 0.45, 0.42};
+    else
+        msgColor = Color{0.95, 0.75, 0.35};
     drawText(r, d.x + pad, g.messageY, ft, ui::fitText(msg, ft, g.ok.x - d.x - 2 * pad), msgColor);
     ui::drawButton(r, g.ok, _save ? "Save" : "Load", _pendingOverwrite, lm.uiScale, lm.winH);
     ui::drawButton(r, g.cancel, "Cancel", false, lm.uiScale, lm.winH);
@@ -456,7 +497,11 @@ bool FileDialog::handleMouseButton(int button, int action, int mods, double mx, 
 
     switch (hit) {
         case Hit::Back:
-            if (!_backStack.empty()) { fs::path p = _backStack.back(); _backStack.pop_back(); navigate(p, false); }
+            if (!_backStack.empty()) {
+                fs::path p = _backStack.back();
+                _backStack.pop_back();
+                navigate(p, false);
+            }
             break;
         case Hit::Up:
             if (_dir.has_parent_path() && _dir != _dir.root_path()) navigate(_dir.parent_path());
@@ -465,7 +510,10 @@ bool FileDialog::handleMouseButton(int button, int action, int mods, double mx, 
             const Place& p = _places[idx];
             if (navigate(p.dir) && !p.file.empty()) {
                 for (int i = 0; i < (int)_entries.size(); ++i)
-                    if (!_entries[i].isDir && _entries[i].name == p.file) { select(i); break; }
+                    if (!_entries[i].isDir && _entries[i].name == p.file) {
+                        select(i);
+                        break;
+                    }
                 _name.setText(p.file);
                 _dirSelectedLast = false;
             }
@@ -474,7 +522,7 @@ bool FileDialog::handleMouseButton(int button, int action, int mods, double mx, 
         case Hit::Entry: {
             bool dbl = (idx == _lastClickIndex && now - _lastClickTime < kDoubleClickSec);
             const Entry e = _entries[idx];
-            if (e.isParent) {                         // ".." opens on single click
+            if (e.isParent) {  // ".." opens on single click
                 navigate(_dir.parent_path());
                 _lastClickIndex = -1;
                 return true;
@@ -482,25 +530,23 @@ bool FileDialog::handleMouseButton(int button, int action, int mods, double mx, 
             select(idx);
             if (dbl) {
                 _lastClickIndex = -1;
-                if (e.isDir) navigate(_dir / e.name);
-                else { _dirSelectedLast = false; confirmed = confirm(outPath, outSave); }
+                if (e.isDir)
+                    navigate(_dir / e.name);
+                else {
+                    _dirSelectedLast = false;
+                    confirmed = confirm(outPath, outSave);
+                }
                 return true;
             }
             break;
         }
-        case Hit::Name:
-            _name.mouseDown(g.name, mx, lm.fontSmall(), (mods & GLFW_MOD_SHIFT) != 0);
-            break;
+        case Hit::Name: _name.mouseDown(g.name, mx, lm.fontSmall(), (mods & GLFW_MOD_SHIFT) != 0); break;
         case Hit::JsonOnly:
             _jsonOnly = !_jsonOnly;
             refresh();
             break;
-        case Hit::Ok:
-            confirmed = confirm(outPath, outSave);
-            break;
-        case Hit::Cancel:
-            hide();
-            break;
+        case Hit::Ok: confirmed = confirm(outPath, outSave); break;
+        case Hit::Cancel: hide(); break;
         default: break;
     }
     _lastClickIndex = (hit == Hit::Entry) ? idx : -1;
@@ -525,8 +571,13 @@ void FileDialog::autocomplete() {
     if (matches.empty()) return;
     if (matches.size() == 1) {
         const Entry& e = _entries[matches[0]];
-        if (e.isDir) { navigate(_dir / e.name); _name.setText(""); }
-        else { select(matches[0]); _dirSelectedLast = false; }
+        if (e.isDir) {
+            navigate(_dir / e.name);
+            _name.setText("");
+        } else {
+            select(matches[0]);
+            _dirSelectedLast = false;
+        }
         return;
     }
     std::string prefix = _entries[matches[0]].name;
@@ -534,13 +585,18 @@ void FileDialog::autocomplete() {
         const std::string& n = _entries[i].name;
         size_t k = 0;
         while (k < prefix.size() && k < n.size() &&
-               std::tolower((unsigned char)prefix[k]) == std::tolower((unsigned char)n[k])) ++k;
+               std::tolower((unsigned char)prefix[k]) == std::tolower((unsigned char)n[k]))
+            ++k;
         prefix.resize(k);
     }
-    if (prefix.size() > _name.text.size()) { _name.setText(prefix); onNameEdited(); }
+    if (prefix.size() > _name.text.size()) {
+        _name.setText(prefix);
+        onNameEdited();
+    }
 }
 
-bool FileDialog::handleKey(int key, int mods, GLFWwindow* window, std::string& outPath, bool& outSave, bool& confirmed) {
+bool FileDialog::handleKey(int key, int mods, GLFWwindow* window, std::string& outPath, bool& outSave,
+                           bool& confirmed) {
     confirmed = false;
     if (!_visible) return false;
     switch (key) {
@@ -552,12 +608,8 @@ bool FileDialog::handleKey(int key, int mods, GLFWwindow* window, std::string& o
                 confirmed = confirm(outPath, outSave);
             }
             break;
-        case GLFW_KEY_ESCAPE:
-            hide();
-            break;
-        case GLFW_KEY_TAB:
-            autocomplete();
-            break;
+        case GLFW_KEY_ESCAPE: hide(); break;
+        case GLFW_KEY_TAB: autocomplete(); break;
         case GLFW_KEY_UP:
             if (!_entries.empty()) select(_selected <= 0 ? 0 : _selected - 1);
             break;
@@ -593,4 +645,4 @@ bool FileDialog::handleScroll(double yoff, double mx, double my, const LayoutMet
     return true;
 }
 
-} // namespace mech
+}  // namespace mech

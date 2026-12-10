@@ -17,7 +17,7 @@ struct NodeGene {
     int depth = 0;
     double activationSum = 0.0;
 
-    std::vector<int> inputConnections;   // innovation ids of connections feeding into this node
+    std::vector<int> inputConnections;  // innovation ids of connections feeding into this node
     std::vector<int> outputConnections;  // innovation ids of connections coming out of this node
 
     bool operator<(const NodeGene& o) const { return innovationIndex < o.innovationIndex; }
@@ -33,8 +33,7 @@ struct ConnectionGene {
 
     ConnectionGene() = default;
     ConnectionGene(int src, int dest, double w, bool en, int innov)
-        : srcInnovationIndex(src), destInnovationIndex(dest), weight(w),
-          enabled(en), innovationIndex(innov) {}
+        : srcInnovationIndex(src), destInnovationIndex(dest), weight(w), enabled(en), innovationIndex(innov) {}
 
     bool operator<(const ConnectionGene& o) const { return innovationIndex < o.innovationIndex; }
 };
@@ -58,4 +57,4 @@ struct NodeGeneRecord {
     int addedOutputConnectionId = -1;
 };
 
-} // namespace mech
+}  // namespace mech

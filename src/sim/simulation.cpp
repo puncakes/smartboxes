@@ -7,13 +7,13 @@
 namespace mech {
 
 Simulation::Simulation() = default;
-Simulation::~Simulation() { shutdown(); }
+Simulation::~Simulation() {
+    shutdown();
+}
 
-bool Simulation::init(int width, int height, bool headless, const EvolutionConfig* cfg,
-                      const RobotDesign* design) {
+bool Simulation::init(int width, int height, bool headless, const EvolutionConfig* cfg, const RobotDesign* design) {
     _headless = headless;
-    if (!headless && !_renderer.init(width, height, "NeuralMech CPP - NEAT Robot Evolution"))
-        return false;
+    if (!headless && !_renderer.init(width, height, "NeuralMech CPP - NEAT Robot Evolution")) return false;
 
     // Unified start via SimulationRunner
     if (cfg) {
@@ -28,7 +28,7 @@ bool Simulation::init(int width, int height, bool headless, const EvolutionConfi
     }
 
     _runner.startPopulation(design ? *design : RobotDesign(), _config);
-    return _runner.isRunning(); // false: a frozen network is missing or does not fit (see runner().lastError())
+    return _runner.isRunning();  // false: a frozen network is missing or does not fit (see runner().lastError())
 }
 
 void Simulation::shutdown() {
@@ -47,7 +47,10 @@ void Simulation::renderRealTime() {
     const Robot* bestRobot = nullptr;
     double bestFit = -1e300;
     for (auto& r : robots)
-        if (r.fitness() > bestFit) { bestFit = r.fitness(); bestRobot = &r; }
+        if (r.fitness() > bestFit) {
+            bestFit = r.fitness();
+            bestRobot = &r;
+        }
 
     // Main camera follows the leader along the course, keeping the framing
     // relative to the terrain under it.
@@ -63,10 +66,10 @@ void Simulation::renderRealTime() {
     const double aspect = _renderer.height() > 0 ? (double)_renderer.width() / _renderer.height() : 1.0;
     _renderer.beginFrameCentered(_camX, _camY, kHalfH);
     _renderer.setDepthView(_camX - kHalfH * aspect, _camX + kHalfH * aspect, _camY - kHalfH, _camY + kHalfH, true);
-    _renderer.drawTerrainBackground(terrain, _camX - kHalfH * aspect, _camX + kHalfH * aspect,
-                                    _camY - kHalfH, _camY + kHalfH);
+    _renderer.drawTerrainBackground(terrain, _camX - kHalfH * aspect, _camX + kHalfH * aspect, _camY - kHalfH,
+                                    _camY + kHalfH);
     _renderer.drawTerrainBack(terrain, _camY - kHalfH, 0.3, 0.4, 0.5, 1.0);
-    _renderer.beginActors();   // robots mid-walkway in the 2.5D look
+    _renderer.beginActors();  // robots mid-walkway in the 2.5D look
 
     for (auto& robot : robots) {
         const double intensity = 0.4 + std::min(robot.fitness() * 0.01, 0.6);
@@ -94,9 +97,7 @@ void Simulation::renderRealTime() {
             constexpr double halfSize = 4.0;
             const double cx = chest->position.x, cy = chest->position.y;
 
-            _renderer.pushSubViewport(vpX, vpY, vpW, vpH,
-                                      cx - halfSize, cx + halfSize,
-                                      cy - halfSize, cy + halfSize);
+            _renderer.pushSubViewport(vpX, vpY, vpW, vpH, cx - halfSize, cx + halfSize, cy - halfSize, cy + halfSize);
             _renderer.setDepthView(cx - halfSize, cx + halfSize, cy - halfSize, cy + halfSize, true);
             _renderer.drawTerrainBackground(terrain, cx - halfSize, cx + halfSize, cy - halfSize, cy + halfSize);
             _renderer.drawTerrainBack(terrain, cy - halfSize, 0.2, 0.25, 0.35, 1.0);
@@ -141,7 +142,10 @@ void Simulation::runTraining(int generations) {
     // Keep occasional dummy frames for compatibility when not headless
     if (!_headless) {
         for (int g = 0; g < generations; ++g) {
-            if (g % 10 == 0) { _renderer.beginFrame(); _renderer.endFrame(); }
+            if (g % 10 == 0) {
+                _renderer.beginFrame();
+                _renderer.endFrame();
+            }
         }
     }
 }
@@ -167,4 +171,4 @@ void Simulation::toggleMode() {
     }
 }
 
-} // namespace mech
+}  // namespace mech

@@ -14,11 +14,9 @@
 
 namespace mech {
 
-
-
 // Per-generation result (evolvePopulation), for progress graphs.
 struct GenStats {
-    int generation = 0;     // the generation evaluated
+    int generation = 0;  // the generation evaluated
     double best = 0.0, mean = 0.0;
     double champion = 0.0;  // best-ever (validated on procedural runs)
 };
@@ -44,7 +42,10 @@ public:
     // Quiet runners (background training sessions) print nothing.
     void setQuiet(bool q) { _quiet = q; }
     // Exchange saved seed networks (the seed stays with the editor's main view).
-    void swapSeed(SimulationRunner& other) { std::swap(_seed, other._seed); std::swap(_seedInfo, other._seedInfo); }
+    void swapSeed(SimulationRunner& other) {
+        std::swap(_seed, other._seed);
+        std::swap(_seedInfo, other._seedInfo);
+    }
     // best / mean / champion of every generation evaluated so far (cleared on start).
     const std::vector<GenStats>& history() const { return _history; }
 
@@ -54,8 +55,7 @@ public:
 
     // Watch a single network drive the design with no evolution. Loops every
     // cfg.duration seconds. isRunning() is true; stop() ends it.
-    void startPlayback(const RobotDesign& design, const EvolutionConfig& cfg,
-                       std::unique_ptr<INetwork> net);
+    void startPlayback(const RobotDesign& design, const EvolutionConfig& cfg, std::unique_ptr<INetwork> net);
     bool isPlayback() const { return _playback; }
 
     // Test drive: one robot, every network frozen (BrainTemplate::buildTest),
@@ -72,7 +72,10 @@ public:
     // Saved network used to seed the next startPopulation() (kept across
     // stop/reset until cleared). The strategy is switched to match the file.
     void setSeedNetwork(std::unique_ptr<INetwork> net, const NetworkFileInfo& info);
-    void clearSeedNetwork() { _seed.reset(); _seedInfo = NetworkFileInfo(); }
+    void clearSeedNetwork() {
+        _seed.reset();
+        _seedInfo = NetworkFileInfo();
+    }
     bool hasSeedNetwork() const { return (bool)_seed; }
     const INetwork* seedNetwork() const { return _seed.get(); }
     const NetworkFileInfo& seedInfo() const { return _seedInfo; }
@@ -92,7 +95,7 @@ public:
     const std::shared_ptr<const BrainTemplate>& brainTemplate() const { return _brainTpl; }
 
     void stop();
-    void reset(); // restart with same design/config
+    void reset();  // restart with same design/config
 
     // Live edits; also applied to every world of a running simulation.
     void setGravity(Vec2 g);
@@ -161,7 +164,7 @@ private:
     std::vector<GenStats> _history;
     std::ostream& log() const;
     EvolutionConfig _config;
-    RobotDesign _design; // copy for reset/rebuild
+    RobotDesign _design;  // copy for reset/rebuild
     int _inputCount = 20;
     int _outputCount = 4;
     TrainTarget _target;
@@ -171,10 +174,10 @@ private:
     TerrainDesign _terrain = TerrainDesign::flatDefault();
     std::unique_ptr<TerrainDesign> _pendingTerrain;
     int _terrainVersion = 0;
-    std::vector<int> _worldTerrainVer; // terrain version instantiated in each world
+    std::vector<int> _worldTerrainVer;  // terrain version instantiated in each world
 
     std::vector<std::unique_ptr<PhysicsWorld>> _worlds;
-    std::vector<size_t> _worldBegin; // world s holds robots [_worldBegin[s], _worldBegin[s+1])
+    std::vector<size_t> _worldBegin;  // world s holds robots [_worldBegin[s], _worldBegin[s+1])
 
     std::unique_ptr<IEvolutionStrategy> _strategy;
     std::vector<Robot> _population;
@@ -209,7 +212,7 @@ private:
     void evolvePopulation();
     void rebuildFromGa();
     void computeCountsFromDesign();
-    bool prepareBrain(bool test = false); // builds _brainTpl and the trainee counts; false = cannot start
+    bool prepareBrain(bool test = false);  // builds _brainTpl and the trainee counts; false = cannot start
     void rebuildPlayback();
     // controllers + physics step for every world, worlds in parallel (each world
     // runs `steps` steps in a row inside one parallel pass).
@@ -217,4 +220,4 @@ private:
     bool allScoringStopped() const;
 };
 
-} // namespace mech
+}  // namespace mech

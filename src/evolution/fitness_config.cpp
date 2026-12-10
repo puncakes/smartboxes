@@ -10,70 +10,90 @@ namespace mech {
 
 const std::vector<FitnessTermInfo>& fitnessTermCatalog() {
     static const std::vector<FitnessTermInfo> cat = {
-        {FitnessTermType::MoveRight,          "move_right",           "Move Right",        "m",
+        {FitnessTermType::MoveRight, "move_right", "Move Right", "m",
          "Chest x at end minus start x. Rewards net travel to the right (+x).", "Progress", false, "", 1.0, 0.0},
-        {FitnessTermType::MoveLeft,           "move_left",            "Move Left",         "m",
+        {FitnessTermType::MoveLeft, "move_left", "Move Left", "m",
          "Start x minus chest x at end. Rewards net travel to the left (-x).", "Progress", false, "", 1.0, 0.0},
-        {FitnessTermType::MaxForwardDistance, "max_forward_distance", "Max Course Dist",   "m",
-         "Furthest distance reached from the start towards the terrain's finish (right if it has none). Forgiving of late stumbles.", "Progress", false, "", 1.0, 0.0},
-        {FitnessTermType::AvgForwardVelocity, "avg_forward_velocity", "Avg Course Speed",  "m/s",
-         "Net displacement towards the terrain's finish (right if it has none) divided by elapsed time.", "Progress", false, "", 1.0, 0.0},
-        {FitnessTermType::TargetSpeed,        "target_speed",         "Target Speed",      "-m/s",
-         "Negative mean ||vx| - target|: horizontal speed in either direction. Peaks at 0 when holding the target speed.", "Progress", true, "target m/s", 2.0, 1.0},
-        {FitnessTermType::MaxHeight,          "max_height",           "Max Height",        "m",
-         "Highest chest y reached, relative to the terrain under it (legacy default objective).", "Posture", false, "", 10.0, 0.0},
-        {FitnessTermType::AvgHeight,          "avg_height",           "Avg Height",        "m",
-         "Mean chest y relative to the terrain under it. Rewards keeping the body raised.", "Posture", false, "", 1.0, 0.0},
-        {FitnessTermType::HeightGain,         "height_gain",          "Height Gain",       "m",
+        {FitnessTermType::MaxForwardDistance, "max_forward_distance", "Max Course Dist", "m",
+         "Furthest distance reached from the start towards the terrain's finish (right if it has none). Forgiving of "
+         "late stumbles.",
+         "Progress", false, "", 1.0, 0.0},
+        {FitnessTermType::AvgForwardVelocity, "avg_forward_velocity", "Avg Course Speed", "m/s",
+         "Net displacement towards the terrain's finish (right if it has none) divided by elapsed time.", "Progress",
+         false, "", 1.0, 0.0},
+        {FitnessTermType::TargetSpeed, "target_speed", "Target Speed", "-m/s",
+         "Negative mean ||vx| - target|: horizontal speed in either direction. Peaks at 0 when holding the target "
+         "speed.",
+         "Progress", true, "target m/s", 2.0, 1.0},
+        {FitnessTermType::MaxHeight, "max_height", "Max Height", "m",
+         "Highest chest y reached, relative to the terrain under it (legacy default objective).", "Posture", false, "",
+         10.0, 0.0},
+        {FitnessTermType::AvgHeight, "avg_height", "Avg Height", "m",
+         "Mean chest y relative to the terrain under it. Rewards keeping the body raised.", "Posture", false, "", 1.0,
+         0.0},
+        {FitnessTermType::HeightGain, "height_gain", "Height Gain", "m",
          "Highest chest y reached minus its height when scoring starts (both terrain-relative). 0 for standing still; "
-         "pair with a score delay so the spawn drop is not counted. Good for jumping.", "Posture", false, "", 10.0, 0.0},
-        {FitnessTermType::Upright,            "upright",              "Upright",           "[-1,1]",
+         "pair with a score delay so the spawn drop is not counted. Good for jumping.",
+         "Posture", false, "", 10.0, 0.0},
+        {FitnessTermType::Upright, "upright", "Upright", "[-1,1]",
          "Mean cos(chest angle vs start). 1 = level, -1 = upside down.", "Posture", false, "", 1.0, 0.0},
-        {FitnessTermType::SurvivalTime,       "survival_time",        "Survival Time",     "[0,1]",
-         "Fraction of the episode before the chest drops below fall y (relative to the terrain) or into a gap.", "Survival", true, "fall y (m)", 2.0, 0.3},
-        {FitnessTermType::FallPenalty,        "fall_penalty",         "Fall Penalty",      "0/1",
-         "1 if the chest ever dropped below fall y (relative to the terrain) or into a gap. Use a negative weight.", "Survival", true, "fall y (m)", -5.0, 0.3},
-        {FitnessTermType::JointEffort,        "joint_effort",         "Joint Effort",      "[0,1]",
-         "Mean |motor speed| / max motor speed across joints. Penalize for efficiency.", "Efficiency", false, "", -0.5, 0.0},
-        {FitnessTermType::ThrusterUsage,      "thruster_usage",       "Thruster Usage",    "[0,1]",
+        {FitnessTermType::SurvivalTime, "survival_time", "Survival Time", "[0,1]",
+         "Fraction of the episode before the chest drops below fall y (relative to the terrain) or into a gap.",
+         "Survival", true, "fall y (m)", 2.0, 0.3},
+        {FitnessTermType::FallPenalty, "fall_penalty", "Fall Penalty", "0/1",
+         "1 if the chest ever dropped below fall y (relative to the terrain) or into a gap. Use a negative weight.",
+         "Survival", true, "fall y (m)", -5.0, 0.3},
+        {FitnessTermType::JointEffort, "joint_effort", "Joint Effort", "[0,1]",
+         "Mean |motor speed| / max motor speed across joints. Penalize for efficiency.", "Efficiency", false, "", -0.5,
+         0.0},
+        {FitnessTermType::ThrusterUsage, "thruster_usage", "Thruster Usage", "[0,1]",
          "Mean thrust / max thrust. Penalize to favour legged gaits over flying.", "Efficiency", false, "", -0.5, 0.0},
-        {FitnessTermType::EnergyUsed,         "energy_used",          "Energy Used",       "100 J",
-         "Energy spent by motors, thrusters and jumps (robot energy budget on), in 100 J. Penalize for efficiency.", "Efficiency", false, "", -0.5, 0.0},
-        {FitnessTermType::AngularJitter,      "angular_jitter",       "Angular Jitter",    "rad/s",
+        {FitnessTermType::EnergyUsed, "energy_used", "Energy Used", "100 J",
+         "Energy spent by motors, thrusters and jumps (robot energy budget on), in 100 J. Penalize for efficiency.",
+         "Efficiency", false, "", -0.5, 0.0},
+        {FitnessTermType::AngularJitter, "angular_jitter", "Angular Jitter", "rad/s",
          "Mean |chest angular velocity|. Penalize to reduce wobble and spinning.", "Stability", false, "", -0.1, 0.0},
-        {FitnessTermType::VerticalBounce,     "vertical_bounce",      "Vertical Bounce",   "m/s",
+        {FitnessTermType::VerticalBounce, "vertical_bounce", "Vertical Bounce", "m/s",
          "Mean |chest vertical velocity|. Penalize for a smoother gait.", "Stability", false, "", -0.1, 0.0},
-        {FitnessTermType::FootContact,        "foot_contact",         "Foot Contact",      "[0,1]",
+        {FitnessTermType::FootContact, "foot_contact", "Foot Contact", "[0,1]",
          "Fraction of steps any contact sensor touches. 0 if no sensors.", "Stability", false, "", 0.5, 0.0},
-        {FitnessTermType::JointsBroken,       "joints_broken",        "Joints Broken",     "count",
-         "Joints that snapped (break force exceeded) during the episode. Use a negative weight.", "Stability", false, "", -2.0, 0.0},
-        {FitnessTermType::GripTime,           "grip_time",            "Grip Time",         "[0,1]",
+        {FitnessTermType::JointsBroken, "joints_broken", "Joints Broken", "count",
+         "Joints that snapped (break force exceeded) during the episode. Use a negative weight.", "Stability", false,
+         "", -2.0, 0.0},
+        {FitnessTermType::GripTime, "grip_time", "Grip Time", "[0,1]",
          "Fraction of steps a sticky grip holds onto the ground.", "Stability", false, "", 0.5, 0.0},
-        {FitnessTermType::CourseProgress,     "course_progress",      "Course Progress",   "[0,1]",
-         "Furthest point reached as a fraction of the way from spawn to the terrain's finish line (either side of spawn). 0 if the terrain has none.", "Terrain", false, "", 10.0, 0.0},
-        {FitnessTermType::FinishBonus,        "finish_bonus",         "Finish Bonus",      "[0,2]",
-         "1 for crossing the finish line, plus the fraction of the episode left when it was crossed.", "Terrain", false, "", 5.0, 0.0},
-        {FitnessTermType::Stuck,              "stuck",                "Stuck",             "[0,1]",
-         "Fraction of time spent in windows (param seconds) gaining < 0.1 m. Use a negative weight.", "Terrain", true, "window (s)", -2.0, 1.0},
-        {FitnessTermType::ChestContact,       "chest_contact",        "Chest Contact",     "[0,1]",
-         "Fraction of steps the chest (part 0) touches the terrain. Use a negative weight.", "Terrain", false, "", -2.0, 0.0},
-        {FitnessTermType::Idle,               "idle_death",           "Idle Death",        "0/1",
+        {FitnessTermType::CourseProgress, "course_progress", "Course Progress", "[0,1]",
+         "Furthest point reached as a fraction of the way from spawn to the terrain's finish line (either side of "
+         "spawn). 0 if the terrain has none.",
+         "Terrain", false, "", 10.0, 0.0},
+        {FitnessTermType::FinishBonus, "finish_bonus", "Finish Bonus", "[0,2]",
+         "1 for crossing the finish line, plus the fraction of the episode left when it was crossed.", "Terrain", false,
+         "", 5.0, 0.0},
+        {FitnessTermType::Stuck, "stuck", "Stuck", "[0,1]",
+         "Fraction of time spent in windows (param seconds) gaining < 0.1 m. Use a negative weight.", "Terrain", true,
+         "window (s)", -2.0, 1.0},
+        {FitnessTermType::ChestContact, "chest_contact", "Chest Contact", "[0,1]",
+         "Fraction of steps the chest (part 0) touches the terrain. Use a negative weight.", "Terrain", false, "", -2.0,
+         0.0},
+        {FitnessTermType::Idle, "idle_death", "Idle Death", "0/1",
          "Robot dies (score freezes) once its chest stays within param m of one spot for param 2 seconds. "
-         "1 once dead; use a negative weight, or 0 to just stop idle robots.", "Survival", true, "min move (m)", -2.0, 0.05,
-         "window (s)", 2.0},
+         "1 once dead; use a negative weight, or 0 to just stop idle robots.",
+         "Survival", true, "min move (m)", -2.0, 0.05, "window (s)", 2.0},
     };
     return cat;
 }
 
 const FitnessTermInfo& fitnessTermInfo(FitnessTermType t) {
-    for (auto& i : fitnessTermCatalog()) if (i.type == t) return i;
+    for (auto& i : fitnessTermCatalog())
+        if (i.type == t) return i;
     return fitnessTermCatalog().front();
 }
 
 const FitnessTermInfo* fitnessTermInfoById(const std::string& id) {
     // "forward_distance" was the only +x distance term before Move Left/Right.
     const std::string key = id == "forward_distance" ? std::string("move_right") : id;
-    for (auto& i : fitnessTermCatalog()) if (key == i.id) return &i;
+    for (auto& i : fitnessTermCatalog())
+        if (key == i.id) return &i;
     return nullptr;
 }
 
@@ -83,7 +103,8 @@ FitnessTerm FitnessConfig::makeTerm(FitnessTermType t) {
 }
 
 const FitnessTerm* FitnessConfig::idleTerm() const {
-    for (auto& t : terms) if (t.enabled && t.type == FitnessTermType::Idle) return &t;
+    for (auto& t : terms)
+        if (t.enabled && t.type == FitnessTermType::Idle) return &t;
     return nullptr;
 }
 
@@ -94,12 +115,14 @@ double FitnessConfig::fallHeight() const {
 }
 
 double FitnessConfig::stuckWindow() const {
-    for (auto& t : terms) if (t.type == FitnessTermType::Stuck) return std::max(0.1, t.param);
+    for (auto& t : terms)
+        if (t.type == FitnessTermType::Stuck) return std::max(0.1, t.param);
     return 1.0;
 }
 
 double FitnessConfig::targetSpeed() const {
-    for (auto& t : terms) if (t.type == FitnessTermType::TargetSpeed) return t.param;
+    for (auto& t : terms)
+        if (t.type == FitnessTermType::TargetSpeed) return t.param;
     return 1.0;
 }
 
@@ -197,27 +220,27 @@ double FitnessConfig::termValue(const FitnessTerm& t, const FitnessStats& s) {
     const double n = (double)s.steps;
     const double time = std::max(s.time, 1e-9);
     switch (t.type) {
-        case FitnessTermType::MoveRight:          return s.lastPos.x - s.startPos.x;
-        case FitnessTermType::MoveLeft:           return s.startPos.x - s.lastPos.x;
+        case FitnessTermType::MoveRight: return s.lastPos.x - s.startPos.x;
+        case FitnessTermType::MoveLeft: return s.startPos.x - s.lastPos.x;
         case FitnessTermType::MaxForwardDistance: return s.maxX - s.courseDir * s.startPos.x;
         case FitnessTermType::AvgForwardVelocity: return s.courseDir * (s.lastPos.x - s.startPos.x) / time;
-        case FitnessTermType::TargetSpeed:        return -s.sumSpeedErr / n;
-        case FitnessTermType::MaxHeight:          return s.maxY;
-        case FitnessTermType::HeightGain:         return s.maxY - s.baseY;
-        case FitnessTermType::AvgHeight:          return s.sumY / n;
-        case FitnessTermType::Upright:            return s.sumUpright / n;
+        case FitnessTermType::TargetSpeed: return -s.sumSpeedErr / n;
+        case FitnessTermType::MaxHeight: return s.maxY;
+        case FitnessTermType::HeightGain: return s.maxY - s.baseY;
+        case FitnessTermType::AvgHeight: return s.sumY / n;
+        case FitnessTermType::Upright: return s.sumUpright / n;
         case FitnessTermType::SurvivalTime: {
             double alive = s.fallen ? s.fallTime : s.time;
             if (s.idleDead) alive = std::min(alive, s.idleTime);
             return alive / time;
         }
-        case FitnessTermType::Idle:               return s.idleDead ? 1.0 : 0.0;
-        case FitnessTermType::FallPenalty:        return s.fallen ? 1.0 : 0.0;
-        case FitnessTermType::JointEffort:        return s.sumJointEffort / n;
-        case FitnessTermType::ThrusterUsage:      return s.sumThrust / n;
-        case FitnessTermType::AngularJitter:      return s.sumAbsAngVel / n;
-        case FitnessTermType::VerticalBounce:     return s.sumAbsVy / n;
-        case FitnessTermType::FootContact:        return s.contactSteps / n;
+        case FitnessTermType::Idle: return s.idleDead ? 1.0 : 0.0;
+        case FitnessTermType::FallPenalty: return s.fallen ? 1.0 : 0.0;
+        case FitnessTermType::JointEffort: return s.sumJointEffort / n;
+        case FitnessTermType::ThrusterUsage: return s.sumThrust / n;
+        case FitnessTermType::AngularJitter: return s.sumAbsAngVel / n;
+        case FitnessTermType::VerticalBounce: return s.sumAbsVy / n;
+        case FitnessTermType::FootContact: return s.contactSteps / n;
         case FitnessTermType::CourseProgress: {
             const double len = s.courseDir * (s.finishX - s.courseStart);
             if (!std::isfinite(len) || len <= 1e-6) return 0.0;
@@ -232,10 +255,10 @@ double FitnessConfig::termValue(const FitnessTerm& t, const FitnessStats& s) {
             if (s.idleDead) stuck = std::max(stuck, s.time - s.idleTime);
             return std::clamp(stuck / time, 0.0, 1.0);
         }
-        case FitnessTermType::ChestContact:       return s.chestContactSteps / n;
-        case FitnessTermType::EnergyUsed:         return s.energyUsed / 100.0;
-        case FitnessTermType::JointsBroken:       return (double)s.jointsBroken;
-        case FitnessTermType::GripTime:           return s.gripSteps / n;
+        case FitnessTermType::ChestContact: return s.chestContactSteps / n;
+        case FitnessTermType::EnergyUsed: return s.energyUsed / 100.0;
+        case FitnessTermType::JointsBroken: return (double)s.jointsBroken;
+        case FitnessTermType::GripTime: return s.gripSteps / n;
     }
     return 0.0;
 }
@@ -243,14 +266,14 @@ double FitnessConfig::termValue(const FitnessTerm& t, const FitnessStats& s) {
 int FitnessConfig::episodeSteps(double duration, double dt) {
     if (dt <= 0.0) return 0;
     int n = 0;
-    for (double t = 0.0; t < duration; t += dt) ++n; // same float accumulation as the runner
+    for (double t = 0.0; t < duration; t += dt) ++n;  // same float accumulation as the runner
     return n;
 }
 
 void FitnessConfig::padToSteps(FitnessStats& s, int targetSteps, double dt) const {
     if (!s.started || dt <= 0.0) return;
     const double target = std::fabs(targetSpeed());
-    for (int i = s.steps + s.warmupSteps; i < targetSteps; ++i) { // frozen steps, as in accumulate()
+    for (int i = s.steps + s.warmupSteps; i < targetSteps; ++i) {  // frozen steps, as in accumulate()
         s.time += dt;
         s.steps++;
         s.sumSpeedErr += target;
@@ -276,8 +299,10 @@ std::string FitnessConfig::formula() const {
     for (auto& t : terms) {
         if (!t.enabled) continue;
         double w = t.weight;
-        if (first) out += (w < 0 ? " -" : " ");
-        else out += (w < 0 ? " - " : " + ");
+        if (first)
+            out += (w < 0 ? " -" : " ");
+        else
+            out += (w < 0 ? " - " : " + ");
         out += fmtNum(std::fabs(w), 2) + "*" + fitnessTermInfo(t.type).name;
         first = false;
     }
@@ -312,7 +337,10 @@ bool FitnessConfig::fromJson(const std::string& text) {
     bool ok = true;
     json::forEachArrayObject(text, "terms", [&](const std::string& obj) {
         auto* info = fitnessTermInfoById(json::extractValue(obj, "type"));
-        if (!info) { ok = false; return; }
+        if (!info) {
+            ok = false;
+            return;
+        }
         FitnessTerm t;
         t.type = info->type;
         t.enabled = json::toInt(json::extractValue(obj, "enabled"), 1) != 0;
@@ -356,49 +384,38 @@ FitnessConfig FitnessConfig::preset(const std::string& name) {
         // Keep in sync with examples/fitness_walk_upright_1ms.json
         c.stopScoringOnFall = true;
         c.terms = {
-            {T::TargetSpeed,     true,  3.0, 1.0},
-            {T::MoveRight,       true,  0.5, 0.0},
-            {T::Upright,         true,  2.0, 0.0},
-            {T::SurvivalTime,    true,  2.0, 0.3},
-            {T::FallPenalty,     true, -5.0, 0.3},
-            {T::JointEffort,     true, -0.2, 0.0},
-            {T::ThrusterUsage,   true, -1.0, 0.0},
-            {T::AngularJitter,   true, -0.1, 0.0},
-            {T::VerticalBounce,  true, -0.2, 0.0},
+            {T::TargetSpeed, true, 3.0, 1.0},     {T::MoveRight, true, 0.5, 0.0},
+            {T::Upright, true, 2.0, 0.0},         {T::SurvivalTime, true, 2.0, 0.3},
+            {T::FallPenalty, true, -5.0, 0.3},    {T::JointEffort, true, -0.2, 0.0},
+            {T::ThrusterUsage, true, -1.0, 0.0},  {T::AngularJitter, true, -0.1, 0.0},
+            {T::VerticalBounce, true, -0.2, 0.0},
         };
     } else if (name == "Efficient") {
         c.stopScoringOnFall = true;
         c.terms = {
-            {T::MoveRight,       true,  2.0, 0.0},
-            {T::Upright,         true,  1.0, 0.0},
-            {T::FallPenalty,     true, -5.0, 0.3},
-            {T::JointEffort,     true, -1.0, 0.0},
-            {T::ThrusterUsage,   true, -2.0, 0.0},
+            {T::MoveRight, true, 2.0, 0.0},    {T::Upright, true, 1.0, 0.0},        {T::FallPenalty, true, -5.0, 0.3},
+            {T::JointEffort, true, -1.0, 0.0}, {T::ThrusterUsage, true, -2.0, 0.0},
         };
     } else if (name == "Terrain") {
         // Keep in sync with examples/fitness_terrain_walk.json
         c.stopScoringOnFall = true;
         c.terms = {
-            {T::CourseProgress,  true, 10.0, 0.0},
-            {T::FinishBonus,     true,  5.0, 0.0},
-            {T::Upright,         true,  1.0, 0.0},
-            {T::SurvivalTime,    true,  2.0, 0.3},
-            {T::FallPenalty,     true, -3.0, 0.3},
-            {T::Stuck,           true, -2.0, 1.0},
-            {T::ChestContact,    true, -2.0, 0.0},
-            {T::JointEffort,     true, -0.1, 0.0},
-            {T::ThrusterUsage,   true, -1.0, 0.0},
+            {T::CourseProgress, true, 10.0, 0.0}, {T::FinishBonus, true, 5.0, 0.0},
+            {T::Upright, true, 1.0, 0.0},         {T::SurvivalTime, true, 2.0, 0.3},
+            {T::FallPenalty, true, -3.0, 0.3},    {T::Stuck, true, -2.0, 1.0},
+            {T::ChestContact, true, -2.0, 0.0},   {T::JointEffort, true, -0.1, 0.0},
+            {T::ThrusterUsage, true, -1.0, 0.0},
         };
     } else if (name == "Jump") {
         // Score from the settled pose, so the spawn drop does not count as height.
         c.scoreDelay = 0.25;
         c.terms = {
-            {T::HeightGain,     true, 10.0, 0.0},
-            {T::Upright,        true,  1.0, 0.0},
-            {T::ThrusterUsage,  true, -2.0, 0.0},
+            {T::HeightGain, true, 10.0, 0.0},
+            {T::Upright, true, 1.0, 0.0},
+            {T::ThrusterUsage, true, -2.0, 0.0},
         };
     }
-    return c; // "Default": legacy Max Height x10
+    return c;  // "Default": legacy Max Height x10
 }
 
-} // namespace mech
+}  // namespace mech

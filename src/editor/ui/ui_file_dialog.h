@@ -41,18 +41,18 @@ private:
     struct Entry {
         std::string name;
         bool isDir = false;
-        bool isParent = false;   // ".."
-        std::string size;        // formatted, files only
-        std::string modified;    // formatted
+        bool isParent = false;  // ".."
+        std::string size;  // formatted, files only
+        std::string modified;  // formatted
     };
     struct Place {
         std::string label;
         Path dir;
-        std::string file;        // for Recent entries
+        std::string file;  // for Recent entries
         bool isHeader = false;
     };
     struct PurposeState {
-        Path dir;                // empty until first open
+        Path dir;  // empty until first open
         std::string filename;
         std::string lastPath;
         std::vector<std::string> recent;
@@ -77,8 +77,11 @@ private:
     void select(int index);
     void ensureVisible();
     bool confirm(std::string& outPath, bool& outSave);
-    void setMessage(const std::string& m, bool error) { _message = m; _messageIsError = error; }
-    int  maxScroll() const;
+    void setMessage(const std::string& m, bool error) {
+        _message = m;
+        _messageIsError = error;
+    }
+    int maxScroll() const;
     void onNameEdited();
     void autocomplete();
 
@@ -94,8 +97,8 @@ private:
     int _selected = -1;
     bool _dirSelectedLast = false;  // Enter opens selected folder unless the name was typed since
     int _scroll = 0;
-    int _visibleRows = 10;          // updated from geometry each render
-    TextEdit _name;                 // always active while visible
+    int _visibleRows = 10;  // updated from geometry each render
+    TextEdit _name;  // always active while visible
     bool _jsonOnly = true;
     std::string _message;
     bool _messageIsError = false;
@@ -104,4 +107,4 @@ private:
     int _lastClickIndex = -1;
 };
 
-} // namespace mech
+}  // namespace mech

@@ -4,10 +4,18 @@
 
 namespace mech {
 
-static inline int idOf(const NEATGenome::PositionEntry& e) { return e.innovationId; }
-static inline double weightOf(const NEATGenome::PositionEntry& e) { return e.weight; }
-static inline int idOf(const ConnectionGene& c) { return c.innovationIndex; }
-static inline double weightOf(const ConnectionGene& c) { return c.weight; }
+static inline int idOf(const NEATGenome::PositionEntry& e) {
+    return e.innovationId;
+}
+static inline double weightOf(const NEATGenome::PositionEntry& e) {
+    return e.weight;
+}
+static inline int idOf(const ConnectionGene& c) {
+    return c.innovationIndex;
+}
+static inline double weightOf(const ConnectionGene& c) {
+    return c.weight;
+}
 
 // Both lists are sorted by innovation id (connectionList is kept sorted, and a
 // position mirrors it). Merge in O(n+m) without hashing.
@@ -20,14 +28,18 @@ static double mergeDistance(const std::vector<EA>& a, const std::vector<EB>& b) 
     while (ia < a.size() || ib < b.size()) {
         if (ib >= b.size() || (ia < a.size() && idOf(a[ia]) < idOf(b[ib]))) {
             sumSq += weightOf(a[ia]) * weightOf(a[ia]);
-            ++ia; ++count;
+            ++ia;
+            ++count;
         } else if (ia >= a.size() || idOf(b[ib]) < idOf(a[ia])) {
             sumSq += weightOf(b[ib]) * weightOf(b[ib]);
-            ++ib; ++count;
+            ++ib;
+            ++count;
         } else {
             const double d = weightOf(a[ia]) - weightOf(b[ib]);
             sumSq += d * d;
-            ++ia; ++ib; ++count;
+            ++ia;
+            ++ib;
+            ++count;
         }
     }
     return count > 0 ? std::sqrt(sumSq) / static_cast<double>(count) : 0.0;
@@ -38,8 +50,7 @@ double measureDistance(const std::vector<NEATGenome::PositionEntry>& a,
     return mergeDistance(a, b);
 }
 
-double measureDistance(const std::vector<ConnectionGene>& a,
-                       const std::vector<NEATGenome::PositionEntry>& b) {
+double measureDistance(const std::vector<ConnectionGene>& a, const std::vector<NEATGenome::PositionEntry>& b) {
     return mergeDistance(a, b);
 }
 
@@ -55,8 +66,7 @@ std::vector<NEATGenome::PositionEntry> calculateCentroid(const std::vector<NEATG
     std::vector<NEATGenome::PositionEntry> all;
     all.reserve(total);
     for (const auto& g : genomes)
-        for (const auto& c : g.connectionList)
-            all.push_back({c.innovationIndex, c.weight});
+        for (const auto& c : g.connectionList) all.push_back({c.innovationIndex, c.weight});
     std::stable_sort(all.begin(), all.end(),
                      [](const auto& l, const auto& r) { return l.innovationId < r.innovationId; });
 
@@ -71,24 +81,22 @@ std::vector<NEATGenome::PositionEntry> calculateCentroid(const std::vector<NEATG
     return centroid;
 }
 
-std::vector<NEATGenome::PositionEntry> calculateCentroid(
-    const std::vector<std::vector<NEATGenome::PositionEntry>>& positions) {
+std::vector<NEATGenome::PositionEntry>
+calculateCentroid(const std::vector<std::vector<NEATGenome::PositionEntry>>& positions) {
     if (positions.empty()) return {};
     if (positions.size() == 1) return positions[0];
 
     std::unordered_map<int, double> sum;
     sum.reserve(positions.size() * 8);
     for (const auto& p : positions)
-        for (const auto& e : p)
-            sum[e.innovationId] += e.weight;
+        for (const auto& e : p) sum[e.innovationId] += e.weight;
 
     std::vector<NEATGenome::PositionEntry> centroid;
     centroid.reserve(sum.size());
-    for (auto& kv : sum)
-        centroid.push_back({kv.first, kv.second / static_cast<double>(positions.size())});
+    for (auto& kv : sum) centroid.push_back({kv.first, kv.second / static_cast<double>(positions.size())});
     std::sort(centroid.begin(), centroid.end(),
-              [](const auto& l, const auto& r){ return l.innovationId < r.innovationId; });
+              [](const auto& l, const auto& r) { return l.innovationId < r.innovationId; });
     return centroid;
 }
 
-} // namespace mech
+}  // namespace mech

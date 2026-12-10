@@ -6,13 +6,10 @@ namespace mech {
 
 std::unique_ptr<IEvolutionStrategy> makeStrategy(EvoStrategyType type) {
     switch (type) {
-        case EvoStrategyType::NEAT:
-            return std::make_unique<NeatStrategy>();
-        case EvoStrategyType::OpenAI_ES:
-            return std::make_unique<OpenAI_ES_Strategy>();
-        default:
-            return std::make_unique<NeatStrategy>();
+        case EvoStrategyType::NEAT: return std::make_unique<NeatStrategy>();
+        case EvoStrategyType::OpenAI_ES: return std::make_unique<OpenAI_ES_Strategy>();
+        default: return std::make_unique<NeatStrategy>();
     }
 }
 
-} // namespace mech
+}  // namespace mech

@@ -31,14 +31,14 @@ void Body::_pushToB2() {
 
 double Body::area() const {
     switch (shape) {
-    case Circle: return M_PI * radius * radius;
-    case Box: return width * height;
-    case Capsule: return M_PI * 0.25 * height * height + std::max(0.0, width - height) * height;
-    case Polygon: {
-        double a = 0;
-        for (size_t i = 0; i < verts.size(); ++i) a += Vec2::cross(verts[i], verts[(i + 1) % verts.size()]);
-        return std::fabs(a) * 0.5;
-    }
+        case Circle: return M_PI * radius * radius;
+        case Box: return width * height;
+        case Capsule: return M_PI * 0.25 * height * height + std::max(0.0, width - height) * height;
+        case Polygon: {
+            double a = 0;
+            for (size_t i = 0; i < verts.size(); ++i) a += Vec2::cross(verts[i], verts[(i + 1) % verts.size()]);
+            return std::fabs(a) * 0.5;
+        }
     }
     return 0.0;
 }
@@ -48,7 +48,7 @@ static std::mutex& worldTableMutex() {
     return m;
 }
 
-static int& liveWorlds() {   // guarded by worldTableMutex()
+static int& liveWorlds() {  // guarded by worldTableMutex()
     static int n = 0;
     return n;
 }
@@ -64,33 +64,35 @@ static double wrapPi(double a) {
     return a - M_PI;
 }
 
-bool Joint::active() const { return !broken && b2Joint_IsValid(b2jointId); }
+bool Joint::active() const {
+    return !broken && b2Joint_IsValid(b2jointId);
+}
 
 double Joint::position() const {
     if (!active()) return 0.0;
     switch (type) {
-    case Piston: return b2PrismaticJoint_GetCurrentTranslation(b2jointId);
-    case Hinge:
-    case Wheel: return (a && b) ? wrapPi(b->angle - a->angle) : 0.0;
-    default: return 0.0;
+        case Piston: return b2PrismaticJoint_GetCurrentTranslation(b2jointId);
+        case Hinge:
+        case Wheel: return (a && b) ? wrapPi(b->angle - a->angle) : 0.0;
+        default: return 0.0;
     }
 }
 double Joint::speed() const {
     if (!active()) return 0.0;
     switch (type) {
-    case Piston: return b2PrismaticJoint_GetCurrentSpeed(b2jointId);
-    case Hinge:
-    case Wheel: return (a && b) ? b->angularVelocity - a->angularVelocity : 0.0;
-    default: return 0.0;
+        case Piston: return b2PrismaticJoint_GetCurrentSpeed(b2jointId);
+        case Hinge:
+        case Wheel: return (a && b) ? b->angularVelocity - a->angularVelocity : 0.0;
+        default: return 0.0;
     }
 }
 double Joint::motorLoad() const {
     if (!active()) return 0.0;
     switch (type) {
-    case Hinge: return b2RevoluteJoint_GetCurrentMotorTorque(b2jointId);
-    case Piston: return b2PrismaticJoint_GetCurrentMotorForce(b2jointId);
-    case Wheel: return b2WheelJoint_GetCurrentMotorTorque(b2jointId);
-    default: return 0.0;
+        case Hinge: return b2RevoluteJoint_GetCurrentMotorTorque(b2jointId);
+        case Piston: return b2PrismaticJoint_GetCurrentMotorForce(b2jointId);
+        case Wheel: return b2WheelJoint_GetCurrentMotorTorque(b2jointId);
+        default: return 0.0;
     }
 }
 double Joint::reactionForce() const {
@@ -128,8 +130,8 @@ Vec2 Body::getWorldVector(const Vec2& localVector) const {
 
 void Body::applyForce(const Vec2& f, const Vec2& worldPoint) {
     if (b2Body_IsValid(b2bodyId)) {
-        b2Body_ApplyForce(b2bodyId, b2Vec2{(float)f.x, (float)f.y},
-                          b2Pos{(float)worldPoint.x, (float)worldPoint.y}, true);
+        b2Body_ApplyForce(b2bodyId, b2Vec2{(float)f.x, (float)f.y}, b2Pos{(float)worldPoint.x, (float)worldPoint.y},
+                          true);
     } else {
         // before body is added to world: accumulate
         forceAccum += f;
@@ -196,7 +198,6 @@ PhysicsWorld::PhysicsWorld(int workerCount) {
         ++liveWorlds();
     }
     _worldValid = true;
-
 }
 
 PhysicsWorld::~PhysicsWorld() {
@@ -241,9 +242,12 @@ b2ShapeId PhysicsWorld::_attachShape(Body& b) {
         if (b.shape == Body::Polygon && b.verts.size() >= 3) {
             b2Vec2 pts[B2_MAX_POLYGON_VERTICES];
             int n = 0;
-            for (auto& v : b.verts) { if (n >= B2_MAX_POLYGON_VERTICES) break; pts[n++] = b2Vec2{(float)v.x, (float)v.y}; }
+            for (auto& v : b.verts) {
+                if (n >= B2_MAX_POLYGON_VERTICES) break;
+                pts[n++] = b2Vec2{(float)v.x, (float)v.y};
+            }
             b2Hull hull = b2ComputeHull(pts, n);
-            if (hull.count >= 3) poly = b2MakePolygon(&hull, 0.0f); // degenerate -> box fallback
+            if (hull.count >= 3) poly = b2MakePolygon(&hull, 0.0f);  // degenerate -> box fallback
         }
         sid = b2CreatePolygonShape(b.b2bodyId, &sdef, &poly);
     }
@@ -300,8 +304,8 @@ void PhysicsWorld::removeBody(Body* body) {
         body->b2bodyId = {};
         body->b2shapeId = {};
     }
-    auto it = std::find_if(bodies.begin(), bodies.end(),
-        [body](const std::unique_ptr<Body>& b) { return b.get() == body; });
+    auto it =
+        std::find_if(bodies.begin(), bodies.end(), [body](const std::unique_ptr<Body>& b) { return b.get() == body; });
     if (it != bodies.end()) bodies.erase(it);
 }
 
@@ -337,67 +341,67 @@ void PhysicsWorld::_createB2Joint(Joint& j) {
         d.localFrameB.q = b2MakeRot((float)frameAngleB);
     };
     switch (j.type) {
-    case Joint::Hinge: {
-        // Frame B is rotated so the joint angle is 0 in the creation pose: limits
-        // and the spring target are then relative to that pose and stay inside
-        // Box2D's [-0.99*pi, 0.99*pi] even for parts created at large angles.
-        // (Parts at the same angle get an identity rotation, as before.)
-        b2RevoluteJointDef def = b2DefaultRevoluteJointDef();
-        setBase(def.base, 0.0, angA - angB);
-        def.enableMotor = j.motorEnabled;
-        def.motorSpeed = (float)j.motorSpeed;
-        def.maxMotorTorque = (float)j.maxForce;
-        def.enableLimit = j.enableLimit;
-        constexpr double kMaxLimit = 0.99 * M_PI;
-        if (j.enableLimit) {
-            def.lowerAngle = (float)std::clamp(std::min(j.lowerAngle, j.upperAngle), -kMaxLimit, kMaxLimit);
-            def.upperAngle = (float)std::clamp(std::max(j.lowerAngle, j.upperAngle), -kMaxLimit, kMaxLimit);
+        case Joint::Hinge: {
+            // Frame B is rotated so the joint angle is 0 in the creation pose: limits
+            // and the spring target are then relative to that pose and stay inside
+            // Box2D's [-0.99*pi, 0.99*pi] even for parts created at large angles.
+            // (Parts at the same angle get an identity rotation, as before.)
+            b2RevoluteJointDef def = b2DefaultRevoluteJointDef();
+            setBase(def.base, 0.0, angA - angB);
+            def.enableMotor = j.motorEnabled;
+            def.motorSpeed = (float)j.motorSpeed;
+            def.maxMotorTorque = (float)j.maxForce;
+            def.enableLimit = j.enableLimit;
+            constexpr double kMaxLimit = 0.99 * M_PI;
+            if (j.enableLimit) {
+                def.lowerAngle = (float)std::clamp(std::min(j.lowerAngle, j.upperAngle), -kMaxLimit, kMaxLimit);
+                def.upperAngle = (float)std::clamp(std::max(j.lowerAngle, j.upperAngle), -kMaxLimit, kMaxLimit);
+            }
+            def.enableSpring = j.springEnabled;
+            def.hertz = (float)j.springHz;
+            def.dampingRatio = (float)j.springDamping;
+            def.targetAngle = (float)std::clamp(j.springTarget, -kMaxLimit, kMaxLimit);
+            j.b2jointId = b2CreateRevoluteJoint(_worldId, &def);
+            break;
         }
-        def.enableSpring = j.springEnabled;
-        def.hertz = (float)j.springHz;
-        def.dampingRatio = (float)j.springDamping;
-        def.targetAngle = (float)std::clamp(j.springTarget, -kMaxLimit, kMaxLimit);
-        j.b2jointId = b2CreateRevoluteJoint(_worldId, &def);
-        break;
-    }
-    case Joint::Piston: {
-        // Frames aligned at creation: B slides along A's axis without rotating.
-        b2PrismaticJointDef def = b2DefaultPrismaticJointDef();
-        setBase(def.base, j.axisAngle, j.axisAngle + angA - angB);
-        def.enableMotor = j.motorEnabled;
-        def.motorSpeed = (float)j.motorSpeed;
-        def.maxMotorForce = (float)j.maxForce;
-        def.enableLimit = j.enableLimit;
-        def.lowerTranslation = (float)std::min(j.lowerTranslation, j.upperTranslation);
-        def.upperTranslation = (float)std::max(j.lowerTranslation, j.upperTranslation);
-        def.enableSpring = j.springEnabled;
-        def.hertz = (float)j.springHz;
-        def.dampingRatio = (float)j.springDamping;
-        def.targetTranslation = (float)j.springTarget;
-        j.b2jointId = b2CreatePrismaticJoint(_worldId, &def);
-        break;
-    }
-    case Joint::Wheel: {
-        b2WheelJointDef def = b2DefaultWheelJointDef();
-        setBase(def.base, j.axisAngle, j.axisAngle + angA - angB);
-        def.enableMotor = j.motorEnabled;
-        def.motorSpeed = (float)j.motorSpeed;
-        def.maxMotorTorque = (float)j.maxForce;
-        def.enableSpring = j.springHz > 0.0;
-        def.hertz = (float)j.springHz;
-        def.dampingRatio = (float)j.springDamping;
-        def.enableLimit = true;
-        def.lowerTranslation = (float)std::min(j.lowerTranslation, j.upperTranslation);
-        def.upperTranslation = (float)std::max(j.lowerTranslation, j.upperTranslation);
-        j.b2jointId = b2CreateWheelJoint(_worldId, &def);
-        break;
-    }
-    case Joint::Weld: {
-        b2WeldJointDef def = b2DefaultWeldJointDef();
-        setBase(def.base, 0.0, angA - angB);
-        j.b2jointId = b2CreateWeldJoint(_worldId, &def);
-        break;
-    }
+        case Joint::Piston: {
+            // Frames aligned at creation: B slides along A's axis without rotating.
+            b2PrismaticJointDef def = b2DefaultPrismaticJointDef();
+            setBase(def.base, j.axisAngle, j.axisAngle + angA - angB);
+            def.enableMotor = j.motorEnabled;
+            def.motorSpeed = (float)j.motorSpeed;
+            def.maxMotorForce = (float)j.maxForce;
+            def.enableLimit = j.enableLimit;
+            def.lowerTranslation = (float)std::min(j.lowerTranslation, j.upperTranslation);
+            def.upperTranslation = (float)std::max(j.lowerTranslation, j.upperTranslation);
+            def.enableSpring = j.springEnabled;
+            def.hertz = (float)j.springHz;
+            def.dampingRatio = (float)j.springDamping;
+            def.targetTranslation = (float)j.springTarget;
+            j.b2jointId = b2CreatePrismaticJoint(_worldId, &def);
+            break;
+        }
+        case Joint::Wheel: {
+            b2WheelJointDef def = b2DefaultWheelJointDef();
+            setBase(def.base, j.axisAngle, j.axisAngle + angA - angB);
+            def.enableMotor = j.motorEnabled;
+            def.motorSpeed = (float)j.motorSpeed;
+            def.maxMotorTorque = (float)j.maxForce;
+            def.enableSpring = j.springHz > 0.0;
+            def.hertz = (float)j.springHz;
+            def.dampingRatio = (float)j.springDamping;
+            def.enableLimit = true;
+            def.lowerTranslation = (float)std::min(j.lowerTranslation, j.upperTranslation);
+            def.upperTranslation = (float)std::max(j.lowerTranslation, j.upperTranslation);
+            j.b2jointId = b2CreateWheelJoint(_worldId, &def);
+            break;
+        }
+        case Joint::Weld: {
+            b2WeldJointDef def = b2DefaultWeldJointDef();
+            setBase(def.base, 0.0, angA - angB);
+            j.b2jointId = b2CreateWeldJoint(_worldId, &def);
+            break;
+        }
     }
 }
 
@@ -471,7 +475,10 @@ void PhysicsWorld::clearStatic() {
     std::vector<std::unique_ptr<Body>> kept;
     kept.reserve(bodies.size());
     for (auto& b : bodies) {
-        if (!b->isStatic) { kept.push_back(std::move(b)); continue; }
+        if (!b->isStatic) {
+            kept.push_back(std::move(b));
+            continue;
+        }
         if (b2Body_IsValid(b->b2bodyId)) b2DestroyBody(b->b2bodyId);
     }
     bodies = std::move(kept);
@@ -486,7 +493,7 @@ void PhysicsWorld::addStaticChain(const std::vector<Vec2>& points, double fricti
         b2Vec2 p{(float)it->x, (float)it->y};
         if (!pts.empty()) {
             const float dx = p.x - pts.back().x, dy = p.y - pts.back().y;
-            if (dx * dx + dy * dy < 1e-4f) continue; // closer than ~linear slop
+            if (dx * dx + dy * dy < 1e-4f) continue;  // closer than ~linear slop
         }
         pts.push_back(p);
     }
@@ -532,25 +539,26 @@ void PhysicsWorld::_updateMotors() {
         // Forward motorSpeed / spring target writes (done each frame by Robot::applyOutputs).
         // Speed is limited at the caller (Robot) via maxMotorSpeed.
         switch (j.type) {
-        case Joint::Hinge:
-            b2RevoluteJoint_EnableMotor(j.b2jointId, j.motorEnabled);
-            b2RevoluteJoint_SetTargetMotorSpeed(j.b2jointId, (float)j.motorSpeed);
-            b2RevoluteJoint_SetMaxMotorTorque(j.b2jointId, (float)j.maxForce);
-            if (j.springEnabled) b2RevoluteJoint_SetTargetAngle(j.b2jointId, (float)std::clamp(j.springTarget, -0.99 * M_PI, 0.99 * M_PI));
-            break;
-        case Joint::Piston:
-            b2PrismaticJoint_EnableMotor(j.b2jointId, j.motorEnabled);
-            b2PrismaticJoint_SetTargetMotorSpeed(j.b2jointId, (float)j.motorSpeed);
-            b2PrismaticJoint_SetMaxMotorForce(j.b2jointId, (float)j.maxForce);
-            if (j.springEnabled) b2PrismaticJoint_SetTargetTranslation(j.b2jointId, (float)j.springTarget);
-            break;
-        case Joint::Wheel:
-            b2WheelJoint_EnableMotor(j.b2jointId, j.motorEnabled);
-            b2WheelJoint_SetTargetMotorSpeed(j.b2jointId, (float)j.motorSpeed);
-            b2WheelJoint_SetMaxMotorTorque(j.b2jointId, (float)j.maxForce);
-            break;
-        case Joint::Weld:
-            break;
+            case Joint::Hinge:
+                b2RevoluteJoint_EnableMotor(j.b2jointId, j.motorEnabled);
+                b2RevoluteJoint_SetTargetMotorSpeed(j.b2jointId, (float)j.motorSpeed);
+                b2RevoluteJoint_SetMaxMotorTorque(j.b2jointId, (float)j.maxForce);
+                if (j.springEnabled)
+                    b2RevoluteJoint_SetTargetAngle(j.b2jointId,
+                                                   (float)std::clamp(j.springTarget, -0.99 * M_PI, 0.99 * M_PI));
+                break;
+            case Joint::Piston:
+                b2PrismaticJoint_EnableMotor(j.b2jointId, j.motorEnabled);
+                b2PrismaticJoint_SetTargetMotorSpeed(j.b2jointId, (float)j.motorSpeed);
+                b2PrismaticJoint_SetMaxMotorForce(j.b2jointId, (float)j.maxForce);
+                if (j.springEnabled) b2PrismaticJoint_SetTargetTranslation(j.b2jointId, (float)j.springTarget);
+                break;
+            case Joint::Wheel:
+                b2WheelJoint_EnableMotor(j.b2jointId, j.motorEnabled);
+                b2WheelJoint_SetTargetMotorSpeed(j.b2jointId, (float)j.motorSpeed);
+                b2WheelJoint_SetMaxMotorTorque(j.b2jointId, (float)j.maxForce);
+                break;
+            case Joint::Weld: break;
         }
     }
 }
@@ -562,7 +570,10 @@ void PhysicsWorld::_applyThrusters() {
         // localDirection and localOffset are in body local frame (plus gimbal offset)
         b2Vec2 dir{(float)t.localDirection.x, (float)t.localDirection.y};
         float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-        if (len > 1e-6f) { dir.x /= len; dir.y /= len; }
+        if (len > 1e-6f) {
+            dir.x /= len;
+            dir.y /= len;
+        }
         if (t.angleOffset != 0.0) {
             const float c = std::cos((float)t.angleOffset), sn = std::sin((float)t.angleOffset);
             dir = b2Vec2{dir.x * c - dir.y * sn, dir.x * sn + dir.y * c};
@@ -611,7 +622,8 @@ RayHit PhysicsWorld::rayCast(Vec2 origin, Vec2 translation, uint64_t mask) const
     if (!_worldValid) return out;
     b2QueryFilter filter{kCatRay, mask};
     b2Pos o{};
-    o.x = (float)origin.x; o.y = (float)origin.y;
+    o.x = (float)origin.x;
+    o.y = (float)origin.y;
     b2RayResult r = b2World_CastRayClosest(_worldId, o, b2Vec2{(float)translation.x, (float)translation.y}, filter);
     if (!r.hit) return out;
     out.hit = true;
@@ -634,7 +646,7 @@ GroundContact PhysicsWorld::groundContact(const Body& body) const {
         if (!b2Shape_IsValid(c.shapeIdA) || !b2Shape_IsValid(c.shapeIdB)) continue;
         const b2BodyId ba = b2Shape_GetBody(c.shapeIdA), bb = b2Shape_GetBody(c.shapeIdB);
         const bool aStatic = b2Body_GetType(ba) == b2_staticBody, bStatic = b2Body_GetType(bb) == b2_staticBody;
-        if (aStatic == bStatic) continue; // only robot-vs-static
+        if (aStatic == bStatic) continue;  // only robot-vs-static
         const b2Manifold& m = c.manifold;
         if (m.pointCount <= 0) continue;
         double imp = 0;
@@ -642,7 +654,9 @@ GroundContact PhysicsWorld::groundContact(const Body& body) const {
         if (imp <= 0.0) continue;
         // Manifold normal points from shape A to shape B; flip so it points out of the ground.
         Vec2 nrm(m.normal.x, m.normal.y);
-        if (aStatic) { /* A = ground -> already out of the ground */ } else nrm = -nrm;
+        if (aStatic) { /* A = ground -> already out of the ground */
+        } else
+            nrm = -nrm;
         gc.touching = true;
         gc.normalImpulse += imp;
         nsum += nrm * imp;
@@ -705,4 +719,4 @@ void PhysicsWorld::_processContactEvents() {
     }
 }
 
-} // namespace mech
+}  // namespace mech

@@ -3,16 +3,15 @@
 
 namespace mech {
 
-
-RenderPanelLayout RenderPanelLayout::build(const LayoutMetrics& lm, const RenderSettings& s,
-                                           double scroll, const bool collapsed[SectionCount]) {
+RenderPanelLayout RenderPanelLayout::build(const LayoutMetrics& lm, const RenderSettings& s, double scroll,
+                                           const bool collapsed[SectionCount]) {
     RenderPanelLayout out;
     using K = Kind;
     const double px = lm.rightPanelX0();
     const double pw = lm.rightPanelW();
     const double top = lm.rightContentTop();
     const double bottom = lm.statusH() + lm.hPct(4);
-    out.clip = UIRect{ px, bottom, pw, top - bottom };
+    out.clip = UIRect{px, bottom, pw, top - bottom};
 
     const double x0 = px + lm.wPct(10);
     const double fullW = pw - lm.wPct(20);
@@ -22,14 +21,18 @@ RenderPanelLayout RenderPanelLayout::build(const LayoutMetrics& lm, const Render
     const double ctrlX = x0 + labelW;
     const double ctrlW = fullW - labelW;
 
-    double y = top - lm.gapS() + scroll;    // top edge of the next row
+    double y = top - lm.gapS() + scroll;  // top edge of the next row
     double startY = y;
-    auto next = [&](double h) { y -= h; return y; };
+    auto next = [&](double h) {
+        y -= h;
+        return y;
+    };
 
     auto add = [&](Widget w) { out.widgets.push_back(std::move(w)); };
     auto header = [&](int sec, const std::string& title) {
         double ry = next(lm.headerH() + lm.hPct(2));
-        Widget w{K::Header, "hdr:" + std::to_string(sec), UIRect{px + lm.wPct(8), ry, pw - lm.wPct(16), lm.headerH()}, title};
+        Widget w{K::Header, "hdr:" + std::to_string(sec), UIRect{px + lm.wPct(8), ry, pw - lm.wPct(16), lm.headerH()},
+                 title};
         w.on = !collapsed[sec];
         add(w);
         y -= lm.hPct(5);
@@ -68,8 +71,7 @@ RenderPanelLayout RenderPanelLayout::build(const LayoutMetrics& lm, const Render
     }
     if (header(Population, "Population")) {
         cycle("popMode", "Show", RenderSettings::populationModeName(s.populationMode));
-        if (s.populationMode == RenderSettings::PopulationMode::TopN)
-            slider("topN", "Top N", s.topN, 1, 100, 0);
+        if (s.populationMode == RenderSettings::PopulationMode::TopN) slider("topN", "Top N", s.topN, 1, 100, 0);
         slider("ghost", "Ghost opacity", s.ghostOpacity, 0.0, 1.0, 2);
         y -= lm.gapXS();
     }
@@ -77,11 +79,11 @@ RenderPanelLayout RenderPanelLayout::build(const LayoutMetrics& lm, const Render
         {
             double ry = next(step);
             add(Widget{K::Label, "deadHint", UIRect{x0, ry, fullW, rowH},
-                       s.fallenIsDead ? "Dead = fallen below fall height" : "Dead = scoring stopped (fall + Stop on fall, or idle)"});
+                       s.fallenIsDead ? "Dead = fallen below fall height"
+                                      : "Dead = scoring stopped (fall + Stop on fall, or idle)"});
         }
         cycle("deadMode", "Dead robots", RenderSettings::deadModeName(s.deadMode));
-        if (s.deadMode == RenderSettings::DeadMode::Fade)
-            slider("deadOp", "Dead opacity", s.deadOpacity, 0.0, 1.0, 2);
+        if (s.deadMode == RenderSettings::DeadMode::Fade) slider("deadOp", "Dead opacity", s.deadOpacity, 0.0, 1.0, 2);
         checkbox("deadTint", "Tint dead (grey-red)", s.deadTint);
         checkbox("deadDetails", "Hide dead joints/thrusters", s.deadHideDetails);
         checkbox("fallenDead", "Count fallen as dead", s.fallenIsDead);
@@ -125,4 +127,4 @@ RenderPanelLayout RenderPanelLayout::build(const LayoutMetrics& lm, const Render
     return out;
 }
 
-} // namespace mech
+}  // namespace mech

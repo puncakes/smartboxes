@@ -17,8 +17,7 @@ public:
 
 private:
     // member[i]: specie position of genomeList[i]; refined in place.
-    void speciateUntilConvergence(const std::vector<NEATGenome>& genomeList, std::vector<int>& member,
-                                  int specieCount);
+    void speciateUntilConvergence(const std::vector<NEATGenome>& genomeList, std::vector<int>& member, int specieCount);
 };
 
-} // namespace mech
+}  // namespace mech

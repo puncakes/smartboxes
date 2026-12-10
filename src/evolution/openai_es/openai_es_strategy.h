@@ -33,12 +33,12 @@ private:
     EvolutionConfig _cfg;
     int _in = 0, _out = 0, _hidden = 0, _paramDim = 0;
 
-    std::vector<double> _theta; // mean
-    std::vector<double> _m, _v; // Adam moments
+    std::vector<double> _theta;  // mean
+    std::vector<double> _m, _v;  // Adam moments
     int _adamStep = 0;
 
     std::vector<std::unique_ptr<MlpNetwork>> _population;
-    std::vector<std::vector<double>> _noise; // eps per individual
+    std::vector<std::vector<double>> _noise;  // eps per individual
     std::vector<double> _fitnesses;
 
     double _bestFitnessEver = -1e100;
@@ -49,4 +49,4 @@ private:
     double sampleGaussian();
 };
 
-} // namespace mech
+}  // namespace mech

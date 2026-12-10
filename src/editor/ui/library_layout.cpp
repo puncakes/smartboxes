@@ -5,7 +5,7 @@
 namespace mech {
 
 std::string LibraryLayout::lower(const std::string& s) {
-    std::string out=s;
+    std::string out = s;
     for (auto& ch : out) ch = std::tolower((unsigned char)ch);
     return out;
 }
@@ -16,7 +16,8 @@ bool LibraryLayout::matchesSearch(const LibraryItem& it, const std::string& qLow
     std::string desc = lower(it.description);
     std::string cat = lower(it.category);
     std::string id = lower(it.id);
-    return lbl.find(qLower)!=std::string::npos || desc.find(qLower)!=std::string::npos || cat.find(qLower)!=std::string::npos || id.find(qLower)!=std::string::npos;
+    return lbl.find(qLower) != std::string::npos || desc.find(qLower) != std::string::npos ||
+           cat.find(qLower) != std::string::npos || id.find(qLower) != std::string::npos;
 }
 
 UIRect LibraryLayout::searchFieldRect(const LayoutMetrics& lm) {
@@ -26,29 +27,29 @@ UIRect LibraryLayout::searchFieldRect(const LayoutMetrics& lm) {
     curY -= lm.gapXS();
     curY -= lm.gapM();
     curY -= lm.gapM() + lm.gapS();
-    return UIRect{px+lm.wPct(8), curY - lm.hPct(2), lm.leftPanelW()-lm.wPct(16), lm.hPct(18)};
+    return UIRect{px + lm.wPct(8), curY - lm.hPct(2), lm.leftPanelW() - lm.wPct(16), lm.hPct(18)};
 }
 
 UIRect LibraryLayout::clearButtonRect(const LayoutMetrics& lm, const UIRect& field) {
-    return UIRect{field.x+field.w - lm.wPct(18), field.y+lm.hPct(2), lm.wPct(14), lm.hPct(14)};
+    return UIRect{field.x + field.w - lm.wPct(18), field.y + lm.hPct(2), lm.wPct(14), lm.hPct(14)};
 }
 
-double LibraryLayout::contentHeight(const LayoutMetrics& lm,
-                                    const std::vector<LibraryCategory>& categories,
-                                    const std::unordered_map<std::string,bool>& collapsedMap,
+double LibraryLayout::contentHeight(const LayoutMetrics& lm, const std::vector<LibraryCategory>& categories,
+                                    const std::unordered_map<std::string, bool>& collapsedMap,
                                     const std::string& searchQuery) {
     std::string qLower = lower(searchQuery);
     double h = 0;
-    for (auto& cat : categories){
+    for (auto& cat : categories) {
         int visible = 0;
-        for (auto& it : cat.items) if (matchesSearch(it,qLower)) visible++;
-        if (visible==0) continue;
+        for (auto& it : cat.items)
+            if (matchesSearch(it, qLower)) visible++;
+        if (visible == 0) continue;
         h += lm.headerH() + lm.gapXS();
         bool isSearching = !searchQuery.empty();
         bool collapsed = false;
         auto itc = collapsedMap.find(cat.name);
         if (itc != collapsedMap.end()) collapsed = itc->second;
-        if (!collapsed || isSearching){
+        if (!collapsed || isSearching) {
             h += visible * (lm.itemH() + lm.gapS());
         }
         h += lm.gapXS();
@@ -56,11 +57,9 @@ double LibraryLayout::contentHeight(const LayoutMetrics& lm,
     return h;
 }
 
-LibraryLayout::Layout LibraryLayout::build(const LayoutMetrics& lm,
-                                           const std::vector<LibraryCategory>& categories,
-                                           const std::unordered_map<std::string,bool>& collapsedMap,
-                                           const std::string& searchQuery,
-                                           double scrollOffset) {
+LibraryLayout::Layout LibraryLayout::build(const LayoutMetrics& lm, const std::vector<LibraryCategory>& categories,
+                                           const std::unordered_map<std::string, bool>& collapsedMap,
+                                           const std::string& searchQuery, double scrollOffset) {
     Layout out;
     out.panelX = lm.leftPanelX0();
     out.panelW = lm.leftPanelW();
@@ -96,7 +95,8 @@ LibraryLayout::Layout LibraryLayout::build(const LayoutMetrics& lm,
 
     for (auto& cat : categories) {
         std::vector<const LibraryItem*> visibleItems;
-        for (auto& it : cat.items) if (matchesSearch(it, qLower)) visibleItems.push_back(&it);
+        for (auto& it : cat.items)
+            if (matchesSearch(it, qLower)) visibleItems.push_back(&it);
         if (visibleItems.empty()) continue;
 
         bool collapsed = false;
@@ -108,10 +108,11 @@ LibraryLayout::Layout LibraryLayout::build(const LayoutMetrics& lm,
         cl.name = cat.name;
         cl.collapsed = collapsed;
         // Rects hang down from curY (their top edge is at curY).
-        cl.headerRect = UIRect{out.panelX+lm.wPct(6), curY - lm.headerH(), out.panelW - lm.wPct(12), lm.headerH()};
+        cl.headerRect = UIRect{out.panelX + lm.wPct(6), curY - lm.headerH(), out.panelW - lm.wPct(12), lm.headerH()};
         // Only fully visible headers/rows are drawn and clickable, so nothing
         // overlaps the search field or the status bar while scrolling.
-        cl.headerVisible = (cl.headerRect.y >= out.contentBottomY && cl.headerRect.y + cl.headerRect.h <= out.contentTopY);
+        cl.headerVisible =
+            (cl.headerRect.y >= out.contentBottomY && cl.headerRect.y + cl.headerRect.h <= out.contentTopY);
         cl.items = visibleItems;
 
         curY -= lm.headerH() + lm.gapXS();
@@ -121,8 +122,8 @@ LibraryLayout::Layout LibraryLayout::build(const LayoutMetrics& lm,
             out.categories.push_back(std::move(cl));
             continue;
         }
-        for (size_t i=0;i<visibleItems.size();++i) {
-            UIRect row{out.panelX+lm.wPct(8), curY - lm.itemH(), out.panelW - lm.wPct(16), lm.itemH()};
+        for (size_t i = 0; i < visibleItems.size(); ++i) {
+            UIRect row{out.panelX + lm.wPct(8), curY - lm.itemH(), out.panelW - lm.wPct(16), lm.itemH()};
             bool rowVisible = (row.y >= out.contentBottomY && row.y + row.h <= out.contentTopY);
             cl.rowRects.push_back(row);
             cl.rowVisible.push_back(rowVisible);
@@ -144,10 +145,10 @@ LibraryLayout::Layout LibraryLayout::build(const LayoutMetrics& lm,
         if (thumbH < lm.hPct(10)) thumbH = lm.hPct(10);
         double thumbY = out.contentTopY - (out.scroll / out.maxScroll) * (out.visibleH - thumbH) - thumbH;
         if (out.maxScroll < 1e-6) thumbY = out.contentTopY - thumbH;
-        out.scrollbarThumb = UIRect{out.panelX+out.panelW - lm.wPct(3.5), thumbY, lm.wPct(1.8), thumbH};
+        out.scrollbarThumb = UIRect{out.panelX + out.panelW - lm.wPct(3.5), thumbY, lm.wPct(1.8), thumbH};
     }
 
     return out;
 }
 
-} // namespace mech
+}  // namespace mech

@@ -16,14 +16,16 @@ constexpr const char* kFormat = "neuralmech-terrain";
 constexpr int kVersion = 1;
 const char* kGenNames[kTerrainGenTypeCount] = {"flat", "hills", "stairs", "gaps", "rubble", "slope", "mixed"};
 
-void setErr(std::string* err, const std::string& m) { if (err) *err = m; }
+void setErr(std::string* err, const std::string& m) {
+    if (err) *err = m;
+}
 
 // Axis-aligned half extents of a rotated box.
 Vec2 boxHalfExtents(const TerrainObstacle& o) {
     const double c = std::fabs(std::cos(o.angle)), s = std::fabs(std::sin(o.angle));
     return Vec2(c * o.w * 0.5 + s * o.h * 0.5, s * o.w * 0.5 + c * o.h * 0.5);
 }
-} // namespace
+}  // namespace
 
 const char* terrainGenTypeName(TerrainGenType t) {
     int i = (int)t;
@@ -34,7 +36,10 @@ bool terrainGenTypeFromString(const std::string& s, TerrainGenType& out) {
     std::string l = s;
     std::transform(l.begin(), l.end(), l.begin(), [](unsigned char c) { return (char)std::tolower(c); });
     for (int i = 0; i < kTerrainGenTypeCount; ++i)
-        if (l == kGenNames[i]) { out = (TerrainGenType)i; return true; }
+        if (l == kGenNames[i]) {
+            out = (TerrainGenType)i;
+            return true;
+        }
     return false;
 }
 
@@ -43,8 +48,8 @@ TerrainDesign TerrainDesign::flatDefault() {
     t.name = "Flat";
     TerrainSurface s;
     s.friction = 0.95;
-    s.points = {Vec2(-20.0, kLegacyGroundTop - 1.0), Vec2(-20.0, kLegacyGroundTop),
-                Vec2(20.0, kLegacyGroundTop), Vec2(20.0, kLegacyGroundTop - 1.0)};
+    s.points = {Vec2(-20.0, kLegacyGroundTop - 1.0), Vec2(-20.0, kLegacyGroundTop), Vec2(20.0, kLegacyGroundTop),
+                Vec2(20.0, kLegacyGroundTop - 1.0)};
     t.surfaces.push_back(std::move(s));
     t.killY = kLegacyGroundTop - 5.0;
     return t;
@@ -59,8 +64,10 @@ double TerrainDesign::heightAt(double x) const {
             const double lo = std::min(a.x, b.x), hi = std::max(a.x, b.x);
             if (x < lo - 1e-9 || x > hi + 1e-9) continue;
             double y;
-            if (hi - lo < 1e-9) y = std::max(a.y, b.y);
-            else y = a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x);
+            if (hi - lo < 1e-9)
+                y = std::max(a.y, b.y);
+            else
+                y = a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x);
             best = std::max(best, y);
         }
     }
@@ -88,13 +95,19 @@ void TerrainDesign::extentX(double& minX, double& maxX) const {
     minX = std::numeric_limits<double>::infinity();
     maxX = -minX;
     for (const auto& s : surfaces)
-        for (const auto& p : s.points) { minX = std::min(minX, p.x); maxX = std::max(maxX, p.x); }
+        for (const auto& p : s.points) {
+            minX = std::min(minX, p.x);
+            maxX = std::max(maxX, p.x);
+        }
     for (const auto& o : obstacles) {
         Vec2 he = boxHalfExtents(o);
         minX = std::min(minX, o.pos.x - he.x);
         maxX = std::max(maxX, o.pos.x + he.x);
     }
-    if (!std::isfinite(minX)) { minX = -20.0; maxX = 20.0; }
+    if (!std::isfinite(minX)) {
+        minX = -20.0;
+        maxX = 20.0;
+    }
 }
 
 Vec2 TerrainDesign::spawnOffset(const RobotDesign& design) const {
@@ -127,9 +140,12 @@ void TerrainDesign::mirrorX(double about) {
     auto mx = [about](double x) { return 2.0 * about - x; };
     for (auto& s : surfaces) {
         for (auto& p : s.points) p.x = mx(p.x);
-        std::reverse(s.points.begin(), s.points.end());   // keep polylines left to right
+        std::reverse(s.points.begin(), s.points.end());  // keep polylines left to right
     }
-    for (auto& o : obstacles) { o.pos.x = mx(o.pos.x); o.angle = -o.angle; }
+    for (auto& o : obstacles) {
+        o.pos.x = mx(o.pos.x);
+        o.angle = -o.angle;
+    }
     spawnX = mx(spawnX);
     if (hasFinish()) finishX = mx(finishX);
 }
@@ -166,16 +182,15 @@ std::string TerrainDesign::toJson() const {
     for (size_t i = 0; i < surfaces.size(); ++i) {
         const auto& s = surfaces[i];
         o << "    {\"friction\": " << s.friction << ", \"points\": [";
-        for (size_t k = 0; k < s.points.size(); ++k)
-            o << (k ? ", " : "") << s.points[k].x << ", " << s.points[k].y;
+        for (size_t k = 0; k < s.points.size(); ++k) o << (k ? ", " : "") << s.points[k].x << ", " << s.points[k].y;
         o << "]}" << (i + 1 < surfaces.size() ? "," : "") << "\n";
     }
     o << "  ],\n  \"obstacles\": [\n";
     for (size_t i = 0; i < obstacles.size(); ++i) {
         const auto& b = obstacles[i];
-        o << "    {\"x\": " << b.pos.x << ", \"y\": " << b.pos.y << ", \"angle\": " << b.angle
-          << ", \"w\": " << b.w << ", \"h\": " << b.h << ", \"friction\": " << b.friction << "}"
-          << (i + 1 < obstacles.size() ? "," : "") << "\n";
+        o << "    {\"x\": " << b.pos.x << ", \"y\": " << b.pos.y << ", \"angle\": " << b.angle << ", \"w\": " << b.w
+          << ", \"h\": " << b.h << ", \"friction\": " << b.friction << "}" << (i + 1 < obstacles.size() ? "," : "")
+          << "\n";
     }
     o << "  ]\n}\n";
     return o.str();
@@ -183,7 +198,10 @@ std::string TerrainDesign::toJson() const {
 
 bool TerrainDesign::fromJson(const std::string& text, std::string* err) {
     using namespace json;
-    if (extractValue(text, "format") != kFormat) { setErr(err, "not a NeuralMech terrain file"); return false; }
+    if (extractValue(text, "format") != kFormat) {
+        setErr(err, "not a NeuralMech terrain file");
+        return false;
+    }
     const int version = toInt(extractValue(text, "version"), 0);
     if (version < 1 || version > kVersion) {
         setErr(err, "unsupported terrain file version " + std::to_string(version));
@@ -229,7 +247,10 @@ bool TerrainDesign::fromJson(const std::string& text, std::string* err) {
         t.regenerate();
         if (!keepName.empty()) t.name = keepName;
     }
-    if (t.surfaces.empty() && t.obstacles.empty()) { setErr(err, "terrain has no geometry"); return false; }
+    if (t.surfaces.empty() && t.obstacles.empty()) {
+        setErr(err, "terrain has no geometry");
+        return false;
+    }
     if (t.name.empty()) t.name = "Terrain";
     *this = std::move(t);
     return true;
@@ -237,9 +258,15 @@ bool TerrainDesign::fromJson(const std::string& text, std::string* err) {
 
 bool TerrainDesign::saveToFile(const std::string& path, std::string* err) const {
     std::ofstream f(path);
-    if (!f) { setErr(err, "cannot open " + path + " for writing"); return false; }
+    if (!f) {
+        setErr(err, "cannot open " + path + " for writing");
+        return false;
+    }
     f << toJson();
-    if (!f.good()) { setErr(err, "write failed for " + path); return false; }
+    if (!f.good()) {
+        setErr(err, "write failed for " + path);
+        return false;
+    }
     return true;
 }
 
@@ -255,4 +282,4 @@ bool TerrainDesign::loadFromFile(const std::string& path, std::string* err) {
     return false;
 }
 
-} // namespace mech
+}  // namespace mech

@@ -10,16 +10,12 @@ public:
     explicit NeatNetworkAdapter(NEATGenome&& g) : _genome(std::move(g)) {}
     explicit NeatNetworkAdapter(const NEATGenome& g) : _genome(g) {}
 
-    std::vector<double> compute(const std::vector<double>& input) override {
-        return _genome.compute(input);
-    }
+    std::vector<double> compute(const std::vector<double>& input) override { return _genome.compute(input); }
 
     void setFitness(double f) override { _genome.setFitness(f); }
     double fitness() const override { return _genome.fitness; }
 
-    std::unique_ptr<INetwork> clone() const override {
-        return std::make_unique<NeatNetworkAdapter>(_genome);
-    }
+    std::unique_ptr<INetwork> clone() const override { return std::make_unique<NeatNetworkAdapter>(_genome); }
 
     int inputCount() const override { return _genome.inputCount; }
     int outputCount() const override { return _genome.outputCount; }
@@ -32,4 +28,4 @@ private:
     NEATGenome _genome;
 };
 
-} // namespace mech
+}  // namespace mech

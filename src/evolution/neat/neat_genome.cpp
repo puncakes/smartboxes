@@ -28,28 +28,25 @@ static std::recursive_mutex& innovationMutex() {
 // the first match, i.e. the same index a front-to-back linear scan would.
 int NEATGenome::findNodeByInnovation(int innovationIndex) const {
     auto it = std::lower_bound(nodeList.begin(), nodeList.end(), innovationIndex,
-        [](const NodeGene& n, int id) { return n.innovationIndex < id; });
+                               [](const NodeGene& n, int id) { return n.innovationIndex < id; });
     if (it == nodeList.end() || it->innovationIndex != innovationIndex) return -1;
     return (int)(it - nodeList.begin());
 }
 
 int NEATGenome::findConnectionByInnovation(int innovationIndex) const {
     auto it = std::lower_bound(connectionList.begin(), connectionList.end(), innovationIndex,
-        [](const ConnectionGene& c, int id) { return c.innovationIndex < id; });
+                               [](const ConnectionGene& c, int id) { return c.innovationIndex < id; });
     if (it == connectionList.end() || it->innovationIndex != innovationIndex) return -1;
     return (int)(it - connectionList.begin());
 }
 
 // ---------- constructors ----------
-NEATGenome::NEATGenome(int numInputs, int numOutputs)
-    : inputCount(numInputs), outputCount(numOutputs) {
+NEATGenome::NEATGenome(int numInputs, int numOutputs) : inputCount(numInputs), outputCount(numOutputs) {
     initialize();
 }
 
-NEATGenome::NEATGenome(std::vector<NodeGene> nodes, std::vector<ConnectionGene> conns,
-                       int numInputs, int numOutputs)
-    : inputCount(numInputs), outputCount(numOutputs),
-      nodeList(std::move(nodes)), connectionList(std::move(conns)),
+NEATGenome::NEATGenome(std::vector<NodeGene> nodes, std::vector<ConnectionGene> conns, int numInputs, int numOutputs)
+    : inputCount(numInputs), outputCount(numOutputs), nodeList(std::move(nodes)), connectionList(std::move(conns)),
       _compiledDirty(true) {
     std::sort(nodeList.begin(), nodeList.end());
     std::sort(connectionList.begin(), connectionList.end());
@@ -160,15 +157,13 @@ void NEATGenome::createNetworkLayers() {
 
     int depthSize = inputCount + BiasCount;
     for (int i = 0; i < depthSize; i++) {
-        if (i >= 0 && i < (int)nodeList.size())
-            findDepth(depths, state, i, 0);
+        if (i >= 0 && i < (int)nodeList.size()) findDepth(depths, state, i, 0);
     }
 
     networkLayers.clear();
     for (size_t i = 0; i < nodeList.size(); i++) {
         int d = depths[i];
-        if (d >= (int)networkLayers.size())
-            networkLayers.resize(d + 1);
+        if (d >= (int)networkLayers.size()) networkLayers.resize(d + 1);
         networkLayers[d].nodeIndices.push_back((int)i);
     }
 }
@@ -177,10 +172,10 @@ void NEATGenome::findDepth(std::vector<int>& depths, std::vector<int>& state, in
     // bounds guard
     if (nodeIdx < 0 || nodeIdx >= (int)nodeList.size()) return;
 
-    if (state[nodeIdx] == 2) return;   // already fully processed
-    if (state[nodeIdx] == 1) return;   // cycle detected — stop recursing
+    if (state[nodeIdx] == 2) return;  // already fully processed
+    if (state[nodeIdx] == 1) return;  // cycle detected — stop recursing
 
-    state[nodeIdx] = 1;                // mark as visiting
+    state[nodeIdx] = 1;  // mark as visiting
 
     if (depth > depths[nodeIdx]) depths[nodeIdx] = depth;
 
@@ -190,11 +185,10 @@ void NEATGenome::findDepth(std::vector<int>& depths, std::vector<int>& state, in
         if (connPos < 0) continue;
         int destInnovation = connectionList[connPos].destInnovationIndex;
         int destIdx = findNodeByInnovation(destInnovation);
-        if (destIdx >= 0)
-            findDepth(depths, state, destIdx, depth + 1);
+        if (destIdx >= 0) findDepth(depths, state, destIdx, depth + 1);
     }
 
-    state[nodeIdx] = 2;                // done
+    state[nodeIdx] = 2;  // done
 }
 
 // ---------- compiled network ----------
@@ -217,7 +211,10 @@ void NEATGenome::buildCompiledNetwork() {
                 if (node.type == NodeType::Input) {
                     int inputIdx = -1;
                     for (int i = 0; i < inputCount; ++i)
-                        if (nodeList[i].innovationIndex == node.innovationIndex) { inputIdx = i; break; }
+                        if (nodeList[i].innovationIndex == node.innovationIndex) {
+                            inputIdx = i;
+                            break;
+                        }
                     _evalSteps.push_back({nodeIdx, kInput, inputIdx, 0});
                 } else {
                     _evalSteps.push_back({nodeIdx, kConst1, 0, 0});
@@ -253,8 +250,7 @@ void NEATGenome::buildCompiledNetwork() {
 }
 
 std::vector<double> NEATGenome::compute(const std::vector<double>& input) const {
-    if (_compiledDirty)
-        const_cast<NEATGenome*>(this)->buildCompiledNetwork();
+    if (_compiledDirty) const_cast<NEATGenome*>(this)->buildCompiledNetwork();
 
     auto& activation = _activationBuf;
     activation.assign(nodeList.size(), 0.0);
@@ -265,12 +261,8 @@ std::vector<double> NEATGenome::compute(const std::vector<double>& input) const 
 
     for (const EvalStep& st : _evalSteps) {
         switch (st.kind) {
-            case kInput:
-                act[st.nodeIdx] = (st.arg >= 0 && st.arg < nInput) ? input[st.arg] : 0.0;
-                break;
-            case kConst1:
-                act[st.nodeIdx] = 1.0;
-                break;
+            case kInput: act[st.nodeIdx] = (st.arg >= 0 && st.arg < nInput) ? input[st.arg] : 0.0; break;
+            case kConst1: act[st.nodeIdx] = 1.0; break;
             default: {
                 double sum = 0.0;
                 for (int e = st.arg; e < st.end; ++e) sum += act[src[e]] * w[e];
@@ -290,16 +282,15 @@ std::vector<double> NEATGenome::compute(const std::vector<double>& input) const 
 // ---------- mutation ----------
 void NEATGenome::randomize() {
     double limit = std::sqrt(6.0 / std::max(1, inputCount + outputCount));
-    for (auto& cg : connectionList)
-        cg.weight = (rng.nextDouble() * 2.0 - 1.0) * limit;
+    for (auto& cg : connectionList) cg.weight = (rng.nextDouble() * 2.0 - 1.0) * limit;
     _compiledDirty = true;
 }
 
 bool NEATGenome::mutateWeights() {
     bool mutated = false;
     for (auto& cg : connectionList) {
-        if (rng.nextDouble() < 0.2) { // PerturbChance
-            cg.weight += ((rng.nextDouble() * 2.0) - 1.0) * 0.2; // PerturbAmount
+        if (rng.nextDouble() < 0.2) {  // PerturbChance
+            cg.weight += ((rng.nextDouble() * 2.0) - 1.0) * 0.2;  // PerturbAmount
             mutated = true;
         }
     }
@@ -349,7 +340,8 @@ bool NEATGenome::mutateAddNode() {
 
     NodeGene n = createNodeGene(nodeInnovationId, NodeType::Hidden);
     ConnectionGene c1(connectionToReplace.srcInnovationIndex, nodeInnovationId, 1.0, true, srcInnovationId);
-    ConnectionGene c2(nodeInnovationId, connectionToReplace.destInnovationIndex, connectionToReplace.weight, true, destInnovationId);
+    ConnectionGene c2(nodeInnovationId, connectionToReplace.destInnovationIndex, connectionToReplace.weight, true,
+                      destInnovationId);
 
     auto insertNode = [&](NodeGene& ng) {
         auto it = std::lower_bound(nodeList.begin(), nodeList.end(), ng);
@@ -370,19 +362,17 @@ bool NEATGenome::mutateAddNode() {
     int c1Idx = findConnectionByInnovation(srcInnovationId);
 
     if (srcIdx >= 0) {
-        nodeList[srcIdx].outputConnections.erase(
-            std::remove(nodeList[srcIdx].outputConnections.begin(),
-                        nodeList[srcIdx].outputConnections.end(),
-                        connectionToReplace.innovationIndex),
-            nodeList[srcIdx].outputConnections.end());
+        nodeList[srcIdx].outputConnections.erase(std::remove(nodeList[srcIdx].outputConnections.begin(),
+                                                             nodeList[srcIdx].outputConnections.end(),
+                                                             connectionToReplace.innovationIndex),
+                                                 nodeList[srcIdx].outputConnections.end());
         nodeList[srcIdx].outputConnections.push_back(c1.innovationIndex);
     }
     if (destIdx >= 0) {
-        nodeList[destIdx].inputConnections.erase(
-            std::remove(nodeList[destIdx].inputConnections.begin(),
-                        nodeList[destIdx].inputConnections.end(),
-                        connectionToReplace.innovationIndex),
-            nodeList[destIdx].inputConnections.end());
+        nodeList[destIdx].inputConnections.erase(std::remove(nodeList[destIdx].inputConnections.begin(),
+                                                             nodeList[destIdx].inputConnections.end(),
+                                                             connectionToReplace.innovationIndex),
+                                                 nodeList[destIdx].inputConnections.end());
         nodeList[destIdx].inputConnections.push_back(c2.innovationIndex);
     }
     if (newIdx >= 0 && c1Idx >= 0) {
@@ -391,7 +381,8 @@ bool NEATGenome::mutateAddNode() {
     }
 
     if (recordHistory) {
-        NodeGeneRecord ngr{nodeInnovationId, connectionToReplace.srcInnovationIndex, connectionToReplace.destInnovationIndex};
+        NodeGeneRecord ngr{nodeInnovationId, connectionToReplace.srcInnovationIndex,
+                           connectionToReplace.destInnovationIndex};
         NodeHistory[connectionToReplace.innovationIndex] = ngr;
     }
 
@@ -422,7 +413,10 @@ bool NEATGenome::mutateAddConnection() {
             int connIndex = cit->second;
             bool exists = false;
             for (int oc : srcNode.outputConnections)
-                if (oc == connIndex) { exists = true; break; }
+                if (oc == connIndex) {
+                    exists = true;
+                    break;
+                }
             bool cyclic = isConnectionCyclic(srcNode.innovationIndex, destNode.innovationIndex);
             if (exists || cyclic) continue;
         }
@@ -440,14 +434,14 @@ bool NEATGenome::mutateCreateConnection(NodeGene& srcNode, NodeGene& destNode) {
     ConnectionGene cg;
     auto cit = ConnectionHistory.find(key);
     if (cit != ConnectionHistory.end()) {
-        cg = ConnectionGene{srcNode.innovationIndex, destNode.innovationIndex,
-                            (rng.nextDouble() * 2.0 - 1.0) * limit, true, cit->second};
+        cg = ConnectionGene{srcNode.innovationIndex, destNode.innovationIndex, (rng.nextDouble() * 2.0 - 1.0) * limit,
+                            true, cit->second};
         auto it = std::lower_bound(connectionList.begin(), connectionList.end(), cg);
         connectionList.insert(it, cg);
     } else {
         int newInnovationId = CurrentInnovation++;
-        cg = ConnectionGene{srcNode.innovationIndex, destNode.innovationIndex,
-                            (rng.nextDouble() * 2.0 - 1.0) * limit, true, newInnovationId};
+        cg = ConnectionGene{srcNode.innovationIndex, destNode.innovationIndex, (rng.nextDouble() * 2.0 - 1.0) * limit,
+                            true, newInnovationId};
         connectionList.push_back(cg);
         ConnectionHistory[key] = newInnovationId;
     }
@@ -472,7 +466,8 @@ bool NEATGenome::isConnectionCyclic(int srcNodeId, int destNodeId) const {
     }
 
     while (!workStack.empty()) {
-        int currNodeId = workStack.top(); workStack.pop();
+        int currNodeId = workStack.top();
+        workStack.pop();
         if (currNodeId < 0) continue;
         if (visited.count(currNodeId)) continue;
         if (currNodeId == destNodeId) return true;
@@ -481,8 +476,7 @@ bool NEATGenome::isConnectionCyclic(int srcNodeId, int destNodeId) const {
         if (cIdx < 0) continue;
         for (int ConnId : nodeList[cIdx].inputConnections) {
             int cPos = findConnectionByInnovation(ConnId);
-            if (cPos >= 0)
-                workStack.push(connectionList[cPos].srcInnovationIndex);
+            if (cPos >= 0) workStack.push(connectionList[cPos].srcInnovationIndex);
         }
     }
     return false;
@@ -498,24 +492,20 @@ bool NEATGenome::mutateRemoveConnection() {
     int srcIdx = findNodeByInnovation(connectionToDelete.srcInnovationIndex);
     int destIdx = findNodeByInnovation(connectionToDelete.destInnovationIndex);
     if (srcIdx >= 0) {
-        nodeList[srcIdx].outputConnections.erase(
-            std::remove(nodeList[srcIdx].outputConnections.begin(),
-                        nodeList[srcIdx].outputConnections.end(),
-                        connectionToDelete.innovationIndex),
-            nodeList[srcIdx].outputConnections.end());
-        if (isNeuronRedundant(nodeList[srcIdx]))
-            nodeList.erase(nodeList.begin() + srcIdx);
+        nodeList[srcIdx].outputConnections.erase(std::remove(nodeList[srcIdx].outputConnections.begin(),
+                                                             nodeList[srcIdx].outputConnections.end(),
+                                                             connectionToDelete.innovationIndex),
+                                                 nodeList[srcIdx].outputConnections.end());
+        if (isNeuronRedundant(nodeList[srcIdx])) nodeList.erase(nodeList.begin() + srcIdx);
     }
     if (destIdx >= 0) {
         destIdx = findNodeByInnovation(connectionToDelete.destInnovationIndex);
         if (destIdx >= 0) {
-            nodeList[destIdx].inputConnections.erase(
-                std::remove(nodeList[destIdx].inputConnections.begin(),
-                            nodeList[destIdx].inputConnections.end(),
-                            connectionToDelete.innovationIndex),
-                nodeList[destIdx].inputConnections.end());
-            if (srcIdx != destIdx && isNeuronRedundant(nodeList[destIdx]))
-                nodeList.erase(nodeList.begin() + destIdx);
+            nodeList[destIdx].inputConnections.erase(std::remove(nodeList[destIdx].inputConnections.begin(),
+                                                                 nodeList[destIdx].inputConnections.end(),
+                                                                 connectionToDelete.innovationIndex),
+                                                     nodeList[destIdx].inputConnections.end());
+            if (srcIdx != destIdx && isNeuronRedundant(nodeList[destIdx])) nodeList.erase(nodeList.begin() + destIdx);
         }
     }
     return true;
@@ -530,8 +520,7 @@ bool NEATGenome::mutateRemoveNode() {
     // collect removable hidden nodes
     std::vector<int> removable;
     for (size_t i = 0; i < nodeList.size(); i++) {
-        if (nodeList[i].type == NodeType::Hidden &&
-            nodeList[i].inputConnections.empty() &&
+        if (nodeList[i].type == NodeType::Hidden && nodeList[i].inputConnections.empty() &&
             nodeList[i].outputConnections.empty()) {
             removable.push_back((int)i);
         }
@@ -556,14 +545,14 @@ void NEATGenome::mutate(double /*mutationChance*/, double stagnationFactor) {
     double addNodeBias = 0.02 * stagnationFactor;
     double addConnBias = 0.05 * stagnationFactor;
 
-    struct Choice { double prob; MutationType type; };
+    struct Choice {
+        double prob;
+        MutationType type;
+    };
     // Base probabilities
     Choice choices[5] = {
-        { 0.40, MutationType::ModifyWeights },
-        { 0.20, MutationType::AddNode },
-        { 0.20, MutationType::AddConnection },
-        { 0.10, MutationType::RemoveConnection },
-        { 0.10, MutationType::RemoveNode },
+        {0.40, MutationType::ModifyWeights},    {0.20, MutationType::AddNode},    {0.20, MutationType::AddConnection},
+        {0.10, MutationType::RemoveConnection}, {0.10, MutationType::RemoveNode},
     };
 
     // Boost AddNode/AddConnection when stagnating, shave ModifyWeights accordingly
@@ -581,7 +570,10 @@ void NEATGenome::mutate(double /*mutationChance*/, double stagnationFactor) {
     double running = 0.0;
     for (auto& c : choices) {
         running += c.prob;
-        if (pick <= running) { chosen = c.type; break; }
+        if (pick <= running) {
+            chosen = c.type;
+            break;
+        }
     }
 
     bool structureChange = true;
@@ -591,23 +583,14 @@ void NEATGenome::mutate(double /*mutationChance*/, double stagnationFactor) {
             mutateWeights();
             structureChange = false;
             break;
-        case MutationType::AddNode:
-            mutateAddNode();
-            break;
-        case MutationType::AddConnection:
-            mutateAddConnection();
-            break;
-        case MutationType::RemoveConnection:
-            mutateRemoveConnection();
-            break;
-        case MutationType::RemoveNode:
-            mutateRemoveNode();
-            break;
+        case MutationType::AddNode: mutateAddNode(); break;
+        case MutationType::AddConnection: mutateAddConnection(); break;
+        case MutationType::RemoveConnection: mutateRemoveConnection(); break;
+        case MutationType::RemoveNode: mutateRemoveNode(); break;
     }
 
     if (structureChange) createNetworkLayers();
-    _compiledDirty = true; // the compiled network caches weights too
-
+    _compiledDirty = true;  // the compiled network caches weights too
 }
 
 // ---------- crossover ----------
@@ -643,7 +626,8 @@ NEATGenome NEATGenome::createOffspring(const NEATGenome& parent) const {
             i2++;
         } else if (fitter.connectionList[i1].innovationIndex == lessFit.connectionList[i2].innovationIndex) {
             items.push_back({CorrelationItem::Match, &fitter.connectionList[i1], &lessFit.connectionList[i2]});
-            i1++; i2++;
+            i1++;
+            i2++;
         } else {
             items.push_back({CorrelationItem::Disjoint, &fitter.connectionList[i1], nullptr});
             i1++;
@@ -666,13 +650,13 @@ NEATGenome NEATGenome::createOffspring(const NEATGenome& parent) const {
         if (!nodeDict.count(cg->srcInnovationIndex)) {
             int idx = fitter.findNodeByInnovation(cg->srcInnovationIndex);
             if (idx < 0) idx = lessFit.findNodeByInnovation(cg->srcInnovationIndex);
-            if (idx < 0) return false; // dangling src
+            if (idx < 0) return false;  // dangling src
             nodeDict[cg->srcInnovationIndex] = fitter.nodeList[idx];
         }
         if (!nodeDict.count(cg->destInnovationIndex)) {
             int idx = fitter.findNodeByInnovation(cg->destInnovationIndex);
             if (idx < 0) idx = lessFit.findNodeByInnovation(cg->destInnovationIndex);
-            if (idx < 0) return false; // dangling dest
+            if (idx < 0) return false;  // dangling dest
             nodeDict[cg->destInnovationIndex] = fitter.nodeList[idx];
         }
 
@@ -711,9 +695,8 @@ NEATGenome NEATGenome::createOffspring(const NEATGenome& parent) const {
 std::vector<NEATGenome::PositionEntry> NEATGenome::getPosition() const {
     std::vector<PositionEntry> pos;
     pos.reserve(connectionList.size());
-    for (const auto& cg : connectionList)
-        pos.push_back({cg.innovationIndex, cg.weight});
+    for (const auto& cg : connectionList) pos.push_back({cg.innovationIndex, cg.weight});
     return pos;
 }
 
-} // namespace mech
+}  // namespace mech

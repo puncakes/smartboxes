@@ -9,15 +9,17 @@ namespace mech {
 
 namespace {
 #ifdef __APPLE__
-constexpr int kCmdMod = GLFW_MOD_SUPER;   // Cmd+A/C/X/V, Cmd+Left/Right = Home/End
-constexpr int kWordMod = GLFW_MOD_ALT;    // Alt+Left/Right, Alt+Backspace
+constexpr int kCmdMod = GLFW_MOD_SUPER;  // Cmd+A/C/X/V, Cmd+Left/Right = Home/End
+constexpr int kWordMod = GLFW_MOD_ALT;  // Alt+Left/Right, Alt+Backspace
 #else
 constexpr int kCmdMod = GLFW_MOD_CONTROL;
 constexpr int kWordMod = GLFW_MOD_CONTROL;
 #endif
 
-bool isWordChar(char c) { return std::isalnum((unsigned char)c) || c == '_' || c == '.'; }
-} // namespace
+bool isWordChar(char c) {
+    return std::isalnum((unsigned char)c) || c == '_' || c == '.';
+}
+}  // namespace
 
 // ---------------------------------------------------------------------------
 // State
@@ -74,7 +76,8 @@ bool TextEdit::accepts(char c) const {
 
 void TextEdit::insert(const std::string& s) {
     std::string clean;
-    for (char c : s) if (accepts(c)) clean.push_back(c);
+    for (char c : s)
+        if (accepts(c)) clean.push_back(c);
     if (clean.empty()) return;
     deleteSelection();
     text.insert(cursor, clean);
@@ -83,7 +86,9 @@ void TextEdit::insert(const std::string& s) {
     touch();
 }
 
-void TextEdit::touch() { lastInputTime = glfwGetTime(); }
+void TextEdit::touch() {
+    lastInputTime = glfwGetTime();
+}
 
 void TextEdit::moveTo(int pos, bool extend) {
     cursor = std::clamp(pos, 0, (int)text.size());
@@ -115,23 +120,31 @@ TextKeyResult TextEdit::handleKey(GLFWwindow* window, int key, int mods) {
     switch (key) {
         case GLFW_KEY_ENTER:
         case GLFW_KEY_KP_ENTER: return TextKeyResult::Commit;
-        case GLFW_KEY_ESCAPE:   return TextKeyResult::Cancel;
-        case GLFW_KEY_TAB:      return shift ? TextKeyResult::TabPrev : TextKeyResult::TabNext;
+        case GLFW_KEY_ESCAPE: return TextKeyResult::Cancel;
+        case GLFW_KEY_TAB: return shift ? TextKeyResult::TabPrev : TextKeyResult::TabNext;
 
         case GLFW_KEY_LEFT:
-            if (cmd && !word) moveTo(0, shift);
-            else if (word) moveTo(wordLeft(cursor), shift);
-            else if (hasSelection() && !shift) moveTo(selStart(), false);
-            else moveTo(cursor - 1, shift);
+            if (cmd && !word)
+                moveTo(0, shift);
+            else if (word)
+                moveTo(wordLeft(cursor), shift);
+            else if (hasSelection() && !shift)
+                moveTo(selStart(), false);
+            else
+                moveTo(cursor - 1, shift);
             return TextKeyResult::None;
         case GLFW_KEY_RIGHT:
-            if (cmd && !word) moveTo((int)text.size(), shift);
-            else if (word) moveTo(wordRight(cursor), shift);
-            else if (hasSelection() && !shift) moveTo(selEnd(), false);
-            else moveTo(cursor + 1, shift);
+            if (cmd && !word)
+                moveTo((int)text.size(), shift);
+            else if (word)
+                moveTo(wordRight(cursor), shift);
+            else if (hasSelection() && !shift)
+                moveTo(selEnd(), false);
+            else
+                moveTo(cursor + 1, shift);
             return TextKeyResult::None;
         case GLFW_KEY_HOME: moveTo(0, shift); return TextKeyResult::None;
-        case GLFW_KEY_END:  moveTo((int)text.size(), shift); return TextKeyResult::None;
+        case GLFW_KEY_END: moveTo((int)text.size(), shift); return TextKeyResult::None;
 
         case GLFW_KEY_BACKSPACE:
             if (!hasSelection()) {
@@ -154,7 +167,10 @@ TextKeyResult TextEdit::handleKey(GLFWwindow* window, int key, int mods) {
 
     if (cmd) {
         switch (key) {
-            case GLFW_KEY_A: selectAll(); touch(); return TextKeyResult::None;
+            case GLFW_KEY_A:
+                selectAll();
+                touch();
+                return TextKeyResult::None;
             case GLFW_KEY_C:
                 if (hasSelection() && window) glfwSetClipboardString(window, selectedText().c_str());
                 return TextKeyResult::None;
@@ -191,7 +207,7 @@ int TextEdit::indexAtX(const UIRect& r, double mx, double scale) const {
 void TextEdit::mouseDown(const UIRect& r, double mx, double scale, bool shift) {
     double now = glfwGetTime();
     bool dbl = lastClickTime >= 0 && now - lastClickTime < 0.35;
-    lastClickTime = dbl ? -1.0 : now;   // a third click starts over
+    lastClickTime = dbl ? -1.0 : now;  // a third click starts over
     if (dbl) {
         selectAll();
         dragging = false;
@@ -211,8 +227,17 @@ struct ExprParser {
     size_t i = 0;
     bool ok = true;
 
-    void ws() { while (i < s.size() && s[i] == ' ') ++i; }
-    bool eat(char c) { ws(); if (i < s.size() && s[i] == c) { ++i; return true; } return false; }
+    void ws() {
+        while (i < s.size() && s[i] == ' ') ++i;
+    }
+    bool eat(char c) {
+        ws();
+        if (i < s.size() && s[i] == c) {
+            ++i;
+            return true;
+        }
+        return false;
+    }
 
     double primary() {
         ws();
@@ -226,30 +251,39 @@ struct ExprParser {
         const char* start = s.c_str() + i;
         char* end = nullptr;
         double v = std::strtod(start, &end);
-        if (end == start) { ok = false; return 0; }
+        if (end == start) {
+            ok = false;
+            return 0;
+        }
         i += (size_t)(end - start);
         return v;
     }
     double term() {
         double v = primary();
         while (ok) {
-            if (eat('*')) v *= primary();
-            else if (eat('/')) v /= primary();
-            else break;
+            if (eat('*'))
+                v *= primary();
+            else if (eat('/'))
+                v /= primary();
+            else
+                break;
         }
         return v;
     }
     double expr() {
         double v = term();
         while (ok) {
-            if (eat('+')) v += term();
-            else if (eat('-')) v -= term();
-            else break;
+            if (eat('+'))
+                v += term();
+            else if (eat('-'))
+                v -= term();
+            else
+                break;
         }
         return v;
     }
 };
-} // namespace
+}  // namespace
 
 bool evalNumber(const std::string& s, double& out) {
     ExprParser p{s};
@@ -260,4 +294,4 @@ bool evalNumber(const std::string& s, double& out) {
     return true;
 }
 
-} // namespace mech
+}  // namespace mech

@@ -36,4 +36,4 @@ bool DesignHistory::redo(std::string& out) {
     return true;
 }
 
-} // namespace mech
+}  // namespace mech

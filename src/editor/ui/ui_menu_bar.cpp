@@ -8,20 +8,29 @@
 namespace mech {
 
 namespace {
-struct MenuDef { OpenMenu id; const char* label; double widthPct; }; // width: wPct(widthPct)
+struct MenuDef {
+    OpenMenu id;
+    const char* label;
+    double widthPct;
+};  // width: wPct(widthPct)
 const MenuDef kMenus[] = {
-    {OpenMenu::File,     "File",     38},
-    {OpenMenu::Edit,     "Edit",     38},
-    {OpenMenu::Simulate, "Simulate", 62},
-    {OpenMenu::View,     "View",     38},
-    {OpenMenu::Terrain,  "Terrain",  52},
+    {OpenMenu::File, "File", 38}, {OpenMenu::Edit, "Edit", 38},       {OpenMenu::Simulate, "Simulate", 62},
+    {OpenMenu::View, "View", 38}, {OpenMenu::Terrain, "Terrain", 52},
 };
 
-double dropdownWidth(const LayoutMetrics& lm) { return lm.wPct(160); }
-double rowHeight(const LayoutMetrics& lm) { return lm.hPct(19); }
-double separatorHeight(const LayoutMetrics& lm) { return lm.hPct(8); }
-double barTextY(const LayoutMetrics& lm) { return lm.winH - lm.topBarH() + (lm.topBarH() - 7*lm.fontSmall())*0.5; }
-} // namespace
+double dropdownWidth(const LayoutMetrics& lm) {
+    return lm.wPct(160);
+}
+double rowHeight(const LayoutMetrics& lm) {
+    return lm.hPct(19);
+}
+double separatorHeight(const LayoutMetrics& lm) {
+    return lm.hPct(8);
+}
+double barTextY(const LayoutMetrics& lm) {
+    return lm.winH - lm.topBarH() + (lm.topBarH() - 7 * lm.fontSmall()) * 0.5;
+}
+}  // namespace
 
 // ---------------------------------------------------------------------------
 // Menu contents
@@ -30,74 +39,80 @@ double barTextY(const LayoutMetrics& lm) { return lm.winH - lm.topBarH() + (lm.t
 std::vector<MenuBar::Item> MenuBar::items(OpenMenu menu, bool simRunning) {
     const Item sep{"", nullptr};
     switch (menu) {
-    case OpenMenu::File: return {
-        {"New",        [](Editor& e){ e.requestNew(); }},
-        {"Save As...", [](Editor& e){ e.showSaveDialog(); }},
-        {"Save",       [](Editor& e){ e.saveDesignToCurrentFile(); }},
-        {"Load...",    [](Editor& e){ e.requestLoad(); }},
-        sep,
-        {"Quit",       [](Editor& e){ e.requestQuit(); }},
-    };
-    case OpenMenu::Edit: return {
-        {"Undo [Ctrl+Z]",       [](Editor& e){ e.undo(); }},
-        {"Redo [Ctrl+Y]",       [](Editor& e){ e.redo(); }},
-        sep,
-        {"Copy [Ctrl+C]",       [](Editor& e){ e.copySelection(); }},
-        {"Paste [Ctrl+V]",      [](Editor& e){ e.pasteClipboard(false); }},
-        {"Duplicate [Ctrl+D]",  [](Editor& e){ e.duplicateSelection(); }},
-        {"Select All [Ctrl+A]", [](Editor& e){ e.selectAll(); }},
-        sep,
-        {"Delete [Del]",        [](Editor& e){ e.deleteSelected(); }},
-    };
-    case OpenMenu::Simulate: return {
-        {simRunning ? "Stop [Space]" : "Run [Space]", [](Editor& e){ e.toggleSimulation(); }},
-        {"Reset [R]",            [](Editor& e){ e.resetSimulation(); }},
-        {"Gravity Earth",        [](Editor& e){ e.setGravity(Vec2(0,-9.81)); }},
-        {"Gravity Low",          [](Editor& e){ e.setGravity(Vec2(0,-3.0)); }},
-        {"Fitness Function...",  [](Editor& e){ e.showFitnessEditor(); }},
-        {"Skills & Sessions [K]", [](Editor& e){ e.openSkillTrainer(); }},
-        {"Test Drive / Stop (hotkeys)", [](Editor& e){ e.designAction("testDrive"); }},
-        sep,
-        {"Save Best Network...", [](Editor& e){ e.showNetworkSaveDialog(); }},
-        {"Load Network...",      [](Editor& e){ e.showNetworkLoadDialog(); }},
-        {"Watch Loaded Network", [](Editor& e){ e.watchNetwork(); }},
-        {"Clear Loaded Network", [](Editor& e){ e.clearNetwork(); }},
-    };
-    case OpenMenu::Terrain: {
-        std::vector<Item> out;
-        const char* kTypeLabels[kTerrainGenTypeCount] = {"Flat","Hills","Stairs","Gaps","Rubble","Slope","Mixed"};
-        for (int i = 0; i < kTerrainGenTypeCount; ++i)
-            out.push_back({kTypeLabels[i], [i](Editor& e){ e.setTerrainType((TerrainGenType)i); }});
-        out.insert(out.end(), {
-            sep,
-            {"New Seed",          [](Editor& e){ e.newTerrainSeed(); }},
-            {"Harder (+0.1)",     [](Editor& e){ e.adjustTerrainDifficulty(0.1); }},
-            {"Easier (-0.1)",     [](Editor& e){ e.adjustTerrainDifficulty(-0.1); }},
-            {"Mirror (run left/right)", [](Editor& e){ e.mirrorTerrain(); }},
-            sep,
-            {"Cycle Tileset",     [](Editor& e){ e.cycleTerrainTileset(); }},
-            sep,
-            {"Load Terrain...",   [](Editor& e){ e.showTerrainLoadDialog(); }},
-            {"Load Underground Test", [](Editor& e){ e.loadTerrain("examples/terrain_underground.json"); }},
-            {"Save Terrain As...",[](Editor& e){ e.showTerrainSaveDialog(); }},
-            sep,
-            {"Edit Terrain [Tab]",[](Editor& e){ e.toggleTerrainEdit(); }},
-            {"Add Obstacle",      [](Editor& e){ e.addTerrainObstacle(); }},
-            {"Add Finish Line",   [](Editor& e){ e.addTerrainFinish(); }},
-        });
-        return out;
-    }
-    case OpenMenu::View: return {
-        {"Home [H]",                [](Editor& e){ e.resetCamera(); }},
-        {"Zoom In",                 [](Editor& e){ e.zoomIn(); }},
-        {"Zoom Out",                [](Editor& e){ e.zoomOut(); }},
-        {"Top View",                nullptr},   // placeholder: closes the menu, no action yet
-        {"Toggle Preview [P]",      [](Editor& e){ e.togglePreview(); }},
-        {"Preview Live/Replay [L]", [](Editor& e){ e.cyclePreviewMode(); }},
-        {"Reset Preview Window",    [](Editor& e){ e.resetPreviewWindow(); }},
-        {"Render Options...",       [](Editor& e){ e.showRenderOptions(); }},
-    };
-    default: return {};
+        case OpenMenu::File:
+            return {
+                {"New", [](Editor& e) { e.requestNew(); }},
+                {"Save As...", [](Editor& e) { e.showSaveDialog(); }},
+                {"Save", [](Editor& e) { e.saveDesignToCurrentFile(); }},
+                {"Load...", [](Editor& e) { e.requestLoad(); }},
+                sep,
+                {"Quit", [](Editor& e) { e.requestQuit(); }},
+            };
+        case OpenMenu::Edit:
+            return {
+                {"Undo [Ctrl+Z]", [](Editor& e) { e.undo(); }},
+                {"Redo [Ctrl+Y]", [](Editor& e) { e.redo(); }},
+                sep,
+                {"Copy [Ctrl+C]", [](Editor& e) { e.copySelection(); }},
+                {"Paste [Ctrl+V]", [](Editor& e) { e.pasteClipboard(false); }},
+                {"Duplicate [Ctrl+D]", [](Editor& e) { e.duplicateSelection(); }},
+                {"Select All [Ctrl+A]", [](Editor& e) { e.selectAll(); }},
+                sep,
+                {"Delete [Del]", [](Editor& e) { e.deleteSelected(); }},
+            };
+        case OpenMenu::Simulate:
+            return {
+                {simRunning ? "Stop [Space]" : "Run [Space]", [](Editor& e) { e.toggleSimulation(); }},
+                {"Reset [R]", [](Editor& e) { e.resetSimulation(); }},
+                {"Gravity Earth", [](Editor& e) { e.setGravity(Vec2(0, -9.81)); }},
+                {"Gravity Low", [](Editor& e) { e.setGravity(Vec2(0, -3.0)); }},
+                {"Fitness Function...", [](Editor& e) { e.showFitnessEditor(); }},
+                {"Skills & Sessions [K]", [](Editor& e) { e.openSkillTrainer(); }},
+                {"Test Drive / Stop (hotkeys)", [](Editor& e) { e.designAction("testDrive"); }},
+                sep,
+                {"Save Best Network...", [](Editor& e) { e.showNetworkSaveDialog(); }},
+                {"Load Network...", [](Editor& e) { e.showNetworkLoadDialog(); }},
+                {"Watch Loaded Network", [](Editor& e) { e.watchNetwork(); }},
+                {"Clear Loaded Network", [](Editor& e) { e.clearNetwork(); }},
+            };
+        case OpenMenu::Terrain: {
+            std::vector<Item> out;
+            const char* kTypeLabels[kTerrainGenTypeCount] = {"Flat",   "Hills", "Stairs", "Gaps",
+                                                             "Rubble", "Slope", "Mixed"};
+            for (int i = 0; i < kTerrainGenTypeCount; ++i)
+                out.push_back({kTypeLabels[i], [i](Editor& e) { e.setTerrainType((TerrainGenType)i); }});
+            out.insert(out.end(), {
+                                      sep,
+                                      {"New Seed", [](Editor& e) { e.newTerrainSeed(); }},
+                                      {"Harder (+0.1)", [](Editor& e) { e.adjustTerrainDifficulty(0.1); }},
+                                      {"Easier (-0.1)", [](Editor& e) { e.adjustTerrainDifficulty(-0.1); }},
+                                      {"Mirror (run left/right)", [](Editor& e) { e.mirrorTerrain(); }},
+                                      sep,
+                                      {"Cycle Tileset", [](Editor& e) { e.cycleTerrainTileset(); }},
+                                      sep,
+                                      {"Load Terrain...", [](Editor& e) { e.showTerrainLoadDialog(); }},
+                                      {"Load Underground Test",
+                                       [](Editor& e) { e.loadTerrain("examples/terrain_underground.json"); }},
+                                      {"Save Terrain As...", [](Editor& e) { e.showTerrainSaveDialog(); }},
+                                      sep,
+                                      {"Edit Terrain [Tab]", [](Editor& e) { e.toggleTerrainEdit(); }},
+                                      {"Add Obstacle", [](Editor& e) { e.addTerrainObstacle(); }},
+                                      {"Add Finish Line", [](Editor& e) { e.addTerrainFinish(); }},
+                                  });
+            return out;
+        }
+        case OpenMenu::View:
+            return {
+                {"Home [H]", [](Editor& e) { e.resetCamera(); }},
+                {"Zoom In", [](Editor& e) { e.zoomIn(); }},
+                {"Zoom Out", [](Editor& e) { e.zoomOut(); }},
+                {"Top View", nullptr},  // placeholder: closes the menu, no action yet
+                {"Toggle Preview [P]", [](Editor& e) { e.togglePreview(); }},
+                {"Preview Live/Replay [L]", [](Editor& e) { e.cyclePreviewMode(); }},
+                {"Reset Preview Window", [](Editor& e) { e.resetPreviewWindow(); }},
+                {"Render Options...", [](Editor& e) { e.showRenderOptions(); }},
+            };
+        default: return {};
     }
 }
 
@@ -110,7 +125,8 @@ std::vector<MenuBar::Tab> MenuBar::tabs(const LayoutMetrics& lm) const {
     double x = lm.wPct(8);
     for (auto& def : kMenus) {
         double w = lm.wPct(def.widthPct);
-        out.push_back({def.id, def.label, UIRect{x, lm.winH - lm.topBarH() + lm.gapXS()*0.5, w, lm.topBarH() - lm.gapXS()}});
+        out.push_back(
+            {def.id, def.label, UIRect{x, lm.winH - lm.topBarH() + lm.gapXS() * 0.5, w, lm.topBarH() - lm.gapXS()}});
         x += w + lm.gapS();
     }
     return out;
@@ -124,7 +140,8 @@ MenuBar::Dropdown MenuBar::dropdown(const LayoutMetrics& lm, OpenMenu menu, bool
     for (auto& it : out.items) dropH += it.isSeparator() ? separatorHeight(lm) : rowHeight(lm);
     // Aligned under its tab.
     double dropX = 0;
-    for (auto& t : tabs(lm)) if (t.menu == menu) dropX = t.rect.x;
+    for (auto& t : tabs(lm))
+        if (t.menu == menu) dropX = t.rect.x;
     const double dropW = dropdownWidth(lm), dropY = lm.winH - lm.topBarH() - dropH;
     out.bounds = UIRect{dropX, dropY, dropW, dropH};
     double top = dropY + dropH;
@@ -147,33 +164,40 @@ void MenuBar::render(Renderer& renderer, const LayoutMetrics& layout, OpenMenu o
         bool active = (openMenu == tab.menu);
         bool hov = tab.rect.contains(mx, uiY);
         Color bg = Theme::PanelBg;
-        if (active) bg = Color{0.22, 0.23, 0.30};
-        else if (hov) bg = Theme::BtnBg;
+        if (active)
+            bg = Color{0.22, 0.23, 0.30};
+        else if (hov)
+            bg = Theme::BtnBg;
         drawUIRect(renderer, tab.rect, bg);
-        if (active||hov) drawUIRectOutline(renderer, tab.rect, Color{0.28, 0.29, 0.34});
+        if (active || hov) drawUIRectOutline(renderer, tab.rect, Color{0.28, 0.29, 0.34});
         double fs = layout.fontSmall();
         double tw = measureText(tab.label, fs);
-        drawText(renderer, tab.rect.x + (tab.rect.w-tw)*0.5, textY, fs, tab.label, Color{0.86, 0.87, 0.91});
+        drawText(renderer, tab.rect.x + (tab.rect.w - tw) * 0.5, textY, fs, tab.label, Color{0.86, 0.87, 0.91});
     }
 }
 
-void MenuBar::renderDropdown(Renderer& renderer, const LayoutMetrics& layout, OpenMenu openMenu, bool simRunning) const {
+void MenuBar::renderDropdown(Renderer& renderer, const LayoutMetrics& layout, OpenMenu openMenu,
+                             bool simRunning) const {
     if (openMenu == OpenMenu::None) return;
     auto dd = dropdown(layout, openMenu, simRunning);
     drawUIRect(renderer, dd.bounds, Theme::BtnBg);
     drawUIRectOutline(renderer, dd.bounds, Color{0.27, 0.28, 0.33});
     const auto [mx, uiY] = ui::mousePos(renderer, layout.winH);
-    for (size_t i=0;i<dd.items.size();++i){
+    for (size_t i = 0; i < dd.items.size(); ++i) {
         UIRect row = dd.rows[i];
         if (dd.items[i].isSeparator()) {
-            double ly = row.y + row.h*0.5;
-            drawUILine(renderer, row.x+layout.wPct(6), ly, row.x+row.w-layout.wPct(6), ly, Color{0.30, 0.31, 0.37});
+            double ly = row.y + row.h * 0.5;
+            drawUILine(renderer, row.x + layout.wPct(6), ly, row.x + row.w - layout.wPct(6), ly,
+                       Color{0.30, 0.31, 0.37});
             continue;
         }
         bool hov = row.contains(mx, uiY);
-        if (hov) drawUIRect(renderer, row.x+layout.gapXS()*0.5, row.y+layout.gapXS()*0.5, row.w-layout.gapXS(), row.h-layout.gapXS(), Color{0.22, 0.24, 0.31});
+        if (hov)
+            drawUIRect(renderer, row.x + layout.gapXS() * 0.5, row.y + layout.gapXS() * 0.5, row.w - layout.gapXS(),
+                       row.h - layout.gapXS(), Color{0.22, 0.24, 0.31});
         double fs = layout.fontSmall();
-        drawText(renderer, row.x+layout.wPct(8), row.y + (row.h - 7*fs)*0.5, fs, dd.items[i].label, Color{hov?1.0:0.88, hov?0.93:0.86, 0.90});
+        drawText(renderer, row.x + layout.wPct(8), row.y + (row.h - 7 * fs) * 0.5, fs, dd.items[i].label,
+                 Color{hov ? 1.0 : 0.88, hov ? 0.93 : 0.86, 0.90});
     }
 }
 
@@ -186,9 +210,10 @@ bool MenuBar::handleMouseButton(Editor& editor, int button, int action, double m
     if (action != GLFW_PRESS || button != GLFW_MOUSE_BUTTON_LEFT) return false;
     const double uiY = layout.winH - my;
     // Click in the bar: toggle the menu under the cursor (or close when none).
-    if (my < layout.topBarH()){
+    if (my < layout.topBarH()) {
         OpenMenu hit = OpenMenu::None;
-        for (auto& t : tabs(layout)) if (t.rect.contains(mx, uiY)) hit = t.menu;
+        for (auto& t : tabs(layout))
+            if (t.rect.contains(mx, uiY)) hit = t.menu;
         openMenu = (hit != OpenMenu::None && openMenu != hit) ? hit : OpenMenu::None;
         return true;
     }
@@ -197,7 +222,7 @@ bool MenuBar::handleMouseButton(Editor& editor, int button, int action, double m
     if (dd.bounds.contains(mx, uiY)) {
         for (size_t i = 0; i < dd.rows.size(); ++i) {
             if (!dd.rows[i].contains(mx, uiY)) continue;
-            if (dd.items[i].isSeparator()) return true;   // keep the menu open
+            if (dd.items[i].isSeparator()) return true;  // keep the menu open
             if (dd.items[i].action) dd.items[i].action(editor);
             openMenu = OpenMenu::None;
             return true;
@@ -209,4 +234,4 @@ bool MenuBar::handleMouseButton(Editor& editor, int button, int action, double m
     return my < layout.topBarH() + 5;
 }
 
-} // namespace mech
+}  // namespace mech

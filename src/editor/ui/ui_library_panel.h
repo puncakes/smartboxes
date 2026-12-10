@@ -17,21 +17,23 @@ public:
     void render(Renderer& renderer, const LayoutMetrics& layout, Tool currentTool, bool isSimRunning,
                 const std::string& activePreset = "");
 
-    bool handleMouseButton(Editor& editor, int button,int action,int mods,double mx,double my, const LayoutMetrics& layout);
-    bool handleKey(int key,int scancode,int action,int mods, GLFWwindow* window);
+    bool handleMouseButton(Editor& editor, int button, int action, int mods, double mx, double my,
+                           const LayoutMetrics& layout);
+    bool handleKey(int key, int scancode, int action, int mods, GLFWwindow* window);
     bool handleChar(unsigned int cp);
-    bool handleScroll(double xoff,double yoff,double mx,double my, const LayoutMetrics& layout);
+    bool handleScroll(double xoff, double yoff, double mx, double my, const LayoutMetrics& layout);
 
     bool isEditingSearch() const { return _search.active; }
     const std::string& searchQuery() const { return _searchQuery; }
     // The query filters live while typing, so blurring just ends editing.
-    void blurSearchIfEditing(){ _search.end(); }
+    void blurSearchIfEditing() { _search.end(); }
 
 public:
     UIRect searchFieldRect(const LayoutMetrics& layout) const;
+
 private:
     std::vector<LibraryCategory> _categories;
-    std::unordered_map<std::string,bool> _collapsed; // category -> collapsed
+    std::unordered_map<std::string, bool> _collapsed;  // category -> collapsed
     std::string _searchQuery;
     TextEdit _search;
     double _scrollOffset = 0.0;
@@ -43,4 +45,4 @@ private:
     double contentHeight(const LayoutMetrics& layout) const;
 };
 
-} // namespace mech
+}  // namespace mech

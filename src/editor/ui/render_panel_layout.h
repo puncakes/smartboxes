@@ -13,21 +13,21 @@ struct RenderPanelLayout {
 
     struct Widget {
         Kind kind;
-        std::string id;          // e.g. "vis:3", "op:3", "ghost", "hdr:1"
+        std::string id;  // e.g. "vis:3", "op:3", "ghost", "hdr:1"
         UIRect rect;
         std::string label;
-        std::string valueText{}; // sliders / cycle buttons
+        std::string valueText{};  // sliders / cycle buttons
         double value = 0, minV = 0, maxV = 1;
-        bool on = false;         // checkbox state / header expanded
+        bool on = false;  // checkbox state / header expanded
     };
 
-    std::vector<Widget> widgets;   // only those inside the visible area
-    UIRect clip;                   // visible content area (UI pixels)
-    double contentH = 0;           // full content height, for scroll clamping
+    std::vector<Widget> widgets;  // only those inside the visible area
+    UIRect clip;  // visible content area (UI pixels)
+    double contentH = 0;  // full content height, for scroll clamping
 
     // scroll: pixels the content is moved up. collapsed: per Section.
-    static RenderPanelLayout build(const LayoutMetrics& lm, const RenderSettings& s,
-                                   double scroll, const bool collapsed[SectionCount]);
+    static RenderPanelLayout build(const LayoutMetrics& lm, const RenderSettings& s, double scroll,
+                                   const bool collapsed[SectionCount]);
 };
 
-} // namespace mech
+}  // namespace mech

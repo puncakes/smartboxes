@@ -9,9 +9,9 @@ namespace mech {
 const char* partMaterialName(PartMaterial m) {
     switch (m) {
         case PartMaterial::Rubber: return "Rubber";
-        case PartMaterial::Metal:  return "Metal";
-        case PartMaterial::Wood:   return "Wood";
-        case PartMaterial::Ice:    return "Ice";
+        case PartMaterial::Metal: return "Metal";
+        case PartMaterial::Wood: return "Wood";
+        case PartMaterial::Ice: return "Ice";
         default: return "Custom";
     }
 }
@@ -22,15 +22,35 @@ PartMaterial partMaterialFromName(const std::string& s) {
 }
 bool partMaterialValues(PartMaterial m, double& f, double& r, double& d) {
     switch (m) {
-        case PartMaterial::Rubber: f = 1.2;  r = 0.6;  d = 1.2; return true;
-        case PartMaterial::Metal:  f = 0.4;  r = 0.05; d = 8.0; return true;
-        case PartMaterial::Wood:   f = 0.6;  r = 0.15; d = 0.7; return true;
-        case PartMaterial::Ice:    f = 0.03; r = 0.05; d = 0.9; return true;
+        case PartMaterial::Rubber:
+            f = 1.2;
+            r = 0.6;
+            d = 1.2;
+            return true;
+        case PartMaterial::Metal:
+            f = 0.4;
+            r = 0.05;
+            d = 8.0;
+            return true;
+        case PartMaterial::Wood:
+            f = 0.6;
+            r = 0.15;
+            d = 0.7;
+            return true;
+        case PartMaterial::Ice:
+            f = 0.03;
+            r = 0.05;
+            d = 0.9;
+            return true;
         default: return false;
     }
 }
 const char* jointTypeName(DesignJoint::Type t) {
-    switch (t) { case DesignJoint::Type::Piston: return "Piston"; case DesignJoint::Type::Wheel: return "Wheel"; default: return "Hinge"; }
+    switch (t) {
+        case DesignJoint::Type::Piston: return "Piston";
+        case DesignJoint::Type::Wheel: return "Wheel";
+        default: return "Hinge";
+    }
 }
 const char* jointControlName(DesignJoint::Control c) {
     switch (c) {
@@ -50,7 +70,10 @@ static bool pointInConvex(const std::vector<Vec2>& v, Vec2 p) {
         double c = Vec2::cross(b - a, p - a);
         if (std::fabs(c) < 1e-9) continue;
         int sg = c > 0 ? 1 : -1;
-        if (sign == 0) sign = sg; else if (sg != sign) return false;
+        if (sign == 0)
+            sign = sg;
+        else if (sg != sign)
+            return false;
     }
     return true;
 }
@@ -58,48 +81,45 @@ static bool pointInConvex(const std::vector<Vec2>& v, Vec2 p) {
 bool DesignPart::contains(Vec2 wp) const {
     Vec2 local = (wp - pos).unrotated(angle);
     switch (shape) {
-    case Box:
-        return std::fabs(local.x) <= width * 0.5 + 1e-5 && std::fabs(local.y) <= height * 0.5 + 1e-5;
-    case Circle:
-        return local.length() <= radius + 1e-5;
-    case Capsule: {
-        const double r = height * 0.5, h = std::max(0.0, width * 0.5 - r);
-        const double cx = std::clamp(local.x, -h, h);
-        return (local - Vec2(cx, 0)).length() <= r + 1e-5;
-    }
-    case Polygon:
-        return pointInConvex(verts, local);
+        case Box: return std::fabs(local.x) <= width * 0.5 + 1e-5 && std::fabs(local.y) <= height * 0.5 + 1e-5;
+        case Circle: return local.length() <= radius + 1e-5;
+        case Capsule: {
+            const double r = height * 0.5, h = std::max(0.0, width * 0.5 - r);
+            const double cx = std::clamp(local.x, -h, h);
+            return (local - Vec2(cx, 0)).length() <= r + 1e-5;
+        }
+        case Polygon: return pointInConvex(verts, local);
     }
     return false;
 }
 
 double DesignPart::area() const {
     switch (shape) {
-    case Box: return width * height;
-    case Circle: return M_PI * radius * radius;
-    case Capsule: {
-        const double r = height * 0.5, len = std::max(0.0, width - height);
-        return M_PI * r * r + len * height;
-    }
-    case Polygon: {
-        double a = 0;
-        for (size_t i = 0; i < verts.size(); ++i) a += Vec2::cross(verts[i], verts[(i + 1) % verts.size()]);
-        return std::fabs(a) * 0.5;
-    }
+        case Box: return width * height;
+        case Circle: return M_PI * radius * radius;
+        case Capsule: {
+            const double r = height * 0.5, len = std::max(0.0, width - height);
+            return M_PI * r * r + len * height;
+        }
+        case Polygon: {
+            double a = 0;
+            for (size_t i = 0; i < verts.size(); ++i) a += Vec2::cross(verts[i], verts[(i + 1) % verts.size()]);
+            return std::fabs(a) * 0.5;
+        }
     }
     return 0.0;
 }
 
 double DesignPart::boundRadius() const {
     switch (shape) {
-    case Circle: return radius;
-    case Box: return 0.5 * std::sqrt(width * width + height * height);
-    case Capsule: return width * 0.5;
-    case Polygon: {
-        double r = 0;
-        for (auto& v : verts) r = std::max(r, v.length());
-        return r;
-    }
+        case Circle: return radius;
+        case Box: return 0.5 * std::sqrt(width * width + height * height);
+        case Capsule: return width * 0.5;
+        case Polygon: {
+            double r = 0;
+            for (auto& v : verts) r = std::max(r, v.length());
+            return r;
+        }
     }
     return 0.0;
 }
@@ -107,20 +127,21 @@ double DesignPart::boundRadius() const {
 Vec2 DesignPart::halfExtents() const {
     const double c = std::fabs(std::cos(angle)), s = std::fabs(std::sin(angle));
     switch (shape) {
-    case Circle: return Vec2(radius, radius);
-    case Box: return Vec2(c * width * 0.5 + s * height * 0.5, s * width * 0.5 + c * height * 0.5);
-    case Capsule: {
-        const double r = height * 0.5, h = std::max(0.0, width * 0.5 - r);
-        return Vec2(c * h + r, s * h + r);
-    }
-    case Polygon: {
-        Vec2 e(0, 0);
-        for (auto& v : verts) {
-            Vec2 w = v.rotated(angle);
-            e.x = std::max(e.x, std::fabs(w.x)); e.y = std::max(e.y, std::fabs(w.y));
+        case Circle: return Vec2(radius, radius);
+        case Box: return Vec2(c * width * 0.5 + s * height * 0.5, s * width * 0.5 + c * height * 0.5);
+        case Capsule: {
+            const double r = height * 0.5, h = std::max(0.0, width * 0.5 - r);
+            return Vec2(c * h + r, s * h + r);
         }
-        return e;
-    }
+        case Polygon: {
+            Vec2 e(0, 0);
+            for (auto& v : verts) {
+                Vec2 w = v.rotated(angle);
+                e.x = std::max(e.x, std::fabs(w.x));
+                e.y = std::max(e.y, std::fabs(w.y));
+            }
+            return e;
+        }
     }
     return Vec2(0, 0);
 }
@@ -129,36 +150,46 @@ void DesignPart::normalizePolygon() {
     if (shape != Polygon) return;
     // Andrew's monotone chain.
     std::vector<Vec2> pts = verts;
-    std::sort(pts.begin(), pts.end(), [](Vec2 a, Vec2 b){ return a.x < b.x || (a.x == b.x && a.y < b.y); });
-    pts.erase(std::unique(pts.begin(), pts.end(), [](Vec2 a, Vec2 b){ return (a - b).length() < 1e-4; }), pts.end());
+    std::sort(pts.begin(), pts.end(), [](Vec2 a, Vec2 b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+    pts.erase(std::unique(pts.begin(), pts.end(), [](Vec2 a, Vec2 b) { return (a - b).length() < 1e-4; }), pts.end());
     std::vector<Vec2> hull;
     if (pts.size() >= 3) {
         hull.resize(pts.size() * 2);
         size_t k = 0;
         for (size_t i = 0; i < pts.size(); ++i) {
-            while (k >= 2 && Vec2::cross(hull[k-1] - hull[k-2], pts[i] - hull[k-2]) <= 1e-9) --k;
+            while (k >= 2 && Vec2::cross(hull[k - 1] - hull[k - 2], pts[i] - hull[k - 2]) <= 1e-9) --k;
             hull[k++] = pts[i];
         }
         for (size_t i = pts.size() - 1, t = k + 1; i > 0; --i) {
-            while (k >= t && Vec2::cross(hull[k-1] - hull[k-2], pts[i-1] - hull[k-2]) <= 1e-9) --k;
-            hull[k++] = pts[i-1];
+            while (k >= t && Vec2::cross(hull[k - 1] - hull[k - 2], pts[i - 1] - hull[k - 2]) <= 1e-9) --k;
+            hull[k++] = pts[i - 1];
         }
         hull.resize(k - 1);
     }
-    if (hull.size() < 3) { makeRegularPolygon(std::max(3, (int)verts.size())); return; }
+    if (hull.size() < 3) {
+        makeRegularPolygon(std::max(3, (int)verts.size()));
+        return;
+    }
     while (hull.size() > 8) {
         // Drop the vertex whose removal loses the least area.
-        size_t best = 0; double bestA = 1e300;
+        size_t best = 0;
+        double bestA = 1e300;
         for (size_t i = 0; i < hull.size(); ++i) {
             const Vec2 a = hull[(i + hull.size() - 1) % hull.size()], b = hull[i], c = hull[(i + 1) % hull.size()];
             const double area = std::fabs(Vec2::cross(b - a, c - a));
-            if (area < bestA) { bestA = area; best = i; }
+            if (area < bestA) {
+                bestA = area;
+                best = i;
+            }
         }
         hull.erase(hull.begin() + best);
     }
     verts = hull;
     double mx = 0, my = 0;
-    for (auto& v : verts) { mx = std::max(mx, std::fabs(v.x)); my = std::max(my, std::fabs(v.y)); }
+    for (auto& v : verts) {
+        mx = std::max(mx, std::fabs(v.x));
+        my = std::max(my, std::fabs(v.y));
+    }
     width = std::max(0.05, 2 * mx);
     height = std::max(0.05, 2 * my);
 }
@@ -167,7 +198,7 @@ void DesignPart::makeRegularPolygon(int sides) {
     sides = std::clamp(sides, 3, 8);
     verts.clear();
     for (int i = 0; i < sides; ++i) {
-        const double a = M_PI / 2 + 2.0 * M_PI * i / sides; // point up, counter-clockwise
+        const double a = M_PI / 2 + 2.0 * M_PI * i / sides;  // point up, counter-clockwise
         verts.push_back(Vec2(std::cos(a) * width * 0.5, std::sin(a) * height * 0.5));
     }
 }
@@ -206,27 +237,31 @@ void RobotDesign::buildDefault() {
         if (auto* p = findPart(id)) p->name = partName;
         return id;
     };
-    int chest     = box("Chest",     Vec2(-0.0104327, 1.42421),  0.6,  0.4, 1.0);
-    int lLeg      = box("LeftLeg",   Vec2(-0.260433,  1.02421),  0.15, 0.5, 0.5);
-    int rLeg      = box("RightLeg",  Vec2( 0.232141,  1.01392),  0.15, 0.5, 0.5);
-    int lShin     = box("LeftShin",  Vec2(-0.265532,  0.491288), 0.15, 0.5, 1.0);
-    int rShin     = box("RightShin", Vec2( 0.220301,  0.442385), 0.15, 0.5, 1.0);
+    int chest = box("Chest", Vec2(-0.0104327, 1.42421), 0.6, 0.4, 1.0);
+    int lLeg = box("LeftLeg", Vec2(-0.260433, 1.02421), 0.15, 0.5, 0.5);
+    int rLeg = box("RightLeg", Vec2(0.232141, 1.01392), 0.15, 0.5, 0.5);
+    int lShin = box("LeftShin", Vec2(-0.265532, 0.491288), 0.15, 0.5, 1.0);
+    int rShin = box("RightShin", Vec2(0.220301, 0.442385), 0.15, 0.5, 1.0);
 
     auto hinge = [this](int a, int b, Vec2 anchor, double maxSpeed) {
         int id = addJoint(a, b, anchor);
-        if (auto* j = findJoint(id)) { j->maxForce = 60.0; j->maxMotorSpeed = maxSpeed; }
+        if (auto* j = findJoint(id)) {
+            j->maxForce = 60.0;
+            j->maxMotorSpeed = maxSpeed;
+        }
     };
-    hinge(chest, lLeg,  Vec2(-0.260433, 1.27421),  12.0); // hips
-    hinge(chest, rLeg,  Vec2( 0.232141, 1.26392),  12.0);
-    hinge(rShin, rLeg,  Vec2( 0.238348, 0.799221),  8.0); // knees
-    hinge(lShin, lLeg,  Vec2(-0.26102,  0.784621),  8.0);
+    hinge(chest, lLeg, Vec2(-0.260433, 1.27421), 12.0);  // hips
+    hinge(chest, rLeg, Vec2(0.232141, 1.26392), 12.0);
+    hinge(rShin, rLeg, Vec2(0.238348, 0.799221), 8.0);  // knees
+    hinge(lShin, lLeg, Vec2(-0.26102, 0.784621), 8.0);
 }
 
 int RobotDesign::addBox(Vec2 pos, double w, double h, double mass) {
     DesignPart p;
     p.id = nextPartId++;
     p.shape = DesignPart::Box;
-    p.width = w; p.height = h;
+    p.width = w;
+    p.height = h;
     p.mass = mass;
     p.pos = pos;
     p.name = "Box" + std::to_string(p.id);
@@ -248,7 +283,8 @@ int RobotDesign::addCapsule(Vec2 pos, double len, double diameter, double mass) 
     DesignPart p;
     p.id = nextPartId++;
     p.shape = DesignPart::Capsule;
-    p.width = std::max(len, diameter); p.height = diameter;
+    p.width = std::max(len, diameter);
+    p.height = diameter;
     p.mass = mass;
     p.pos = pos;
     p.name = "Capsule" + std::to_string(p.id);
@@ -259,7 +295,8 @@ int RobotDesign::addPolygon(Vec2 pos, int sides, double size, double mass) {
     DesignPart p;
     p.id = nextPartId++;
     p.shape = DesignPart::Polygon;
-    p.width = size; p.height = size;
+    p.width = size;
+    p.height = size;
     p.makeRegularPolygon(sides);
     p.mass = mass;
     p.pos = pos;
@@ -277,49 +314,59 @@ int RobotDesign::duplicatePart(const DesignPart& src, Vec2 pos) {
 }
 
 bool RobotDesign::removePart(int id) {
-    auto it = std::find_if(parts.begin(), parts.end(), [id](auto& p){ return p.id==id; });
+    auto it = std::find_if(parts.begin(), parts.end(), [id](auto& p) { return p.id == id; });
     if (it == parts.end()) return false;
     parts.erase(it);
     // also remove joints/thrusters/sensors attached to this part
-    joints.erase(std::remove_if(joints.begin(), joints.end(), [id](auto& j){ return j.bodyA==id || j.bodyB==id; }), joints.end());
-    thrusters.erase(std::remove_if(thrusters.begin(), thrusters.end(), [id](auto& t){ return t.body==id; }), thrusters.end());
-    sensors.erase(std::remove_if(sensors.begin(), sensors.end(), [id](auto& s){ return s.body==id; }), sensors.end());
-    raySensors.erase(std::remove_if(raySensors.begin(), raySensors.end(), [id](auto& s){ return s.body==id; }), raySensors.end());
-    scanners.erase(std::remove_if(scanners.begin(), scanners.end(), [id](auto& s){ return s.body==id; }), scanners.end());
+    joints.erase(std::remove_if(joints.begin(), joints.end(), [id](auto& j) { return j.bodyA == id || j.bodyB == id; }),
+                 joints.end());
+    thrusters.erase(std::remove_if(thrusters.begin(), thrusters.end(), [id](auto& t) { return t.body == id; }),
+                    thrusters.end());
+    sensors.erase(std::remove_if(sensors.begin(), sensors.end(), [id](auto& s) { return s.body == id; }),
+                  sensors.end());
+    raySensors.erase(std::remove_if(raySensors.begin(), raySensors.end(), [id](auto& s) { return s.body == id; }),
+                     raySensors.end());
+    scanners.erase(std::remove_if(scanners.begin(), scanners.end(), [id](auto& s) { return s.body == id; }),
+                   scanners.end());
     return true;
 }
 DesignPart* RobotDesign::findPart(int id) {
-    for (auto& p: parts) if (p.id==id) return &p;
+    for (auto& p : parts)
+        if (p.id == id) return &p;
     return nullptr;
 }
 const DesignPart* RobotDesign::findPart(int id) const {
-    for (auto& p: parts) if (p.id==id) return &p;
+    for (auto& p : parts)
+        if (p.id == id) return &p;
     return nullptr;
 }
 
 int RobotDesign::addJoint(int bodyA, int bodyB, Vec2 anchor) {
-    if (bodyA==bodyB) return -1;
+    if (bodyA == bodyB) return -1;
     if (!findPart(bodyA) || !findPart(bodyB)) return -1;
     DesignJoint j;
     j.id = nextJointId++;
-    j.bodyA = bodyA; j.bodyB = bodyB;
+    j.bodyA = bodyA;
+    j.bodyB = bodyB;
     j.anchor = anchor;
     recomputeLocalAnchors(j);
     joints.push_back(j);
     return j.id;
 }
 bool RobotDesign::removeJoint(int id) {
-    auto it = std::find_if(joints.begin(), joints.end(), [id](auto& j){ return j.id==id; });
-    if (it==joints.end()) return false;
+    auto it = std::find_if(joints.begin(), joints.end(), [id](auto& j) { return j.id == id; });
+    if (it == joints.end()) return false;
     joints.erase(it);
     return true;
 }
 DesignJoint* RobotDesign::findJoint(int id) {
-    for (auto& j: joints) if (j.id==id) return &j;
+    for (auto& j : joints)
+        if (j.id == id) return &j;
     return nullptr;
 }
 const DesignJoint* RobotDesign::findJoint(int id) const {
-    for (auto& j: joints) if (j.id==id) return &j;
+    for (auto& j : joints)
+        if (j.id == id) return &j;
     return nullptr;
 }
 void RobotDesign::recomputeLocalAnchors(DesignJoint& j) {
@@ -342,17 +389,19 @@ int RobotDesign::addThruster(int bodyId, Vec2 localOffset, Vec2 localDir) {
     return t.id;
 }
 bool RobotDesign::removeThruster(int id) {
-    auto it = std::find_if(thrusters.begin(), thrusters.end(), [id](auto& t){ return t.id==id; });
-    if (it==thrusters.end()) return false;
+    auto it = std::find_if(thrusters.begin(), thrusters.end(), [id](auto& t) { return t.id == id; });
+    if (it == thrusters.end()) return false;
     thrusters.erase(it);
     return true;
 }
-DesignThruster* RobotDesign::findThruster(int id){
-    for (auto& t: thrusters) if (t.id==id) return &t;
+DesignThruster* RobotDesign::findThruster(int id) {
+    for (auto& t : thrusters)
+        if (t.id == id) return &t;
     return nullptr;
 }
 const DesignThruster* RobotDesign::findThruster(int id) const {
-    for (auto& t: thrusters) if (t.id==id) return &t;
+    for (auto& t : thrusters)
+        if (t.id == id) return &t;
     return nullptr;
 }
 
@@ -367,17 +416,19 @@ int RobotDesign::addSensor(int bodyId, Vec2 localOffset, double radius) {
     return s.id;
 }
 bool RobotDesign::removeSensor(int id) {
-    auto it = std::find_if(sensors.begin(), sensors.end(), [id](auto& s){ return s.id==id; });
-    if (it==sensors.end()) return false;
+    auto it = std::find_if(sensors.begin(), sensors.end(), [id](auto& s) { return s.id == id; });
+    if (it == sensors.end()) return false;
     sensors.erase(it);
     return true;
 }
-DesignSensor* RobotDesign::findSensor(int id){
-    for (auto& s: sensors) if (s.id==id) return &s;
+DesignSensor* RobotDesign::findSensor(int id) {
+    for (auto& s : sensors)
+        if (s.id == id) return &s;
     return nullptr;
 }
 const DesignSensor* RobotDesign::findSensor(int id) const {
-    for (auto& s: sensors) if (s.id==id) return &s;
+    for (auto& s : sensors)
+        if (s.id == id) return &s;
     return nullptr;
 }
 
@@ -387,8 +438,10 @@ bool RobotDesign::bounds(Vec2& mn, Vec2& mx) const {
     mx = Vec2(-1e300, -1e300);
     for (const auto& p : parts) {
         const Vec2 he = p.halfExtents();
-        mn.x = std::min(mn.x, p.pos.x - he.x); mn.y = std::min(mn.y, p.pos.y - he.y);
-        mx.x = std::max(mx.x, p.pos.x + he.x); mx.y = std::max(mx.y, p.pos.y + he.y);
+        mn.x = std::min(mn.x, p.pos.x - he.x);
+        mn.y = std::min(mn.y, p.pos.y - he.y);
+        mx.x = std::max(mx.x, p.pos.x + he.x);
+        mx.y = std::max(mx.y, p.pos.y + he.y);
     }
     return true;
 }
@@ -403,48 +456,48 @@ int RobotDesign::outputCountNeeded() const {
 int RobotDesign::pickPart(Vec2 wp, double tol) const {
     // return id of topmost part containing point (with tolerance)
     // check in reverse (last drawn on top)
-    for (int i=(int)parts.size()-1; i>=0; --i) {
+    for (int i = (int)parts.size() - 1; i >= 0; --i) {
         const auto& p = parts[i];
         if (p.contains(wp)) return p.id;
         // also allow tolerance
         double dx = p.pos.x - wp.x;
         double dy = p.pos.y - wp.y;
-        double dist = std::sqrt(dx*dx+dy*dy);
-        double rad = p.shape==DesignPart::Circle ? p.radius : p.boundRadius()*0.85;
+        double dist = std::sqrt(dx * dx + dy * dy);
+        double rad = p.shape == DesignPart::Circle ? p.radius : p.boundRadius() * 0.85;
         if (dist < rad + tol) {
             // still inside tolerance? treat as hit for small parts
             // but prefer exact contain above; tolerance helps small clicks
         }
     }
     // second pass tolerance-based for small parts missed by exact
-    for (int i=(int)parts.size()-1; i>=0; --i) {
+    for (int i = (int)parts.size() - 1; i >= 0; --i) {
         const auto& p = parts[i];
         double dx = p.pos.x - wp.x;
         double dy = p.pos.y - wp.y;
-        double dist = std::sqrt(dx*dx+dy*dy);
-        double rad = p.shape==DesignPart::Circle ? p.radius : p.boundRadius()*0.85;
-        if (dist < rad + tol*0.5) return p.id;
+        double dist = std::sqrt(dx * dx + dy * dy);
+        double rad = p.shape == DesignPart::Circle ? p.radius : p.boundRadius() * 0.85;
+        if (dist < rad + tol * 0.5) return p.id;
     }
     return -1;
 }
 int RobotDesign::pickJoint(Vec2 wp, double radius) const {
-    for (auto& j: joints) {
+    for (auto& j : joints) {
         double dx = j.anchor.x - wp.x;
         double dy = j.anchor.y - wp.y;
-        if (std::sqrt(dx*dx+dy*dy) < radius) return j.id;
+        if (std::sqrt(dx * dx + dy * dy) < radius) return j.id;
     }
     return -1;
 }
 int RobotDesign::pickThruster(Vec2 wp, double radius) const {
-    for (auto& t: thrusters) {
+    for (auto& t : thrusters) {
         auto* part = findPart(t.body);
         if (!part) continue;
         // world position of thruster = body pos + rotated localOffset
         double c = std::cos(part->angle), s = std::sin(part->angle);
-        Vec2 wOff(t.localOffset.x*c - t.localOffset.y*s, t.localOffset.x*s + t.localOffset.y*c);
+        Vec2 wOff(t.localOffset.x * c - t.localOffset.y * s, t.localOffset.x * s + t.localOffset.y * c);
         Vec2 wPos = part->pos + wOff;
         double dx = wPos.x - wp.x, dy = wPos.y - wp.y;
-        if (std::sqrt(dx*dx+dy*dy) < radius) return t.id;
+        if (std::sqrt(dx * dx + dy * dy) < radius) return t.id;
     }
     return -1;
 }
@@ -458,21 +511,23 @@ int RobotDesign::addRaySensor(int bodyId, Vec2 localOffset) {
     return s.id;
 }
 bool RobotDesign::removeRaySensor(int id) {
-    auto it = std::find_if(raySensors.begin(), raySensors.end(), [id](auto& s){ return s.id==id; });
-    if (it==raySensors.end()) return false;
+    auto it = std::find_if(raySensors.begin(), raySensors.end(), [id](auto& s) { return s.id == id; });
+    if (it == raySensors.end()) return false;
     raySensors.erase(it);
     return true;
 }
-DesignRaySensor* RobotDesign::findRaySensor(int id){
-    for (auto& s: raySensors) if (s.id==id) return &s;
+DesignRaySensor* RobotDesign::findRaySensor(int id) {
+    for (auto& s : raySensors)
+        if (s.id == id) return &s;
     return nullptr;
 }
 const DesignRaySensor* RobotDesign::findRaySensor(int id) const {
-    for (auto& s: raySensors) if (s.id==id) return &s;
+    for (auto& s : raySensors)
+        if (s.id == id) return &s;
     return nullptr;
 }
 int RobotDesign::pickRaySensor(Vec2 wp, double radius) const {
-    for (auto& s: raySensors) {
+    for (auto& s : raySensors) {
         auto* part = findPart(s.body);
         if (!part) continue;
         Vec2 wPos = part->pos + s.localOffset.rotated(part->angle);
@@ -491,21 +546,23 @@ int RobotDesign::addScanner(int bodyId, Vec2 localOffset) {
     return s.id;
 }
 bool RobotDesign::removeScanner(int id) {
-    auto it = std::find_if(scanners.begin(), scanners.end(), [id](auto& s){ return s.id==id; });
-    if (it==scanners.end()) return false;
+    auto it = std::find_if(scanners.begin(), scanners.end(), [id](auto& s) { return s.id == id; });
+    if (it == scanners.end()) return false;
     scanners.erase(it);
     return true;
 }
-DesignScanner* RobotDesign::findScanner(int id){
-    for (auto& s: scanners) if (s.id==id) return &s;
+DesignScanner* RobotDesign::findScanner(int id) {
+    for (auto& s : scanners)
+        if (s.id == id) return &s;
     return nullptr;
 }
 const DesignScanner* RobotDesign::findScanner(int id) const {
-    for (auto& s: scanners) if (s.id==id) return &s;
+    for (auto& s : scanners)
+        if (s.id == id) return &s;
     return nullptr;
 }
 int RobotDesign::pickScanner(Vec2 wp, double radius) const {
-    for (auto& s: scanners) {
+    for (auto& s : scanners) {
         auto* part = findPart(s.body);
         if (!part) continue;
         Vec2 wPos = part->pos + s.localOffset.rotated(part->angle);
@@ -519,12 +576,18 @@ RobotDesign RobotDesign::copyParts(const std::vector<int>& partIds) const {
     f.clear();
     f.name = "clipboard";
     auto in = [&](int id) { return std::find(partIds.begin(), partIds.end(), id) != partIds.end(); };
-    for (auto& p : parts) if (in(p.id)) f.parts.push_back(p);
-    for (auto& j : joints) if (in(j.bodyA) && in(j.bodyB)) f.joints.push_back(j);
-    for (auto& t : thrusters) if (in(t.body)) f.thrusters.push_back(t);
-    for (auto& s : sensors) if (in(s.body)) f.sensors.push_back(s);
-    for (auto& s : raySensors) if (in(s.body)) f.raySensors.push_back(s);
-    for (auto& s : scanners) if (in(s.body)) f.scanners.push_back(s);
+    for (auto& p : parts)
+        if (in(p.id)) f.parts.push_back(p);
+    for (auto& j : joints)
+        if (in(j.bodyA) && in(j.bodyB)) f.joints.push_back(j);
+    for (auto& t : thrusters)
+        if (in(t.body)) f.thrusters.push_back(t);
+    for (auto& s : sensors)
+        if (in(s.body)) f.sensors.push_back(s);
+    for (auto& s : raySensors)
+        if (in(s.body)) f.raySensors.push_back(s);
+    for (auto& s : scanners)
+        if (in(s.body)) f.scanners.push_back(s);
     return f;
 }
 
@@ -540,19 +603,39 @@ std::vector<int> RobotDesign::pasteFragment(const RobotDesign& frag, Vec2 offset
         parts.push_back(p);
         out.push_back(newId);
     }
-    auto mapped = [&](int id) { auto it = idMap.find(id); return it == idMap.end() ? -1 : it->second; };
+    auto mapped = [&](int id) {
+        auto it = idMap.find(id);
+        return it == idMap.end() ? -1 : it->second;
+    };
     for (auto j : frag.joints) {
-        j.bodyA = mapped(j.bodyA); j.bodyB = mapped(j.bodyB);
+        j.bodyA = mapped(j.bodyA);
+        j.bodyB = mapped(j.bodyB);
         if (j.bodyA < 0 || j.bodyB < 0) continue;
         j.id = nextJointId++;
         j.anchor = j.anchor + offset;
         refreshJointLocals(j, findPart(j.bodyA), findPart(j.bodyB));
         joints.push_back(j);
     }
-    for (auto t : frag.thrusters)  { if ((t.body = mapped(t.body)) < 0) continue; t.id = nextThrusterId++;  thrusters.push_back(t); }
-    for (auto s : frag.sensors)    { if ((s.body = mapped(s.body)) < 0) continue; s.id = nextSensorId++;    sensors.push_back(s); }
-    for (auto s : frag.raySensors) { if ((s.body = mapped(s.body)) < 0) continue; s.id = nextRaySensorId++; raySensors.push_back(s); }
-    for (auto s : frag.scanners)   { if ((s.body = mapped(s.body)) < 0) continue; s.id = nextScannerId++;   scanners.push_back(s); }
+    for (auto t : frag.thrusters) {
+        if ((t.body = mapped(t.body)) < 0) continue;
+        t.id = nextThrusterId++;
+        thrusters.push_back(t);
+    }
+    for (auto s : frag.sensors) {
+        if ((s.body = mapped(s.body)) < 0) continue;
+        s.id = nextSensorId++;
+        sensors.push_back(s);
+    }
+    for (auto s : frag.raySensors) {
+        if ((s.body = mapped(s.body)) < 0) continue;
+        s.id = nextRaySensorId++;
+        raySensors.push_back(s);
+    }
+    for (auto s : frag.scanners) {
+        if ((s.body = mapped(s.body)) < 0) continue;
+        s.id = nextScannerId++;
+        scanners.push_back(s);
+    }
     return out;
 }
 
@@ -566,21 +649,35 @@ bool RobotDesign::reparentAttachment(AttachKind kind, int id, int newHost) {
         const Vec2 world = op->pos + offset.rotated(op->angle);
         offset = toLocalSpace(world - np->pos, np->angle);
         body = newHost;
-        return op->angle - np->angle; // rotation to apply to host-relative directions
+        return op->angle - np->angle;  // rotation to apply to host-relative directions
     };
     switch (kind) {
-    case AttachKind::Thruster:
-        if (auto* t = findThruster(id)) { const double d = move(t->body, t->localOffset); t->localDirection = t->localDirection.rotated(d); return true; }
-        return false;
-    case AttachKind::Sensor:
-        if (auto* s = findSensor(id)) { move(s->body, s->localOffset); return true; }
-        return false;
-    case AttachKind::RaySensor:
-        if (auto* s = findRaySensor(id)) { const double d = move(s->body, s->localOffset); if (!s->worldAligned) s->angle += d; return true; }
-        return false;
-    case AttachKind::Scanner:
-        if (auto* s = findScanner(id)) { move(s->body, s->localOffset); return true; }
-        return false;
+        case AttachKind::Thruster:
+            if (auto* t = findThruster(id)) {
+                const double d = move(t->body, t->localOffset);
+                t->localDirection = t->localDirection.rotated(d);
+                return true;
+            }
+            return false;
+        case AttachKind::Sensor:
+            if (auto* s = findSensor(id)) {
+                move(s->body, s->localOffset);
+                return true;
+            }
+            return false;
+        case AttachKind::RaySensor:
+            if (auto* s = findRaySensor(id)) {
+                const double d = move(s->body, s->localOffset);
+                if (!s->worldAligned) s->angle += d;
+                return true;
+            }
+            return false;
+        case AttachKind::Scanner:
+            if (auto* s = findScanner(id)) {
+                move(s->body, s->localOffset);
+                return true;
+            }
+            return false;
     }
     return false;
 }
@@ -607,14 +704,16 @@ bool RobotDesign::swapJointBodies(int jointId) {
     const DesignPart* a = findPart(j->bodyA);
     const DesignPart* b = findPart(j->bodyB);
     if (!a || !b) return false;
-    j->axisAngle += a->angle - b->angle;   // axis into the new A's (old B's) frame
+    j->axisAngle += a->angle - b->angle;  // axis into the new A's (old B's) frame
     std::swap(j->bodyA, j->bodyB);
     // Hinge angle is measured B - A, so the limits flip sign.
     const double lo = j->lowerAngle, hi = j->upperAngle;
-    j->lowerAngle = -hi; j->upperAngle = -lo;
+    j->lowerAngle = -hi;
+    j->upperAngle = -lo;
     // Piston/wheel translation is measured B relative to A along the axis: flips too.
     const double tlo = j->lowerTranslation, thi = j->upperTranslation;
-    j->lowerTranslation = -thi; j->upperTranslation = -tlo;
+    j->lowerTranslation = -thi;
+    j->upperTranslation = -tlo;
     refreshJointLocals(*j, findPart(j->bodyA), findPart(j->bodyB));
     return true;
 }
@@ -627,78 +726,116 @@ int RobotDesign::insertPreset(Preset preset, int hostId, Vec2 at) {
         return findJoint(id);
     };
     switch (preset) {
-    case Preset::Tail: {
-        // Two-segment tail: a light boom and a heavy tip on spring hinges.
-        Vec2 dir = (at - host->pos).length() > 1e-6 ? (at - host->pos).normalized() : Vec2(-1, 0);
-        const double ang = std::atan2(dir.y, dir.x);
-        int boom = addCapsule(at + dir * 0.35, 0.7, 0.12, 0.3);
-        int tip  = addCircle(at + dir * 0.8, 0.14, 1.2);
-        if (auto* p = findPart(boom)) { p->angle = ang; p->name = "TailBoom"; }
-        if (auto* p = findPart(tip))  p->name = "TailWeight";
-        if (auto* j = hinge(hostId, boom, at)) { j->control = DesignJoint::Control::Servo; j->limitEnabled = true; j->lowerAngle = -1.0; j->upperAngle = 1.0; }
-        if (auto* j = hinge(boom, tip, at + dir * 0.7)) { j->control = DesignJoint::Control::Spring; j->motorEnabled = false; j->springHz = 3.0; }
-        return boom;
-    }
-    case Preset::WheelPair: {
-        const double r = 0.22;
-        const Vec2 below(0, -(host->halfExtents().y + r * 0.8));
-        int w1 = addCircle(host->pos + below + Vec2(-host->halfExtents().x * 0.7, 0), r, 0.5);
-        int w2 = addCircle(host->pos + below + Vec2( host->halfExtents().x * 0.7, 0), r, 0.5);
-        for (int w : {w1, w2}) {
-            auto* p = findPart(w);
-            if (!p) continue;
-            p->name = "Wheel" + std::to_string(w);
-            p->material = PartMaterial::Rubber;
-            double density = 0;
-            partMaterialValues(p->material, p->friction, p->restitution, density);
-            const Vec2 c = p->pos;
-            if (auto* j = hinge(hostId, w, c)) {
-                j->type = DesignJoint::Type::Wheel;
-                j->axisAngle = M_PI / 2; // suspension travels vertically
-                j->lowerTranslation = -0.1; j->upperTranslation = 0.1;
-                j->springHz = 5.0; j->springDamping = 0.7;
-                j->maxForce = 20.0; j->maxMotorSpeed = 15.0;
+        case Preset::Tail: {
+            // Two-segment tail: a light boom and a heavy tip on spring hinges.
+            Vec2 dir = (at - host->pos).length() > 1e-6 ? (at - host->pos).normalized() : Vec2(-1, 0);
+            const double ang = std::atan2(dir.y, dir.x);
+            int boom = addCapsule(at + dir * 0.35, 0.7, 0.12, 0.3);
+            int tip = addCircle(at + dir * 0.8, 0.14, 1.2);
+            if (auto* p = findPart(boom)) {
+                p->angle = ang;
+                p->name = "TailBoom";
             }
+            if (auto* p = findPart(tip)) p->name = "TailWeight";
+            if (auto* j = hinge(hostId, boom, at)) {
+                j->control = DesignJoint::Control::Servo;
+                j->limitEnabled = true;
+                j->lowerAngle = -1.0;
+                j->upperAngle = 1.0;
+            }
+            if (auto* j = hinge(boom, tip, at + dir * 0.7)) {
+                j->control = DesignJoint::Control::Spring;
+                j->motorEnabled = false;
+                j->springHz = 3.0;
+            }
+            return boom;
         }
-        return w1;
-    }
-    case Preset::PistonLeg: {
-        int leg = addBox(at + Vec2(0, -0.35), 0.12, 0.6, 0.5);
-        int foot = addCapsule(at + Vec2(0, -0.7), 0.35, 0.1, 0.3);
-        if (auto* p = findPart(leg)) p->name = "PistonLeg";
-        if (auto* p = findPart(foot)) { p->name = "Foot"; p->material = PartMaterial::Rubber; p->friction = 1.2; p->restitution = 0.6; }
-        if (auto* j = hinge(hostId, leg, at)) { j->control = DesignJoint::Control::Servo; j->limitEnabled = true; j->lowerAngle = -0.8; j->upperAngle = 0.8; }
-        if (auto* j = hinge(leg, foot, at + Vec2(0, -0.65))) {
-            j->type = DesignJoint::Type::Piston;
-            j->axisAngle = M_PI / 2;
-            j->lowerTranslation = -0.15; j->upperTranslation = 0.15;
-            j->limitEnabled = true; j->maxForce = 80.0; j->maxMotorSpeed = 3.0;
+        case Preset::WheelPair: {
+            const double r = 0.22;
+            const Vec2 below(0, -(host->halfExtents().y + r * 0.8));
+            int w1 = addCircle(host->pos + below + Vec2(-host->halfExtents().x * 0.7, 0), r, 0.5);
+            int w2 = addCircle(host->pos + below + Vec2(host->halfExtents().x * 0.7, 0), r, 0.5);
+            for (int w : {w1, w2}) {
+                auto* p = findPart(w);
+                if (!p) continue;
+                p->name = "Wheel" + std::to_string(w);
+                p->material = PartMaterial::Rubber;
+                double density = 0;
+                partMaterialValues(p->material, p->friction, p->restitution, density);
+                const Vec2 c = p->pos;
+                if (auto* j = hinge(hostId, w, c)) {
+                    j->type = DesignJoint::Type::Wheel;
+                    j->axisAngle = M_PI / 2;  // suspension travels vertically
+                    j->lowerTranslation = -0.1;
+                    j->upperTranslation = 0.1;
+                    j->springHz = 5.0;
+                    j->springDamping = 0.7;
+                    j->maxForce = 20.0;
+                    j->maxMotorSpeed = 15.0;
+                }
+            }
+            return w1;
         }
-        return leg;
-    }
-    case Preset::SpringFoot: {
-        int foot = addCapsule(at + Vec2(0, -0.08), 0.4, 0.12, 0.3);
-        if (auto* p = findPart(foot)) { p->name = "SpringFoot"; p->material = PartMaterial::Rubber; p->friction = 1.2; p->restitution = 0.6; }
-        if (auto* j = hinge(hostId, foot, at)) {
-            j->control = DesignJoint::Control::Spring; j->motorEnabled = false;
-            j->springHz = 4.0; j->springDamping = 0.5; j->limitEnabled = true; j->lowerAngle = -0.6; j->upperAngle = 0.6;
+        case Preset::PistonLeg: {
+            int leg = addBox(at + Vec2(0, -0.35), 0.12, 0.6, 0.5);
+            int foot = addCapsule(at + Vec2(0, -0.7), 0.35, 0.1, 0.3);
+            if (auto* p = findPart(leg)) p->name = "PistonLeg";
+            if (auto* p = findPart(foot)) {
+                p->name = "Foot";
+                p->material = PartMaterial::Rubber;
+                p->friction = 1.2;
+                p->restitution = 0.6;
+            }
+            if (auto* j = hinge(hostId, leg, at)) {
+                j->control = DesignJoint::Control::Servo;
+                j->limitEnabled = true;
+                j->lowerAngle = -0.8;
+                j->upperAngle = 0.8;
+            }
+            if (auto* j = hinge(leg, foot, at + Vec2(0, -0.65))) {
+                j->type = DesignJoint::Type::Piston;
+                j->axisAngle = M_PI / 2;
+                j->lowerTranslation = -0.15;
+                j->upperTranslation = 0.15;
+                j->limitEnabled = true;
+                j->maxForce = 80.0;
+                j->maxMotorSpeed = 3.0;
+            }
+            return leg;
         }
-        addSensor(foot, Vec2(0, -0.05), 0.1);
-        return foot;
-    }
+        case Preset::SpringFoot: {
+            int foot = addCapsule(at + Vec2(0, -0.08), 0.4, 0.12, 0.3);
+            if (auto* p = findPart(foot)) {
+                p->name = "SpringFoot";
+                p->material = PartMaterial::Rubber;
+                p->friction = 1.2;
+                p->restitution = 0.6;
+            }
+            if (auto* j = hinge(hostId, foot, at)) {
+                j->control = DesignJoint::Control::Spring;
+                j->motorEnabled = false;
+                j->springHz = 4.0;
+                j->springDamping = 0.5;
+                j->limitEnabled = true;
+                j->lowerAngle = -0.6;
+                j->upperAngle = 0.6;
+            }
+            addSensor(foot, Vec2(0, -0.05), 0.1);
+            return foot;
+        }
     }
     return -1;
 }
 
 int RobotDesign::pickSensor(Vec2 wp, double radius) const {
-    for (auto& s: sensors) {
+    for (auto& s : sensors) {
         auto* part = findPart(s.body);
         if (!part) continue;
         double c = std::cos(part->angle), s2 = std::sin(part->angle);
-        Vec2 wOff(s.localOffset.x*c - s.localOffset.y*s2, s.localOffset.x*s2 + s.localOffset.y*c);
+        Vec2 wOff(s.localOffset.x * c - s.localOffset.y * s2, s.localOffset.x * s2 + s.localOffset.y * c);
         Vec2 wPos = part->pos + wOff;
         double dx = wPos.x - wp.x, dy = wPos.y - wp.y;
-        if (std::sqrt(dx*dx+dy*dy) < radius + s.radius) return s.id;
+        if (std::sqrt(dx * dx + dy * dy) < radius + s.radius) return s.id;
     }
     return -1;
 }
@@ -709,12 +846,12 @@ int RobotDesign::pickSensor(Vec2 wp, double radius) const {
 
 const char* designItemKindName(DesignItemKind k) {
     switch (k) {
-        case DesignItemKind::Part:      return "part";
-        case DesignItemKind::Joint:     return "joint";
-        case DesignItemKind::Thruster:  return "thruster";
-        case DesignItemKind::Sensor:    return "sensor";
+        case DesignItemKind::Part: return "part";
+        case DesignItemKind::Joint: return "joint";
+        case DesignItemKind::Thruster: return "thruster";
+        case DesignItemKind::Sensor: return "sensor";
         case DesignItemKind::RaySensor: return "ray";
-        case DesignItemKind::Scanner:   return "scanner";
+        case DesignItemKind::Scanner: return "scanner";
     }
     return "?";
 }
@@ -734,7 +871,8 @@ DesignSubsystem RobotDesign::makeMainSubsystem() {
 
 DesignSubsystem* RobotDesign::findSubsystem(int id) {
     if (id == 0) return &mainSub;
-    for (auto& s : subsystems) if (s.id == id) return &s;
+    for (auto& s : subsystems)
+        if (s.id == id) return &s;
     return nullptr;
 }
 const DesignSubsystem* RobotDesign::findSubsystem(int id) const {
@@ -742,7 +880,8 @@ const DesignSubsystem* RobotDesign::findSubsystem(int id) const {
 }
 
 int RobotDesign::subsystemOf(DesignItemKind k, int itemId) const {
-    for (auto& s : subsystems) if (s.owns(k, itemId)) return s.id;
+    for (auto& s : subsystems)
+        if (s.owns(k, itemId)) return s.id;
     return 0;
 }
 
@@ -764,13 +903,15 @@ int RobotDesign::addSubsystem(const std::string& nm) {
 }
 
 bool RobotDesign::removeSubsystem(int id) {
-    auto it = std::find_if(subsystems.begin(), subsystems.end(), [id](auto& s){ return s.id == id; });
+    auto it = std::find_if(subsystems.begin(), subsystems.end(), [id](auto& s) { return s.id == id; });
     if (it == subsystems.end()) return false;
     subsystems.erase(it);
-    testKeys.erase(std::remove_if(testKeys.begin(), testKeys.end(), [id](const TestKey& k){ return k.subsystem == id; }),
-                   testKeys.end());
+    testKeys.erase(
+        std::remove_if(testKeys.begin(), testKeys.end(), [id](const TestKey& k) { return k.subsystem == id; }),
+        testKeys.end());
     testDefaults.erase(std::remove_if(testDefaults.begin(), testDefaults.end(),
-                                      [id](const TestDefault& d){ return d.subsystem == id; }), testDefaults.end());
+                                      [id](const TestDefault& d) { return d.subsystem == id; }),
+                       testDefaults.end());
     auto dropPeer = [id](DesignSubsystem& s) {
         s.readPeers.erase(std::remove(s.readPeers.begin(), s.readPeers.end(), id), s.readPeers.end());
     };
@@ -780,29 +921,36 @@ bool RobotDesign::removeSubsystem(int id) {
 }
 
 const TestDefault* RobotDesign::testDefaultFor(int subsystem) const {
-    for (const TestDefault& d : testDefaults) if (d.subsystem == subsystem) return &d;
+    for (const TestDefault& d : testDefaults)
+        if (d.subsystem == subsystem) return &d;
     return nullptr;
 }
 
 void RobotDesign::setTestDefault(const TestDefault& d) {
     testDefaults.erase(std::remove_if(testDefaults.begin(), testDefaults.end(),
-                                      [&](const TestDefault& o){ return o.subsystem == d.subsystem; }), testDefaults.end());
+                                      [&](const TestDefault& o) { return o.subsystem == d.subsystem; }),
+                       testDefaults.end());
     if (d.kind != TestDefault::Kind::Auto) testDefaults.push_back(d);
 }
 
 void RobotDesign::testSkillRenamed(int subsystem, const std::string& from, const std::string& to) {
     if (from.empty() || from == to) return;
-    for (TestKey& k : testKeys) if (k.subsystem == subsystem && k.skill == from) k.skill = to;
+    for (TestKey& k : testKeys)
+        if (k.subsystem == subsystem && k.skill == from) k.skill = to;
     for (TestDefault& d : testDefaults)
         if (d.subsystem == subsystem && d.kind == TestDefault::Kind::Skill && d.skill == from) d.skill = to;
 }
 
 void RobotDesign::testSkillRemoved(int subsystem, const std::string& name) {
     if (name.empty()) return;
-    testKeys.erase(std::remove_if(testKeys.begin(), testKeys.end(), [&](const TestKey& k){
-                       return k.subsystem == subsystem && k.skill == name; }), testKeys.end());
-    testDefaults.erase(std::remove_if(testDefaults.begin(), testDefaults.end(), [&](const TestDefault& d){
-                           return d.subsystem == subsystem && d.kind == TestDefault::Kind::Skill && d.skill == name; }),
+    testKeys.erase(std::remove_if(testKeys.begin(), testKeys.end(),
+                                  [&](const TestKey& k) { return k.subsystem == subsystem && k.skill == name; }),
+                   testKeys.end());
+    testDefaults.erase(std::remove_if(testDefaults.begin(), testDefaults.end(),
+                                      [&](const TestDefault& d) {
+                                          return d.subsystem == subsystem && d.kind == TestDefault::Kind::Skill &&
+                                                 d.skill == name;
+                                      }),
                        testDefaults.end());
 }
 
@@ -817,4 +965,4 @@ std::vector<int> RobotDesign::subsystemIds() const {
     return ids;
 }
 
-} // namespace mech
+}  // namespace mech

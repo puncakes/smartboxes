@@ -19,10 +19,10 @@ using BodyId = uint32_t;
 //   - robot parts   (ownerId != -1): collide with everything except other robot parts
 //   - sensors: no physical response; they only detect static/ground shapes
 static constexpr uint64_t kCatStatic = 1ull << 0;
-static constexpr uint64_t kCatRobot  = 1ull << 1;
+static constexpr uint64_t kCatRobot = 1ull << 1;
 static constexpr uint64_t kCatSensor = 1ull << 2;
-static constexpr uint64_t kCatRay    = 1ull << 3; // query category used by ray casts
-static constexpr int kFirstSlotBit = 4;            // per-robot self-collision bits start here
+static constexpr uint64_t kCatRay = 1ull << 3;  // query category used by ray casts
+static constexpr int kFirstSlotBit = 4;  // per-robot self-collision bits start here
 static constexpr int kMaxCollisionSlots = 64 - kFirstSlotBit;
 
 // Closest hit of a ray cast. fraction is in [0,1] of the cast translation.
@@ -30,16 +30,16 @@ struct RayHit {
     bool hit = false;
     double fraction = 1.0;
     Vec2 point, normal;
-    bool obstacle = false; // hit a static Body (terrain obstacle) rather than a terrain chain
+    bool obstacle = false;  // hit a static Body (terrain obstacle) rather than a terrain chain
 };
 
 // Summary of a body's touches with static geometry (from Box2D contact data).
 struct GroundContact {
     bool touching = false;
-    double normalImpulse = 0.0; // summed over manifold points (N*s per step)
-    Vec2 normal = Vec2(0, 1);   // average surface normal, pointing out of the ground
-    Vec2 point;                 // a contact point (world)
-    b2BodyId ground = {};       // static body touched
+    double normalImpulse = 0.0;  // summed over manifold points (N*s per step)
+    Vec2 normal = Vec2(0, 1);  // average surface normal, pointing out of the ground
+    Vec2 point;  // a contact point (world)
+    b2BodyId ground = {};  // static body touched
 };
 
 // ---------------------------------------------------------------------------
@@ -67,14 +67,14 @@ struct Body {
     double restitution = 0.1, friction = 0.6;
     bool isStatic = false, sleeping = false;
     uint32_t id = 0;
-    int ownerId = -1; // -1 = ground/static; robots with ownerId != -1 don't collide (set before addBody)
+    int ownerId = -1;  // -1 = ground/static; robots with ownerId != -1 don't collide (set before addBody)
     // Robot parts: >= 0 enables collision with the robot's own other parts.
     // Each robot in a world needs a distinct slot (< kMaxCollisionSlots).
     int collisionSlot = -1;
-    bool isSensor = false; // contact sensor: reports overlap, exerts no physical response
-    bool touching = false; // sensor currently overlaps the ground (only meaningful for sensors)
-    int touchCount = 0;    // number of shapes the sensor overlaps
-    int groundContacts = 0; // robot parts: static shapes currently touching
+    bool isSensor = false;  // contact sensor: reports overlap, exerts no physical response
+    bool touching = false;  // sensor currently overlaps the ground (only meaningful for sensors)
+    int touchCount = 0;  // number of shapes the sensor overlaps
+    int groundContacts = 0;  // robot parts: static shapes currently touching
 
     b2BodyId b2bodyId = {};
     b2ShapeId b2shapeId = {};
@@ -87,8 +87,8 @@ struct Body {
         mass = m;
         invMass = m > 0.0 ? 1.0 / m : 0.0;
         // Approximate for capsule/polygon (Box2D computes the real inertia).
-        const double I = (shape == Circle) ? 0.5 * mass * radius * radius
-                                           : (1.0 / 12.0) * mass * (width * width + height * height);
+        const double I =
+            (shape == Circle) ? 0.5 * mass * radius * radius : (1.0 / 12.0) * mass * (width * width + height * height);
         inertia = I;
         invInertia = I > 0.0 ? 1.0 / I : 0.0;
     }
@@ -126,16 +126,16 @@ struct Joint {
     bool springEnabled = false;
     double springHz = 4.0, springDamping = 0.7;
     double springTarget = 0.0;  // rad (hinge, relative to rest pose) or m (piston)
-    double restAngle = 0.0;     // b->angle - a->angle at creation (set by addJoint)
-    bool broken = false;        // destroyed at runtime (break force / grip release)
+    double restAngle = 0.0;  // b->angle - a->angle at creation (set by addJoint)
+    bool broken = false;  // destroyed at runtime (break force / grip release)
     b2JointId b2jointId = {};
 
     bool active() const;
     // Joint position: hinge/wheel relative angle (rad, wrapped), piston translation (m).
     double position() const;
-    double speed() const;        // rad/s or m/s
-    double motorLoad() const;    // current motor torque/force
-    double reactionForce() const; // |constraint force| (N)
+    double speed() const;  // rad/s or m/s
+    double motorLoad() const;  // current motor torque/force
+    double reactionForce() const;  // |constraint force| (N)
 };
 
 // ---------------------------------------------------------------------------
@@ -146,9 +146,9 @@ struct Thruster {
     Vec2 localOffset, localDirection;
     double force = 0.0;
     double maxForce = 12.0;
-    double angleOffset = 0.0; // gimbal steering (rad), applied to localDirection
-    bool impulseMode = false; // force is display-only; the robot applies impulses itself
-    Vec2 worldDirection() const; // nozzle direction including the gimbal offset
+    double angleOffset = 0.0;  // gimbal steering (rad), applied to localDirection
+    bool impulseMode = false;  // force is display-only; the robot applies impulses itself
+    Vec2 worldDirection() const;  // nozzle direction including the gimbal offset
 };
 
 // ---------------------------------------------------------------------------
@@ -207,7 +207,7 @@ private:
     b2WorldId _worldId = {};
     bool _worldValid = false;
     uint32_t _nextBodyId = 0;
-    std::vector<b2BodyId> _chainBodies; // static bodies holding terrain chains
+    std::vector<b2BodyId> _chainBodies;  // static bodies holding terrain chains
 
     static b2ShapeId _attachShape(Body& b);
     void _createB2Joint(Joint& j);
@@ -218,4 +218,4 @@ private:
     void _processContactEvents();
 };
 
-} // namespace mech
+}  // namespace mech

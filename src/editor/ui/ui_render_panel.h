@@ -14,8 +14,8 @@ public:
     void render(Renderer& renderer, const LayoutMetrics& lm, const RenderSettings& s, bool allowTooltip = true);
     // Returns true when consumed. Sets `changed` when settings were modified and
     // the edit is finished (toggle / button / slider release) — i.e. time to save.
-    bool handleMouseButton(int button, int action, double mx, double my,
-                           const LayoutMetrics& lm, RenderSettings& s, bool& changed);
+    bool handleMouseButton(int button, int action, double mx, double my, const LayoutMetrics& lm, RenderSettings& s,
+                           bool& changed);
     // While a slider is dragged: update it and return true.
     bool handleCursor(double mx, const LayoutMetrics& lm, RenderSettings& s);
     bool handleScroll(double yoff, const LayoutMetrics& lm, const RenderSettings& s);
@@ -37,4 +37,4 @@ private:
     double _dragMin = 0, _dragMax = 1;
 };
 
-} // namespace mech
+}  // namespace mech

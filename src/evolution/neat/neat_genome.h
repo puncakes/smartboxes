@@ -25,30 +25,31 @@ public:
     std::vector<ConnectionGene> connectionList;
 
     // Layers in topological order (indices into nodeList).
-    struct NetworkLayer { std::vector<int> nodeIndices; };
+    struct NetworkLayer {
+        std::vector<int> nodeIndices;
+    };
     std::vector<NetworkLayer> networkLayers;
 
     // Flat compiled network for compute(): one step per node in layer order.
     // Caches weights, so every topology OR weight change must set _compiledDirty.
     struct EvalStep {
-        int nodeIdx;   // activation index (= index into nodeList)
-        int kind;      // kInput: activation = input[arg]; kConst1: 1.0; kSum: weighted sum
-        int arg;       // input index (kInput), or start into _inSrc/_inW (kSum)
-        int end;       // end into _inSrc/_inW (kSum)
+        int nodeIdx;  // activation index (= index into nodeList)
+        int kind;  // kInput: activation = input[arg]; kConst1: 1.0; kSum: weighted sum
+        int arg;  // input index (kInput), or start into _inSrc/_inW (kSum)
+        int end;  // end into _inSrc/_inW (kSum)
     };
     static constexpr int kInput = 0, kConst1 = 1, kSum = 2;
     std::vector<EvalStep> _evalSteps;
-    std::vector<int> _inSrc;        // source activation index per incoming edge
-    std::vector<double> _inW;       // weight per incoming edge
-    std::vector<int> _outputNodeIdx; // length == outputCount
+    std::vector<int> _inSrc;  // source activation index per incoming edge
+    std::vector<double> _inW;  // weight per incoming edge
+    std::vector<int> _outputNodeIdx;  // length == outputCount
     bool _compiledDirty = true;
 
     // Scratch buffer reused across compute() calls to avoid per-frame allocation.
     mutable std::vector<double> _activationBuf;
 
     NEATGenome(int numInputs, int numOutputs);
-    NEATGenome(std::vector<NodeGene> nodes, std::vector<ConnectionGene> conns,
-               int numInputs, int numOutputs);
+    NEATGenome(std::vector<NodeGene> nodes, std::vector<ConnectionGene> conns, int numInputs, int numOutputs);
 
     // Invariant: nodeList/connectionList are sorted by innovation id and
     // networkLayers is current (maintained by every constructor and mutation),
@@ -78,7 +79,10 @@ public:
     void randomize();
 
     // Speciation position: sparse (innovationId -> weight) vector.
-    struct PositionEntry { int innovationId; double weight; };
+    struct PositionEntry {
+        int innovationId;
+        double weight;
+    };
     std::vector<PositionEntry> getPosition() const;
 
     double getFitness() const { return fitness; }
@@ -102,4 +106,4 @@ private:
     NodeGene createNodeGene(int innovationIndex, NodeType type);
 };
 
-} // namespace mech
+}  // namespace mech

@@ -67,11 +67,16 @@ const INetwork& NeatStrategy::networkAt(size_t i) const {
 
 const INetwork* NeatStrategy::bestNetwork() const {
     if (!_ga.bestGenome()) return nullptr;
-    for (auto& a : _adapters) if (&a->genome() == _ga.bestGenome()) return a.get();
+    for (auto& a : _adapters)
+        if (&a->genome() == _ga.bestGenome()) return a.get();
     // fallback: find adapter with max fitness
     const INetwork* best = nullptr;
     double bf = -1e100;
-    for (auto& a : _adapters) if (a->fitness() > bf) { bf = a->fitness(); best = a.get(); }
+    for (auto& a : _adapters)
+        if (a->fitness() > bf) {
+            bf = a->fitness();
+            best = a.get();
+        }
     return best;
 }
 
@@ -80,4 +85,4 @@ double NeatStrategy::bestFitness() const {
     return -1e100;
 }
 
-} // namespace mech
+}  // namespace mech

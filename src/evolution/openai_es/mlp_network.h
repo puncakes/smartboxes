@@ -28,9 +28,7 @@ public:
     int hiddenSize() const { return _hidden; }
     int paramCount() const { return (int)_params.size(); }
 
-    static int paramCountFor(int in, int out, int hidden) {
-        return hidden * in + hidden + out * hidden + out;
-    }
+    static int paramCountFor(int in, int out, int hidden) { return hidden * in + hidden + out * hidden + out; }
 
 private:
     int _in = 0, _out = 0, _hidden = 0;
@@ -41,4 +39,4 @@ private:
     mutable std::vector<double> _hiddenBuf;
 };
 
-} // namespace mech
+}  // namespace mech

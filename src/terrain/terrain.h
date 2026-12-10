@@ -17,7 +17,7 @@ constexpr double kLegacyGroundTop = -0.1;
 
 enum class TerrainGenType { Flat, Hills, Stairs, Gaps, Rubble, Slope, Mixed };
 constexpr int kTerrainGenTypeCount = 7;
-const char* terrainGenTypeName(TerrainGenType t);           // "flat", "hills", ...
+const char* terrainGenTypeName(TerrainGenType t);  // "flat", "hills", ...
 bool terrainGenTypeFromString(const std::string& s, TerrainGenType& out);
 
 // Procedural generator settings. When `enabled`, the terrain's surfaces and
@@ -26,9 +26,9 @@ struct GeneratorParams {
     bool enabled = false;
     TerrainGenType type = TerrainGenType::Hills;
     uint64_t seed = 1;
-    double length = 40.0;      // m of features after the start pad
-    double difficulty = 0.3;   // >= 0, unbounded (1 = former max)
-    bool mirror = false;       // course runs to the left (finish at -x); spec key dir=left
+    double length = 40.0;  // m of features after the start pad
+    double difficulty = 0.3;  // >= 0, unbounded (1 = former max)
+    bool mirror = false;  // course runs to the left (finish at -x); spec key dir=left
 };
 
 // Ground polyline, left to right; solid below the line.
@@ -50,8 +50,8 @@ struct TerrainDesign {
     std::vector<TerrainSurface> surfaces;
     std::vector<TerrainObstacle> obstacles;
     double spawnX = 0.0;
-    double finishX = NAN;     // optional goal line (NAN = none)
-    double killY = -5.0;      // chest below this = dead (fell into a gap / off the end)
+    double finishX = NAN;  // optional goal line (NAN = none)
+    double killY = -5.0;  // chest below this = dead (fell into a gap / off the end)
     GeneratorParams generator;
     // Render-only texture set (gfx/<name>_tileset.png); "" = flat colour. The default
     // tileset gives the 2.5D view; files without the key get it, flat saves as "none".
@@ -89,4 +89,4 @@ struct TerrainDesign {
     bool loadFromFile(const std::string& path, std::string* err = nullptr);
 };
 
-} // namespace mech
+}  // namespace mech

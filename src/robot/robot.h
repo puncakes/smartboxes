@@ -27,7 +27,8 @@ public:
 
     // Build from an editable design. ownerId is used for collision filtering:
     // robots with different ownerIds do not collide.
-    void buildFromDesign(PhysicsWorld& world, const class RobotDesign& design, double startX = 0.0, double startY = 0.0, int ownerId = -1);
+    void buildFromDesign(PhysicsWorld& world, const class RobotDesign& design, double startX = 0.0, double startY = 0.0,
+                         int ownerId = -1);
     // collisionSlot: distinct per robot within a world; used when the design
     // enables self-collision (see Body::collisionSlot).
     // finishX: terrain finish line (NAN = none), used by the goal compass and ray hit types.
@@ -59,7 +60,9 @@ public:
     void finalizeScore(const FitnessConfig& cfg, double duration = 0.0);
 
     double fitness() const { return _network ? _network->fitness() : 0.0; }
-    void setFitness(double f) { if (_network) _network->setFitness(f); }
+    void setFitness(double f) {
+        if (_network) _network->setFitness(f);
+    }
     // Chest dropped below the fitness fall height at some point this episode.
     bool fallen() const { return _fallen; }
     // Fitness is frozen ("dead"): fallen with "stop scoring on fall" on, or idle death.
@@ -82,7 +85,10 @@ public:
     const std::vector<Body*>& sensorList() const { return _sensors; }
 
     // Runtime state for drawing.
-    struct ScanVis { Vec2 from, to; bool hit = false; };
+    struct ScanVis {
+        Vec2 from, to;
+        bool hit = false;
+    };
     const std::vector<ScanVis>& scanVis() const { return _scanVis; }
     bool energyEnabled() const { return _brain.energyEnabled; }
     double energyFraction() const { return _brain.energyCapacity > 0 ? _energy / _brain.energyCapacity : 0.0; }
@@ -91,7 +97,11 @@ public:
     int jointsBroken() const { return _jointsBroken; }
 
     // Ray sensor results from the last getInputs() call, for drawing.
-    struct RayVis { Vec2 from, to; bool hit = false; double proximity = 0.0; };
+    struct RayVis {
+        Vec2 from, to;
+        bool hit = false;
+        double proximity = 0.0;
+    };
     const std::vector<RayVis>& rayVis() const { return _rayVis; }
     Joint* jointByIndex(uint32_t idx) const;
     Thruster* thrusterByIndex(uint32_t idx) const;
@@ -100,7 +110,7 @@ public:
     Body* bodyById(uint32_t id) const;
 
 private:
-    std::unique_ptr<INetwork> _network; // the trainee (or the only network)
+    std::unique_ptr<INetwork> _network;  // the trainee (or the only network)
     RobotBrain _controller;
     double _currentFitness = 0.0;
     FitnessStats _stats;
@@ -110,7 +120,7 @@ private:
     PhysicsWorld* world = nullptr;
     uint32_t chestBodyId = 0;
     std::vector<uint32_t> bodyIds;
-    std::vector<uint32_t> jointIndices;     // parallel to _jointCfg (valid design joints)
+    std::vector<uint32_t> jointIndices;  // parallel to _jointCfg (valid design joints)
     std::vector<uint32_t> thrusterIndices;  // parallel to _thrusterCfg
 
     // Cached pointers into world->bodies (unique_ptr-owned, so addresses are
@@ -125,17 +135,25 @@ private:
     std::vector<OutputChannel> _outLayout;
 
     std::vector<DesignJoint> _jointCfg;
-    struct ThrusterRt { DesignThruster cfg; double cooldown = 0.0; double flash = 0.0; };
+    struct ThrusterRt {
+        DesignThruster cfg;
+        double cooldown = 0.0;
+        double flash = 0.0;
+    };
     std::vector<ThrusterRt> _thrusterRt;
     struct SensorRt {
         DesignSensor cfg;
         Body* host = nullptr;
-        int weldIndex = -1;          // world joint index of the sticky-grip weld (-1 = none)
-        mutable Vec2 prevVel;        // for acceleration (updated in getInputs)
+        int weldIndex = -1;  // world joint index of the sticky-grip weld (-1 = none)
+        mutable Vec2 prevVel;  // for acceleration (updated in getInputs)
         mutable bool hasPrev = false;
     };
-    std::vector<SensorRt> _sensorRt; // parallel to _sensors
-    struct ScannerRt { Body* host = nullptr; DesignScanner cfg; int visBase = 0; };
+    std::vector<SensorRt> _sensorRt;  // parallel to _sensors
+    struct ScannerRt {
+        Body* host = nullptr;
+        DesignScanner cfg;
+        int visBase = 0;
+    };
     std::vector<ScannerRt> _scanners;
     mutable std::vector<ScanVis> _scanVis;
     // Ray hit types, cached per ray from the proximity cast (index = visBase + ray).
@@ -146,14 +164,14 @@ private:
     double _time = 0.0, _phase = 0.0, _clockRate = 1.0;
     double _energy = 0.0, _energyUsedStep = 0.0;
     double _finishX = NAN;
-    double _finishDir = 1.0;   // +1: finish right of spawn, -1: left
+    double _finishDir = 1.0;  // +1: finish right of spawn, -1: left
     double _totalMass = 1.0;
     int _jointsBroken = 0;
 
     struct RaySensorRt {
         Body* host = nullptr;
         DesignRaySensor cfg;
-        int visBase = 0; // first index into _rayVis
+        int visBase = 0;  // first index into _rayVis
     };
     std::vector<RaySensorRt> _raySensors;
     mutable std::vector<RayVis> _rayVis;
@@ -162,4 +180,4 @@ private:
     void addPart(Body* b);
 };
 
-} // namespace mech
+}  // namespace mech

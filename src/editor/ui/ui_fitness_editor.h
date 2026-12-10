@@ -15,37 +15,68 @@ class Editor;
 class FitnessEditor {
 public:
     bool isVisible() const { return _visible; }
-    void show() { _visible = true; cancelEdit(); }
-    void hide() { _visible = false; cancelEdit(); }
+    void show() {
+        _visible = true;
+        cancelEdit();
+    }
+    void hide() {
+        _visible = false;
+        cancelEdit();
+    }
     bool isEditing() const { return _editRow >= 0 || _editDelay; }
 
     void render(Renderer& renderer, const LayoutMetrics& lm, Editor& editor);
     // All return true when consumed (modal consumes everything while visible).
-    bool handleMouseButton(Editor& editor, int button, int action, int mods, double mx, double my, const LayoutMetrics& lm);
+    bool handleMouseButton(Editor& editor, int button, int action, int mods, double mx, double my,
+                           const LayoutMetrics& lm);
     bool handleKey(Editor& editor, int key, int mods, GLFWwindow* window);
     bool handleChar(unsigned int cp);
     bool handleScroll(Editor& editor, double yoff, double mx, double my, const LayoutMetrics& lm);
 
 private:
     enum class Hit {
-        None, Toggle, Weight, Param, Param2, Remove, CatalogItem, StopOnFall, ScoreDelay, Preset,
-        Save, Load, Reset, Close, Panel
+        None,
+        Toggle,
+        Weight,
+        Param,
+        Param2,
+        Remove,
+        CatalogItem,
+        StopOnFall,
+        ScoreDelay,
+        Preset,
+        Save,
+        Load,
+        Reset,
+        Close,
+        Panel
     };
     // Editable value fields of a term row.
     enum Field { FieldWeight = 0, FieldParam = 1, FieldParam2 = 2 };
-    struct Widget { Hit hit; int index; UIRect rect; };
+    struct Widget {
+        Hit hit;
+        int index;
+        UIRect rect;
+    };
     struct TermRow {
-        int termIndex; UIRect row, toggle, weight, param, param2, remove; bool hasParam, hasParam2;
+        int termIndex;
+        UIRect row, toggle, weight, param, param2, remove;
+        bool hasParam, hasParam2;
         const UIRect& field(int f) const { return f == FieldParam ? param : f == FieldParam2 ? param2 : weight; }
     };
-    struct CatalogRow { int catalogIndex; bool isHeader; std::string label; UIRect rect; };
+    struct CatalogRow {
+        int catalogIndex;
+        bool isHeader;
+        std::string label;
+        UIRect rect;
+    };
     struct Geometry {
         UIRect dialog, termList, catalog;
         double titleY, formulaY, footerHintY, noteY;
         double rowH;
         int visibleTermRows, visibleCatalogRows;
         std::vector<TermRow> termRows;
-        std::vector<Widget> widgets;   // buttons + toggles outside the lists
+        std::vector<Widget> widgets;  // buttons + toggles outside the lists
         std::vector<CatalogRow> catalogRows;
     };
     // Every catalog row (rect unset): one header per category, in first-appearance order,
@@ -56,7 +87,11 @@ private:
 
     void beginEdit(int row, int field, const FitnessConfig& cfg, bool selectAll);
     void commitEdit(FitnessConfig& cfg);
-    void cancelEdit() { _editRow = -1; _editDelay = false; _edit.end(); }
+    void cancelEdit() {
+        _editRow = -1;
+        _editDelay = false;
+        _edit.end();
+    }
     void beginDelayEdit(const FitnessConfig& cfg, bool selectAll);
     ui::TooltipTimer _tip;
     void tabEdit(FitnessConfig& cfg, int dir);
@@ -66,9 +101,9 @@ private:
     int _catalogScroll = 0;
     int _editRow = -1;
     int _editField = FieldWeight;
-    bool _editDelay = false;            // editing the score delay field (not a term)
+    bool _editDelay = false;  // editing the score delay field (not a term)
     TextEdit _edit;
-    mutable int _visibleTermRows = 1;   // from last build, for Tab scrolling
+    mutable int _visibleTermRows = 1;  // from last build, for Tab scrolling
 };
 
-} // namespace mech
+}  // namespace mech

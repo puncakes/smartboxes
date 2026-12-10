@@ -11,14 +11,14 @@ std::string trainingParamsToJson(const EvolutionConfig& c, bool withGravity) {
     o << "{\n"
       << "  \"strategy\": \"" << strategyName(c.strategy) << "\",\n";
     if (withGravity) o << "  \"gravityY\": " << c.gravity.y << ",\n";
-    o
-      << "  \"population\": " << c.population << ",\n"
+    o << "  \"population\": " << c.population << ",\n"
       << "  \"duration\": " << c.duration << ",\n"
       << "  \"timeStep\": " << c.timeStep << ",\n"
       << "  \"generations\": " << c.generations << ",\n"
       << "  \"terrainRandomize\": " << (c.env.procedural ? 1 : 0) << ",\n"
       << "  \"neatMutation\": " << c.neat.mutationChance << ", \"neatCrossover\": " << c.neat.percentBreeding
-      << ", \"neatParentPool\": " << c.neat.breedingPoolPercentage << ", \"neatElitism\": " << (c.neat.elitism ? 1 : 0) << ",\n"
+      << ", \"neatParentPool\": " << c.neat.breedingPoolPercentage << ", \"neatElitism\": " << (c.neat.elitism ? 1 : 0)
+      << ",\n"
       << "  \"esLearningRate\": " << c.es.learningRate << ", \"esSigma\": " << c.es.sigma
       << ", \"esWeightDecay\": " << c.es.weightDecay << ", \"esMirrored\": " << (c.es.mirroredSampling ? 1 : 0)
       << ", \"esAdam\": " << (c.es.useAdam ? 1 : 0) << ", \"esRankNorm\": " << (c.es.rankNormalization ? 1 : 0)
@@ -29,7 +29,9 @@ std::string trainingParamsToJson(const EvolutionConfig& c, bool withGravity) {
 
 bool trainingParamsFromJson(const std::string& text, EvolutionConfig& c) {
     if (text.find('{') == std::string::npos) return false;
-    using json::extractValue; using json::toDouble; using json::toInt;
+    using json::extractValue;
+    using json::toDouble;
+    using json::toInt;
     auto num = [&](const char* k, double def) { return toDouble(extractValue(text, k), def); };
     auto flag = [&](const char* k, bool def) { return toInt(extractValue(text, k), def ? 1 : 0) != 0; };
     const std::string s = extractValue(text, "strategy");
@@ -54,4 +56,4 @@ bool trainingParamsFromJson(const std::string& text, EvolutionConfig& c) {
     return true;
 }
 
-} // namespace mech
+}  // namespace mech

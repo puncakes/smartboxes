@@ -9,11 +9,11 @@ namespace mech {
 const char* sessionStateName(SessionSnapshot::State s) {
     switch (s) {
         case SessionSnapshot::State::Starting: return "starting";
-        case SessionSnapshot::State::Running:  return "running";
-        case SessionSnapshot::State::Paused:   return "paused";
-        case SessionSnapshot::State::Done:     return "done";
-        case SessionSnapshot::State::Stopped:  return "stopped";
-        case SessionSnapshot::State::Error:    return "error";
+        case SessionSnapshot::State::Running: return "running";
+        case SessionSnapshot::State::Paused: return "paused";
+        case SessionSnapshot::State::Done: return "done";
+        case SessionSnapshot::State::Stopped: return "stopped";
+        case SessionSnapshot::State::Error: return "error";
     }
     return "?";
 }
@@ -32,12 +32,13 @@ TrainingSession::TrainingSession(int id, std::string label, Setup setup, Speed s
     {
         SimulationRunner probe;
         probe.setWorldCap(cap);
-        _worldsReserved = probe.worldsNeeded(_setup->config) + 1;   // + its replay world
+        _worldsReserved = probe.worldsNeeded(_setup->config) + 1;  // + its replay world
     }
     _thread = std::thread([this, cap] { threadMain(cap); });
 }
 
-TrainingSession::TrainingSession(int id, std::string label, SimulationRunner&& running, std::string slotPath, Speed speed)
+TrainingSession::TrainingSession(int id, std::string label, SimulationRunner&& running, std::string slotPath,
+                                 Speed speed)
     : _id(id), _label(std::move(label)), _slotPath(std::move(slotPath)), _runner(std::move(running)) {
     _speed = speed;
     _target = _runner.trainTarget();
@@ -45,7 +46,7 @@ TrainingSession::TrainingSession(int id, std::string label, SimulationRunner&& r
     _runner.setQuiet(true);
     _started = true;
     refreshSnapshot(_runner, runState(_runner));
-    if (!_runner.isPlayback()) {   // what restart() runs again
+    if (!_runner.isPlayback()) {  // what restart() runs again
         _setup = std::make_unique<Setup>();
         _setup->design = _runner.design();
         _setup->target = _runner.trainTarget();
@@ -125,16 +126,18 @@ void TrainingSession::threadMain(int worldCap) {
         _runner.setTerrain(s.terrain);
         _runner.setTrainTarget(s.target);
         if (s.seed) _runner.setSeedNetwork(s.seed->clone(), s.seedInfo);
-        if (s.playback) _runner.startPlayback(s.design, s.config, s.playback->clone());
-        else _runner.startPopulation(s.design, s.config);
+        if (s.playback)
+            _runner.startPlayback(s.design, s.config, s.playback->clone());
+        else
+            _runner.startPopulation(s.design, s.config);
         _started = true;
         refreshSnapshot(_runner, runState(_runner));
     };
-    if (_setup && !_started && !_quit) startRun();   // adopted runs are already going
+    if (_setup && !_started && !_quit) startRun();  // adopted runs are already going
 
     auto next = clock::now();
     auto lastYield = clock::now();
-    int batch = 4;   // Fast: steps per stepBatch() call, adapted below
+    int batch = 4;  // Fast: steps per stepBatch() call, adapted below
     while (!_quit) {
         // Idle while paused, finished, or swapped into the editor's main view.
         _cv.wait(lk, [&] {
@@ -143,8 +146,11 @@ void TrainingSession::threadMain(int worldCap) {
         if (_quit) break;
         if (_restart) {
             _restart = false;
-            if (_setup) { _runner.stop(); startRun(); }
-            else if (_runner.isRunning()) _runner.reset();
+            if (_setup) {
+                _runner.stop();
+                startRun();
+            } else if (_runner.isRunning())
+                _runner.reset();
             next = clock::now();
             continue;
         }
@@ -155,8 +161,10 @@ void TrainingSession::threadMain(int worldCap) {
             const auto t0 = clock::now();
             _runner.stepBatch(batch);
             const double ms = std::chrono::duration<double, std::milli>(clock::now() - t0).count();
-            if (ms < 1.0 && batch < 64) batch *= 2;
-            else if (ms > 4.0 && batch > 1) batch /= 2;
+            if (ms < 1.0 && batch < 64)
+                batch *= 2;
+            else if (ms > 4.0 && batch > 1)
+                batch /= 2;
         } else {
             _runner.step(dt);
         }
@@ -166,7 +174,7 @@ void TrainingSession::threadMain(int worldCap) {
         const auto now = clock::now();
         if (_speed == Speed::Realtime) {
             next += std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(dt));
-            if (next < now - std::chrono::milliseconds(250)) next = now;   // fell behind: don't race
+            if (next < now - std::chrono::milliseconds(250)) next = now;  // fell behind: don't race
             lk.unlock();
             std::this_thread::sleep_until(next);
             lk.lock();
@@ -193,7 +201,7 @@ void TrainingSession::setPaused(bool p) {
 void TrainingSession::stopRun() {
     {
         std::lock_guard<std::mutex> lk(_mtx);
-        if (_foreground) return;   // the editor stops its main view itself
+        if (_foreground) return;  // the editor stops its main view itself
         _runner.stop();
         refreshSnapshot(_runner, runState(_runner));
     }
@@ -216,9 +224,15 @@ void TrainingSession::restart() {
 
 bool TrainingSession::saveChampion(const std::string& path, std::string* err) {
     const std::string p = path.empty() ? _slotPath : path;
-    if (p.empty()) { if (err) *err = "this slot has no file"; return false; }
+    if (p.empty()) {
+        if (err) *err = "this slot has no file";
+        return false;
+    }
     std::lock_guard<std::mutex> lk(_mtx);
-    if (_foreground) { if (err) *err = "session is in the main view"; return false; }
+    if (_foreground) {
+        if (err) *err = "session is in the main view";
+        return false;
+    }
     if (!_runner.saveChampion(p, err)) return false;
     std::lock_guard<std::mutex> sl(_snapMtx);
     _snap.savedPath = p;
@@ -233,7 +247,7 @@ void TrainingSession::markSaved(const std::string& path, int version) {
 }
 
 void TrainingSession::setSlotPath(const std::string& path) {
-    auto lk = lockForUi();   // maybeAutoSave reads it on the session thread
+    auto lk = lockForUi();  // maybeAutoSave reads it on the session thread
     _slotPath = path;
 }
 
@@ -262,8 +276,8 @@ SessionManager::~SessionManager() {
     _sessions.clear();
 }
 
-TrainingSession* SessionManager::start(std::string label, TrainingSession::Setup setup,
-                                       TrainingSession::Speed speed, std::string* err) {
+TrainingSession* SessionManager::start(std::string label, TrainingSession::Setup setup, TrainingSession::Speed speed,
+                                       std::string* err) {
     if (activeCount() >= kMaxSessions) {
         if (err) *err = "at most " + std::to_string(kMaxSessions) + " sessions can train at once";
         return nullptr;
@@ -279,10 +293,11 @@ TrainingSession* SessionManager::start(std::string label, TrainingSession::Setup
     const int want = std::clamp((pop + kRobotsPerWorld - 1) / kRobotsPerWorld, 1, kMaxSessionWorlds);
     SimulationRunner probe;
     probe.setWorldCap(want);
-    const int extra = probe.worldsNeeded(setup.config) + 1 - std::min(pop, want);   // validation + replay
+    const int extra = probe.worldsNeeded(setup.config) + 1 - std::min(pop, want);  // validation + replay
     const int cap = std::min(want, free - extra);
     if (cap < 1) {
-        if (err) *err = "no physics worlds left (" + std::to_string(std::max(0, free)) + " free): stop or close a session";
+        if (err)
+            *err = "no physics worlds left (" + std::to_string(std::max(0, free)) + " free): stop or close a session";
         return nullptr;
     }
     setup.worldCap = cap;
@@ -293,7 +308,7 @@ TrainingSession* SessionManager::start(std::string label, TrainingSession::Setup
 TrainingSession* SessionManager::adopt(std::string label, SimulationRunner& fg, std::string slotPath) {
     SimulationRunner moved;
     std::swap(moved, fg);
-    fg.swapSeed(moved);   // the loaded seed network stays with the main view
+    fg.swapSeed(moved);  // the loaded seed network stays with the main view
     _sessions.push_back(std::make_unique<TrainingSession>(_nextId++, std::move(label), std::move(moved),
                                                           std::move(slotPath), TrainingSession::Speed::Fast));
     return _sessions.back().get();
@@ -337,7 +352,8 @@ void SessionManager::clear(SimulationRunner& fg) {
 }
 
 TrainingSession* SessionManager::find(int id) {
-    for (auto& s : _sessions) if (s->id() == id) return s.get();
+    for (auto& s : _sessions)
+        if (s->id() == id) return s.get();
     return nullptr;
 }
 
@@ -346,7 +362,8 @@ int SessionManager::activeCount() const {
     for (auto& s : _sessions) {
         const auto st = s->snapshot().state;
         if (st == SessionSnapshot::State::Starting || st == SessionSnapshot::State::Running ||
-            st == SessionSnapshot::State::Paused) ++n;
+            st == SessionSnapshot::State::Paused)
+            ++n;
     }
     return n;
 }
@@ -357,9 +374,10 @@ bool SessionManager::duplicateTarget(const TrainingSession& s) const {
         if (o.get() == &s || o->slotPath() != s.slotPath()) continue;
         const auto st = o->snapshot().state;
         if (st == SessionSnapshot::State::Running || st == SessionSnapshot::State::Paused ||
-            st == SessionSnapshot::State::Starting) return true;
+            st == SessionSnapshot::State::Starting)
+            return true;
     }
     return false;
 }
 
-} // namespace mech
+}  // namespace mech

@@ -26,7 +26,9 @@ DesignIoCounts designIoCounts(const RobotDesign& d) {
 std::vector<InputChannel> buildInputLayout(const RobotDesign& d) {
     using K = InputChannel::Kind;
     std::vector<InputChannel> L;
-    auto add = [&](K k, int i, std::string name, int sub = 0, int item = -1) { L.push_back({k, i, sub, std::move(name), item}); };
+    auto add = [&](K k, int i, std::string name, int sub = 0, int item = -1) {
+        L.push_back({k, i, sub, std::move(name), item});
+    };
 
     // Joints (design order, valid only)
     {
@@ -92,7 +94,8 @@ std::vector<InputChannel> buildInputLayout(const RobotDesign& d) {
         int ji = 0;
         for (auto& j : d.joints) {
             if (!d.findPart(j.bodyA) || !d.findPart(j.bodyB)) continue;
-            if (j.senseLoad) add(K::JointLoad, ji, std::string(jointTypeName(j.type)) + std::to_string(j.id) + " load", 0, j.id);
+            if (j.senseLoad)
+                add(K::JointLoad, ji, std::string(jointTypeName(j.type)) + std::to_string(j.id) + " load", 0, j.id);
             ++ji;
         }
     }
@@ -101,10 +104,13 @@ std::vector<InputChannel> buildInputLayout(const RobotDesign& d) {
         for (auto& s : d.sensors) {
             if (!d.findPart(s.body)) continue;
             const std::string base = "sensor" + std::to_string(s.id);
-            if (s.senseForce)  add(K::ContactForce, si, base + " force", 0, s.id);
-            if (s.senseSlope)  add(K::ContactSlope, si, base + " slope", 0, s.id);
+            if (s.senseForce) add(K::ContactForce, si, base + " force", 0, s.id);
+            if (s.senseSlope) add(K::ContactSlope, si, base + " slope", 0, s.id);
             if (s.senseHeight) add(K::BodyHeight, si, base + " height", 0, s.id);
-            if (s.senseAccel) { add(K::AccelX, si, base + " accel x", 0, s.id); add(K::AccelY, si, base + " accel y", 0, s.id); }
+            if (s.senseAccel) {
+                add(K::AccelX, si, base + " accel x", 0, s.id);
+                add(K::AccelY, si, base + " accel y", 0, s.id);
+            }
             ++si;
         }
     }
@@ -154,8 +160,10 @@ std::vector<OutputChannel> buildOutputLayout(const RobotDesign& d) {
         for (auto& j : d.joints) {
             if (!d.findPart(j.bodyA) || !d.findPart(j.bodyB)) continue;
             if (j.hasOutput())
-                L.push_back({K::JointDrive, ji, std::string(jointTypeName(j.type)) + std::to_string(j.id) + " " +
-                                                jointControlName(j.control), j.id});
+                L.push_back(
+                    {K::JointDrive, ji,
+                     std::string(jointTypeName(j.type)) + std::to_string(j.id) + " " + jointControlName(j.control),
+                     j.id});
             ++ji;
         }
     }
@@ -163,8 +171,10 @@ std::vector<OutputChannel> buildOutputLayout(const RobotDesign& d) {
         int ti = 0;
         for (auto& t : d.thrusters) {
             if (!d.findPart(t.body)) continue;
-            L.push_back({K::ThrusterThrottle, ti, "thruster" + std::to_string(t.id) +
-                         (t.mode == DesignThruster::Mode::Impulse ? " fire" : " throttle"), t.id});
+            L.push_back(
+                {K::ThrusterThrottle, ti,
+                 "thruster" + std::to_string(t.id) + (t.mode == DesignThruster::Mode::Impulse ? " fire" : " throttle"),
+                 t.id});
             ++ti;
         }
     }
@@ -172,7 +182,8 @@ std::vector<OutputChannel> buildOutputLayout(const RobotDesign& d) {
         int ti = 0;
         for (auto& t : d.thrusters) {
             if (!d.findPart(t.body)) continue;
-            if (t.gimbalRange > 0) L.push_back({K::ThrusterGimbal, ti, "thruster" + std::to_string(t.id) + " gimbal", t.id});
+            if (t.gimbalRange > 0)
+                L.push_back({K::ThrusterGimbal, ti, "thruster" + std::to_string(t.id) + " gimbal", t.id});
             ++ti;
         }
     }
@@ -180,7 +191,8 @@ std::vector<OutputChannel> buildOutputLayout(const RobotDesign& d) {
         int si = 0;
         for (auto& s : d.sensors) {
             if (!d.findPart(s.body)) continue;
-            if (s.grip != DesignSensor::Grip::None) L.push_back({K::Grip, si, "sensor" + std::to_string(s.id) + " grip", s.id});
+            if (s.grip != DesignSensor::Grip::None)
+                L.push_back({K::Grip, si, "sensor" + std::to_string(s.id) + " grip", s.id});
             ++si;
         }
     }
@@ -189,4 +201,4 @@ std::vector<OutputChannel> buildOutputLayout(const RobotDesign& d) {
     return L;
 }
 
-} // namespace mech
+}  // namespace mech

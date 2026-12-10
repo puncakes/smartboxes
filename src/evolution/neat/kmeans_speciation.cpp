@@ -20,7 +20,7 @@ struct RunningCentroid {
     int count = 0;
 
     void add(const NEATGenome& g) {
-        const auto& c = g.connectionList;   // sorted by innovation id
+        const auto& c = g.connectionList;  // sorted by innovation id
         std::vector<NEATGenome::PositionEntry> merged;
         merged.reserve(sum.size() + c.size());
         size_t a = 0, b = 0;
@@ -32,7 +32,8 @@ struct RunningCentroid {
                 ++b;
             } else {
                 merged.push_back({sum[a].innovationId, sum[a].weight + c[b].weight});
-                ++a; ++b;
+                ++a;
+                ++b;
             }
         }
         sum.swap(merged);
@@ -43,13 +44,12 @@ struct RunningCentroid {
     }
 };
 
-} // namespace
+}  // namespace
 
 // Species are a pure function of `genomeList`: their previous contents are
 // replaced. Every genome gets a specie; no specie is left empty while there
 // are at least as many genomes as species.
-void KMeansClusteringStrategy::speciateGenomes(std::vector<NEATGenome>& genomeList,
-                                                std::vector<Specie>& specieList) {
+void KMeansClusteringStrategy::speciateGenomes(std::vector<NEATGenome>& genomeList, std::vector<Specie>& specieList) {
     const int specieCount = (int)specieList.size();
     const int genomeCount = (int)genomeList.size();
     if (specieCount == 0) return;
@@ -70,7 +70,10 @@ void KMeansClusteringStrategy::speciateGenomes(std::vector<NEATGenome>& genomeLi
             double best = measureDistance(pos, acc[0].centroid);
             for (int s = 1; s < specieCount; ++s) {
                 const double d = measureDistance(pos, acc[s].centroid);
-                if (d < best) { best = d; closest = s; }
+                if (d < best) {
+                    best = d;
+                    closest = s;
+                }
             }
         }
         member[i] = closest;
@@ -99,7 +102,7 @@ static std::vector<RunningCentroid> centroidsOf(const std::vector<NEATGenome>& g
 // Lloyd iterations: move every genome to the specie with the nearest centroid,
 // recompute the centroids, repeat until nothing moves (or MAX_KMEANS_LOOPS).
 void KMeansClusteringStrategy::speciateUntilConvergence(const std::vector<NEATGenome>& genomeList,
-                                                         std::vector<int>& member, int specieCount) {
+                                                        std::vector<int>& member, int specieCount) {
     const int genomeCount = (int)genomeList.size();
     for (int loops = 0; loops < MAX_KMEANS_LOOPS; ++loops) {
         const std::vector<RunningCentroid> c = centroidsOf(genomeList, member, specieCount);
@@ -109,11 +112,17 @@ void KMeansClusteringStrategy::speciateUntilConvergence(const std::vector<NEATGe
             int closest = member[i];
             double best = measureDistance(pos, c[closest].centroid);
             for (int s = 0; s < specieCount; ++s) {
-                if (s == member[i] || c[s].count == 0) continue;   // empty species are refilled below
+                if (s == member[i] || c[s].count == 0) continue;  // empty species are refilled below
                 const double d = measureDistance(pos, c[s].centroid);
-                if (d < best) { best = d; closest = s; }
+                if (d < best) {
+                    best = d;
+                    closest = s;
+                }
             }
-            if (closest != member[i]) { member[i] = closest; ++reallocations; }
+            if (closest != member[i]) {
+                member[i] = closest;
+                ++reallocations;
+            }
         }
         if (reallocations == 0) break;
     }
@@ -132,11 +141,14 @@ void KMeansClusteringStrategy::speciateUntilConvergence(const std::vector<NEATGe
         for (int i = 0; i < genomeCount; i++) {
             if (size[member[i]] < 2) continue;
             const double d = measureDistance(genomeList[i].connectionList, c[member[i]].centroid);
-            if (d > farD) { farD = d; far = i; }
+            if (d > farD) {
+                farD = d;
+                far = i;
+            }
         }
-        if (far < 0) break;   // fewer genomes than species
+        if (far < 0) break;  // fewer genomes than species
         member[far] = empty;
     }
 }
 
-} // namespace mech
+}  // namespace mech

@@ -12,20 +12,22 @@ namespace mech {
 
 namespace {
 
-struct RegionRect { int x, y, w, h; };
+struct RegionRect {
+    int x, y, w, h;
+};
 // Atlas layout; keep in sync with tools/gen_underground_tileset.py.
 const RegionRect kRegions[Tileset::RegionCount] = {
-    {0, 0, 128, 16},    // Rim
-    {128, 0, 32, 16},   // Wall
-    {160, 0, 32, 32},   // Crate
-    {192, 0, 64, 32},   // Deep
-    {0, 16, 128, 16},   // Plate
-    {0, 32, 128, 96},   // Panel
-    {128, 32, 128, 96}, // Background
+    {0, 0, 128, 16},  // Rim
+    {128, 0, 32, 16},  // Wall
+    {160, 0, 32, 32},  // Crate
+    {192, 0, 64, 32},  // Deep
+    {0, 16, 128, 16},  // Plate
+    {0, 32, 128, 96},  // Panel
+    {128, 32, 128, 96},  // Background
     {0, 128, 128, 32},  // Top
-    {128, 128, 32, 32}, // Side
-    {160, 128, 32, 128},// Pillar
-    {192, 128, 64, 128},// Foreground
+    {128, 128, 32, 32},  // Side
+    {160, 128, 32, 128},  // Pillar
+    {192, 128, 64, 128},  // Foreground
     {0, 160, 128, 64},  // FarWall
 };
 
@@ -36,7 +38,7 @@ unsigned makeShadowTexture() {
         for (int x = 0; x < N; ++x) {
             const double dx = (x + 0.5) / N * 2.0 - 1.0, dy = (y + 0.5) / N * 2.0 - 1.0;
             const double d = std::sqrt(dx * dx + dy * dy);
-            const double a = d >= 1.0 ? 0.0 : (1.0 - d) * (1.0 - d) * (3.0 - 2.0 * (1.0 - d)); // smooth falloff
+            const double a = d >= 1.0 ? 0.0 : (1.0 - d) * (1.0 - d) * (3.0 - 2.0 * (1.0 - d));  // smooth falloff
             px[((size_t)y * N + x) * 4 + 3] = (uint8_t)(a * 255.0);
         }
     unsigned tex = 0;
@@ -55,8 +57,14 @@ std::unique_ptr<Tileset> loadTileset(const std::string& name) {
     const std::string rel = "gfx/" + name + "_tileset.png";
     std::string path;
     for (const std::string& p : {rel, "../" + rel, "../../" + rel})
-        if (std::ifstream(p)) { path = p; break; }
-    if (path.empty()) { std::cerr << "Tileset '" << name << "': " << rel << " not found, using flat colours\n"; return nullptr; }
+        if (std::ifstream(p)) {
+            path = p;
+            break;
+        }
+    if (path.empty()) {
+        std::cerr << "Tileset '" << name << "': " << rel << " not found, using flat colours\n";
+        return nullptr;
+    }
 
     int w = 0, h = 0;
     std::vector<uint8_t> rgba;
@@ -93,7 +101,7 @@ std::unique_ptr<Tileset> loadTileset(const std::string& name) {
     return ts;
 }
 
-} // namespace
+}  // namespace
 
 const std::vector<std::string>& tilesetNames() {
     static const std::vector<std::string> names = {"", "underground"};
@@ -108,4 +116,4 @@ const Tileset* findTileset(const std::string& name) {
     return it->second.get();
 }
 
-} // namespace mech
+}  // namespace mech

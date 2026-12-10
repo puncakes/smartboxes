@@ -44,9 +44,9 @@ private:
         const std::function<void(size_t, size_t)>* fn = nullptr;
         size_t n = 0;
         size_t chunk = 1;
-        std::atomic<size_t> next{0};   // first item not handed out yet
-        std::atomic<size_t> done{0};   // items finished
-        std::atomic<int> inside{0};    // workers currently working on it
+        std::atomic<size_t> next{0};  // first item not handed out yet
+        std::atomic<size_t> done{0};  // items finished
+        std::atomic<int> inside{0};  // workers currently working on it
     };
 
     void workerLoop();
@@ -57,13 +57,13 @@ private:
     Job* acquire(unsigned long& epoch);
 
     std::vector<std::thread> _workers;
-    std::mutex _mutex;                 // guards _jobs, _rr; pairs with the condition variables
-    std::condition_variable _wake;     // workers: a job was added (or stop)
-    std::condition_variable _done;     // callers: some job finished
-    std::vector<Job*> _jobs;           // running jobs
-    size_t _rr = 0;                    // round-robin start for acquire()
-    std::atomic<unsigned long> _epoch{0};   // bumped when a job is added
+    std::mutex _mutex;  // guards _jobs, _rr; pairs with the condition variables
+    std::condition_variable _wake;  // workers: a job was added (or stop)
+    std::condition_variable _done;  // callers: some job finished
+    std::vector<Job*> _jobs;  // running jobs
+    size_t _rr = 0;  // round-robin start for acquire()
+    std::atomic<unsigned long> _epoch{0};  // bumped when a job is added
     std::atomic<bool> _stop{false};
 };
 
-} // namespace mech
+}  // namespace mech

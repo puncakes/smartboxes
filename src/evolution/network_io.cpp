@@ -18,21 +18,23 @@ namespace {
 constexpr const char* kFormat = "neuralmech-network";
 constexpr int kVersion = 1;
 
-void setErr(std::string* err, const std::string& msg) { if (err) *err = msg; }
+void setErr(std::string* err, const std::string& msg) {
+    if (err) *err = msg;
+}
 
 const char* nodeTypeName(NodeType t) {
     switch (t) {
-        case NodeType::Input:  return "input";
+        case NodeType::Input: return "input";
         case NodeType::Output: return "output";
-        case NodeType::Bias:   return "bias";
-        default:               return "hidden";
+        case NodeType::Bias: return "bias";
+        default: return "hidden";
     }
 }
 
 NodeType nodeTypeFromName(const std::string& s) {
-    if (s == "input")  return NodeType::Input;
+    if (s == "input") return NodeType::Input;
     if (s == "output") return NodeType::Output;
-    if (s == "bias")   return NodeType::Bias;
+    if (s == "bias") return NodeType::Bias;
     return NodeType::Hidden;
 }
 
@@ -48,8 +50,7 @@ void writeNeat(std::ostream& o, const NEATGenome& g) {
     o << "  \"nodes\": [\n";
     for (size_t i = 0; i < g.nodeList.size(); ++i) {
         const NodeGene& n = g.nodeList[i];
-        o << "    {\"id\": " << n.innovationIndex << ", \"type\": \"" << nodeTypeName(n.type)
-          << "\", \"in\": ";
+        o << "    {\"id\": " << n.innovationIndex << ", \"type\": \"" << nodeTypeName(n.type) << "\", \"in\": ";
         writeIntArray(o, n.inputConnections);
         o << ", \"out\": ";
         writeIntArray(o, n.outputConnections);
@@ -59,9 +60,8 @@ void writeNeat(std::ostream& o, const NEATGenome& g) {
     for (size_t i = 0; i < g.connectionList.size(); ++i) {
         const ConnectionGene& c = g.connectionList[i];
         o << "    {\"innov\": " << c.innovationIndex << ", \"src\": " << c.srcInnovationIndex
-          << ", \"dst\": " << c.destInnovationIndex << ", \"w\": " << c.weight
-          << ", \"en\": " << (c.enabled ? 1 : 0) << '}'
-          << (i + 1 < g.connectionList.size() ? "," : "") << '\n';
+          << ", \"dst\": " << c.destInnovationIndex << ", \"w\": " << c.weight << ", \"en\": " << (c.enabled ? 1 : 0)
+          << '}' << (i + 1 < g.connectionList.size() ? "," : "") << '\n';
     }
     o << "  ]\n";
 }
@@ -73,8 +73,7 @@ std::vector<int> toInts(const std::vector<double>& v) {
     return out;
 }
 
-std::unique_ptr<INetwork> readNeat(const std::string& json, const NetworkFileInfo& meta,
-                                   std::string* err) {
+std::unique_ptr<INetwork> readNeat(const std::string& json, const NetworkFileInfo& meta, std::string* err) {
     std::vector<NodeGene> nodes;
     json::forEachArrayObject(json, "nodes", [&](const std::string& o) {
         NodeGene n;
@@ -86,8 +85,7 @@ std::unique_ptr<INetwork> readNeat(const std::string& json, const NetworkFileInf
     });
     std::vector<ConnectionGene> conns;
     json::forEachArrayObject(json, "connections", [&](const std::string& o) {
-        conns.emplace_back(json::toInt(json::extractValue(o, "src"), -1),
-                           json::toInt(json::extractValue(o, "dst"), -1),
+        conns.emplace_back(json::toInt(json::extractValue(o, "src"), -1), json::toInt(json::extractValue(o, "dst"), -1),
                            json::toDouble(json::extractValue(o, "w"), 0.0),
                            json::toInt(json::extractValue(o, "en"), 1) != 0,
                            json::toInt(json::extractValue(o, "innov"), -1));
@@ -102,9 +100,9 @@ std::unique_ptr<INetwork> readNeat(const std::string& json, const NetworkFileInf
     }
     std::sort(nodes.begin(), nodes.end());
     for (int i = 0; i < expected; ++i) {
-        NodeType want = i < meta.inputs ? NodeType::Input
-                      : i < meta.inputs + NEATGenome::BiasCount ? NodeType::Bias
-                      : NodeType::Output;
+        NodeType want = i < meta.inputs                           ? NodeType::Input
+                        : i < meta.inputs + NEATGenome::BiasCount ? NodeType::Bias
+                                                                  : NodeType::Output;
         if (nodes[i].type != want || nodes[i].innovationIndex < 0) {
             setErr(err, "NEAT network has an unexpected node layout");
             return nullptr;
@@ -122,10 +120,9 @@ std::unique_ptr<INetwork> readNeat(const std::string& json, const NetworkFileInf
     return std::make_unique<NeatNetworkAdapter>(std::move(g));
 }
 
-} // namespace
+}  // namespace
 
-bool saveNetwork(const std::string& path, const INetwork& net, const NetworkFileInfo& meta,
-                 std::string* err) {
+bool saveNetwork(const std::string& path, const INetwork& net, const NetworkFileInfo& meta, std::string* err) {
     const auto* neat = dynamic_cast<const NeatNetworkAdapter*>(&net);
     const auto* mlp = dynamic_cast<const MlpNetwork*>(&net);
     if (!neat && !mlp) {
@@ -175,9 +172,15 @@ bool saveNetwork(const std::string& path, const INetwork& net, const NetworkFile
     const std::string tmp = path + ".tmp";
     {
         std::ofstream f(tmp);
-        if (!f) { setErr(err, "cannot open " + tmp + " for writing"); return false; }
+        if (!f) {
+            setErr(err, "cannot open " + tmp + " for writing");
+            return false;
+        }
         f << o.str();
-        if (!f.good()) { setErr(err, "write failed for " + tmp); return false; }
+        if (!f.good()) {
+            setErr(err, "write failed for " + tmp);
+            return false;
+        }
     }
     std::error_code ec;
     std::filesystem::rename(tmp, path, ec);
@@ -189,8 +192,7 @@ bool saveNetwork(const std::string& path, const INetwork& net, const NetworkFile
     return true;
 }
 
-std::unique_ptr<INetwork> loadNetwork(const std::string& path, NetworkFileInfo* metaOut,
-                                      std::string* err) {
+std::unique_ptr<INetwork> loadNetwork(const std::string& path, NetworkFileInfo* metaOut, std::string* err) {
     std::string text, usedPath;
     for (const std::string& p : {path, "../" + path, "../../" + path}) {
         std::ifstream f(p);
@@ -201,7 +203,10 @@ std::unique_ptr<INetwork> loadNetwork(const std::string& path, NetworkFileInfo* 
         usedPath = p;
         break;
     }
-    if (usedPath.empty()) { setErr(err, "cannot open " + path); return nullptr; }
+    if (usedPath.empty()) {
+        setErr(err, "cannot open " + path);
+        return nullptr;
+    }
 
     if (json::extractValue(text, "format") != kFormat) {
         setErr(err, path + " is not a NeuralMech network file");
@@ -232,8 +237,8 @@ std::unique_ptr<INetwork> loadNetwork(const std::string& path, NetworkFileInfo* 
     meta.path = usedPath;
     if (meta.inputLayout != kInputLayoutVersion) {
         setErr(err, path + " was trained with input layout v" + std::to_string(meta.inputLayout) +
-                    "; this build uses v" + std::to_string(kInputLayoutVersion) +
-                    " (sensor inputs changed meaning) - retrain the network");
+                        "; this build uses v" + std::to_string(kInputLayoutVersion) +
+                        " (sensor inputs changed meaning) - retrain the network");
         return nullptr;
     }
     if (meta.inputs <= 0 || meta.outputs <= 0) {
@@ -257,4 +262,4 @@ std::unique_ptr<INetwork> loadNetwork(const std::string& path, NetworkFileInfo* 
     return net;
 }
 
-} // namespace mech
+}  // namespace mech

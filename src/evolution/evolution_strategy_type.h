@@ -3,10 +3,7 @@
 
 namespace mech {
 
-enum class EvoStrategyType {
-    NEAT = 0,
-    OpenAI_ES = 1
-};
+enum class EvoStrategyType { NEAT = 0, OpenAI_ES = 1 };
 
 inline const char* strategyName(EvoStrategyType t) {
     switch (t) {
@@ -21,4 +18,4 @@ inline EvoStrategyType strategyFromString(const std::string& s) {
     return EvoStrategyType::NEAT;
 }
 
-} // namespace mech
+}  // namespace mech

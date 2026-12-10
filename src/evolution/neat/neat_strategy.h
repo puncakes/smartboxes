@@ -34,4 +34,4 @@ private:
     int _in = 0, _out = 0;
 };
 
-} // namespace mech
+}  // namespace mech

@@ -10,21 +10,23 @@
 
 namespace mech {
 
-void UIManager::setWindowSize(int w,int h){
-    _winW=w; _winH=h;
+void UIManager::setWindowSize(int w, int h) {
+    _winW = w;
+    _winH = h;
 }
 
-void UIManager::updateUIScale(){
+void UIManager::updateUIScale() {
     const double baseH = 700.0;
     const double baseW = 1000.0;
     double hScale = _winH / baseH;
     double wScale = _winW / baseW;
     double s = (hScale + wScale) * 0.5;
-    if (_renderer && _renderer->window()){
-        float csx=1.0f, csy=1.0f;
+    if (_renderer && _renderer->window()) {
+        float csx = 1.0f, csy = 1.0f;
         glfwGetWindowContentScale(_renderer->window(), &csx, &csy);
-        _dpiScaleX = csx; _dpiScaleY = csy;
-        double dpi = std::clamp(((double)csx + (double)csy)*0.5, 1.0, 1.35);
+        _dpiScaleX = csx;
+        _dpiScaleY = csy;
+        double dpi = std::clamp(((double)csx + (double)csy) * 0.5, 1.0, 1.35);
         // only a subtle boost on Retina — keep text compact
         double dpiBoost = 1.0 + (dpi - 1.0) * 0.35;
         s *= dpiBoost;
@@ -38,12 +40,17 @@ void UIManager::updateUIScale(){
 
 LayoutMetrics UIManager::layout() const {
     LayoutMetrics lm;
-    lm.winW = _winW; lm.winH = _winH;
-    lm.uiScale = _uiScale; lm.dpiScaleX = _dpiScaleX; lm.dpiScaleY=_dpiScaleY;
+    lm.winW = _winW;
+    lm.winH = _winH;
+    lm.uiScale = _uiScale;
+    lm.dpiScaleX = _dpiScaleX;
+    lm.dpiScaleY = _dpiScaleY;
     if (_editor) {
         const RenderSettings& rs = _editor->renderSettings();
-        lm.leftFrac = rs.leftPanelFrac; lm.rightFrac = rs.rightPanelFrac;
-        lm.leftCollapsed = rs.leftPanelCollapsed; lm.rightCollapsed = rs.rightPanelCollapsed;
+        lm.leftFrac = rs.leftPanelFrac;
+        lm.rightFrac = rs.rightPanelFrac;
+        lm.leftCollapsed = rs.leftPanelCollapsed;
+        lm.rightCollapsed = rs.rightPanelCollapsed;
     }
     return lm;
 }
@@ -70,8 +77,13 @@ UIManager::PanelSide UIManager::splitterAt(const LayoutMetrics& lm, double mx, d
 void UIManager::setPanelCollapsed(PanelSide side, bool collapsed) {
     if (!_editor) return;
     RenderSettings& rs = _editor->renderSettings();
-    if (side == PanelSide::Left) { rs.leftPanelCollapsed = collapsed; if (collapsed) _libraryPanel.blurSearchIfEditing(); }
-    else { rs.rightPanelCollapsed = collapsed; if (collapsed) applyEditBuffer(); }
+    if (side == PanelSide::Left) {
+        rs.leftPanelCollapsed = collapsed;
+        if (collapsed) _libraryPanel.blurSearchIfEditing();
+    } else {
+        rs.rightPanelCollapsed = collapsed;
+        if (collapsed) applyEditBuffer();
+    }
     _editor->markRenderSettingsChanged();
 }
 
@@ -89,7 +101,9 @@ void UIManager::renderPanelControls(const LayoutMetrics& lm) {
         if (hov) tip = collapsed ? "Expand panel" : "Collapse panel (drag the edge to resize)";
     }
     // Splitter: highlight + resize cursor when hovered or dragged.
-    PanelSide hot = _panelDrag != PanelSide::None ? _panelDrag : (modal || _openMenu != OpenMenu::None ? PanelSide::None : splitterAt(lm, mx, uiY));
+    PanelSide hot = _panelDrag != PanelSide::None
+                        ? _panelDrag
+                        : (modal || _openMenu != OpenMenu::None ? PanelSide::None : splitterAt(lm, mx, uiY));
     if (hot != PanelSide::None) {
         const double x = hot == PanelSide::Left ? lm.leftPanelW() : lm.rightPanelX0();
         drawUIRect(*_renderer, x - 1.5, lm.statusH(), 3.0, lm.topBarY0() - lm.statusH(), Color{0.45, 0.75, 0.95, 0.8});
@@ -100,62 +114,84 @@ void UIManager::renderPanelControls(const LayoutMetrics& lm) {
     if (_panelTip.ready(now)) ui::drawTooltip(*_renderer, mx, uiY, lm.winW, lm.winH, tip, lm.fontSmall(), lm.uiScale);
 }
 
-void UIManager::showSaveDialog(){
-    applyEditBuffer(); _openMenu=OpenMenu::None;
+void UIManager::showSaveDialog() {
+    applyEditBuffer();
+    _openMenu = OpenMenu::None;
     _fileDialog.show(true, FileDialogPurpose::Design);
 }
-void UIManager::showLoadDialog(){
-    applyEditBuffer(); _openMenu=OpenMenu::None;
+void UIManager::showLoadDialog() {
+    applyEditBuffer();
+    _openMenu = OpenMenu::None;
     _fileDialog.show(false, FileDialogPurpose::Design);
 }
-void UIManager::confirmFileDialog(const std::string& fn, bool save){
+void UIManager::confirmFileDialog(const std::string& fn, bool save) {
     if (!_editor) return;
     if (_fileDialog.purpose() == FileDialogPurpose::Fitness) {
-        if (save) _editor->saveFitness(fn); else _editor->loadFitness(fn);
+        if (save)
+            _editor->saveFitness(fn);
+        else
+            _editor->loadFitness(fn);
     } else if (_fileDialog.purpose() == FileDialogPurpose::Network) {
-        if (!_networkSlot.empty()) { _editor->setSlotFile(_networkSlot, fn, save); _networkSlot.clear(); }
-        else if (save) _editor->saveNetwork(fn); else _editor->loadNetwork(fn);
+        if (!_networkSlot.empty()) {
+            _editor->setSlotFile(_networkSlot, fn, save);
+            _networkSlot.clear();
+        } else if (save)
+            _editor->saveNetwork(fn);
+        else
+            _editor->loadNetwork(fn);
     } else if (_fileDialog.purpose() == FileDialogPurpose::Terrain) {
-        if (save) _editor->saveTerrain(fn); else _editor->loadTerrain(fn);
+        if (save)
+            _editor->saveTerrain(fn);
+        else
+            _editor->loadTerrain(fn);
     } else {
-        if (save) _editor->saveDesign(fn); else _editor->loadDesign(fn);
+        if (save)
+            _editor->saveDesign(fn);
+        else
+            _editor->loadDesign(fn);
     }
 }
 
-void UIManager::beginEditField(const std::string& fieldName, const std::string& currentValue, int partId, bool selectAll){
+void UIManager::beginEditField(const std::string& fieldName, const std::string& currentValue, int partId,
+                               bool selectAll) {
     if (_libraryPanel.isEditingSearch()) _libraryPanel.blurSearchIfEditing();
-    _editingField=true;
-    _editFieldName=fieldName;
+    _editingField = true;
+    _editFieldName = fieldName;
     _edit.begin(currentValue, isTextPropertyField(fieldName) ? TextFilter::Any : TextFilter::Numeric, selectAll);
-    _editPartId=partId;
+    _editPartId = partId;
 }
-void UIManager::cancelEdit(){
-    _editingField=false;
+void UIManager::cancelEdit() {
+    _editingField = false;
     _edit.end();
 }
-void UIManager::applyEditBuffer(){
+void UIManager::applyEditBuffer() {
     if (!_editingField) return;
     // Clear state first: committing may change selection/layout.
-    _editingField=false;
+    _editingField = false;
     std::string value = _edit.text;
     _edit.end();
     if (_editor) _editor->commitPropertyEdit(_editFieldName, value, _editPartId);
 }
-void UIManager::updateFieldValidity(){
+void UIManager::updateFieldValidity() {
     double d;
-    if (isTextPropertyField(_editFieldName)) _edit.invalid = trimmed(_edit.text).empty();
-    else _edit.invalid = !evalNumber(_edit.text, d);
+    if (isTextPropertyField(_editFieldName))
+        _edit.invalid = trimmed(_edit.text).empty();
+    else
+        _edit.invalid = !evalNumber(_edit.text, d);
 }
 bool UIManager::activeFieldRect(UIRect& out) const {
     if (!_editingField || !_editor) return false;
     if (_rightTab == RightTab::Render) return false;
     auto lyt = _propertiesPanel.layout(layout(), *_editor, _rightTab);
     for (auto& f : lyt.fields) {
-        if (f.name == _editFieldName && f.partId == _editPartId) { out = f.rect; return true; }
+        if (f.name == _editFieldName && f.partId == _editPartId) {
+            out = f.rect;
+            return true;
+        }
     }
     return false;
 }
-void UIManager::tabField(int dir){
+void UIManager::tabField(int dir) {
     std::string name = _editFieldName;
     int pid = _editPartId;
     applyEditBuffer();
@@ -166,7 +202,10 @@ void UIManager::tabField(int dir){
     if (n == 0) return;
     int idx = -1;
     for (int i = 0; i < n; ++i)
-        if (lyt.fields[i].name == name && lyt.fields[i].partId == pid) { idx = i; break; }
+        if (lyt.fields[i].name == name && lyt.fields[i].partId == pid) {
+            idx = i;
+            break;
+        }
     int next = idx < 0 ? (dir > 0 ? 0 : n - 1) : ((idx + dir) % n + n) % n;
     const auto& f = lyt.fields[next];
     beginEditField(f.name, f.value, f.partId, true);
@@ -175,18 +214,18 @@ void UIManager::tabField(int dir){
 // ------------------------------------------------------------
 // Input handling – delegates to subcomponents in priority order
 // ------------------------------------------------------------
-bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my){
+bool UIManager::onMouseButton(int button, int action, int mods, double mx, double my) {
     LayoutMetrics lm = layout();
-    bool isPress = (action==GLFW_PRESS);
+    bool isPress = (action == GLFW_PRESS);
 
     // Commit the property being edited when clicking anywhere outside its field.
-    if (_editingField && isPress && button==GLFW_MOUSE_BUTTON_LEFT){
+    if (_editingField && isPress && button == GLFW_MOUSE_BUTTON_LEFT) {
         UIRect fr;
         if (!activeFieldRect(fr) || !fr.contains(mx, lm.winH - my)) applyEditBuffer();
     }
 
     // A slider drag ends on release wherever the cursor is.
-    if (_renderPanel.isDragging() && action==GLFW_RELEASE && button==GLFW_MOUSE_BUTTON_LEFT){
+    if (_renderPanel.isDragging() && action == GLFW_RELEASE && button == GLFW_MOUSE_BUTTON_LEFT) {
         bool changed = false;
         _renderPanel.handleMouseButton(button, action, mx, my, lm, _editor->renderSettings(), changed);
         if (changed) _editor->markRenderSettingsChanged();
@@ -194,25 +233,26 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
     }
 
     // Unsaved-changes prompt sits above everything else.
-    if (_confirmDialog.isVisible()){
+    if (_confirmDialog.isVisible()) {
         auto choice = _confirmDialog.handleMouseButton(button, action, mx, my, lm);
         if (choice != ConfirmDialog::Choice::None && _editor) _editor->resolveUnsavedPrompt(choice);
         return true;
     }
 
     // File dialog modal takes absolute priority
-    if (_fileDialog.isVisible()){
-        std::string outPath; bool save=false, confirmed=false;
-        bool consumed = _fileDialog.handleMouseButton(button,action,mods,mx,my,lm,outPath,save,confirmed);
+    if (_fileDialog.isVisible()) {
+        std::string outPath;
+        bool save = false, confirmed = false;
+        bool consumed = _fileDialog.handleMouseButton(button, action, mods, mx, my, lm, outPath, save, confirmed);
         if (confirmed) confirmFileDialog(outPath, save);
         return consumed;
     }
 
     // Fitness editor modal
-    if (_fitnessEditor.isVisible() && _editor){
+    if (_fitnessEditor.isVisible() && _editor) {
         return _fitnessEditor.handleMouseButton(*_editor, button, action, mods, mx, my, lm);
     }
-    if (_skillTrainer.isVisible() && _editor){
+    if (_skillTrainer.isVisible() && _editor) {
         return _skillTrainer.handleMouseButton(*_editor, button, action, mods, mx, my, lm);
     }
 
@@ -224,14 +264,17 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
     }
 
     // Top bar + dropdown. A click outside an open dropdown closes it and falls through.
-    if (_menuBar.handleMouseButton(*_editor, button,action,mx,my,lm,_openMenu)){
+    if (_menuBar.handleMouseButton(*_editor, button, action, mx, my, lm, _openMenu)) {
         return true;
     }
 
     // Side panels: collapse/expand buttons and edge dragging.
     if (button == GLFW_MOUSE_BUTTON_LEFT) {
         const double uiY = lm.winH - my;
-        if (!isPress && _panelDrag != PanelSide::None) { _panelDrag = PanelSide::None; return true; }
+        if (!isPress && _panelDrag != PanelSide::None) {
+            _panelDrag = PanelSide::None;
+            return true;
+        }
         if (isPress) {
             for (PanelSide side : {PanelSide::Left, PanelSide::Right}) {
                 if (panelButtonRect(lm, side).contains(mx, uiY)) {
@@ -243,18 +286,23 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
             }
             if (_openMenu == OpenMenu::None) {
                 PanelSide s = splitterAt(lm, mx, uiY);
-                if (s != PanelSide::None) { _panelDrag = s; applyEditBuffer(); return true; }
+                if (s != PanelSide::None) {
+                    _panelDrag = s;
+                    applyEditBuffer();
+                    return true;
+                }
             }
             // Collapsed strips swallow clicks (only the button is active).
-            if ((lm.leftCollapsed && mx < lm.leftPanelW()) || (lm.rightCollapsed && mx >= lm.rightPanelX0())) return true;
+            if ((lm.leftCollapsed && mx < lm.leftPanelW()) || (lm.rightCollapsed && mx >= lm.rightPanelX0()))
+                return true;
         }
     }
 
     // If library search is being edited and click is outside search field, commit it
-    if (_libraryPanel.isEditingSearch() && isPress && button==GLFW_MOUSE_BUTTON_LEFT){
+    if (_libraryPanel.isEditingSearch() && isPress && button == GLFW_MOUSE_BUTTON_LEFT) {
         UIRect f = _libraryPanel.searchFieldRect(lm);
         double uiY = lm.winH - my;
-        if (!f.contains(mx, uiY)){
+        if (!f.contains(mx, uiY)) {
             _libraryPanel.blurSearchIfEditing();
         }
         // if click was inside field, let library handler take it (it will keep editing)
@@ -262,8 +310,8 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
     }
 
     // Left panel – parts library
-    if (mx < lm.leftPanelW()){
-        if (_libraryPanel.handleMouseButton(*_editor, button,action,mods,mx,my,lm)){
+    if (mx < lm.leftPanelW()) {
+        if (_libraryPanel.handleMouseButton(*_editor, button, action, mods, mx, my, lm)) {
             closeMenu();
             return true;
         }
@@ -271,9 +319,9 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
     }
 
     // Right panel
-    if (mx >= lm.rightPanelX0()){
+    if (mx >= lm.rightPanelX0()) {
         double uiY = lm.winH - my;
-        if (isPress && button==GLFW_MOUSE_BUTTON_LEFT){
+        if (isPress && button == GLFW_MOUSE_BUTTON_LEFT) {
             layoutRightTabs(lm);
             for (int i = 0; i < kRightTabCount; ++i) {
                 if (_tabRects[i].contains(mx, uiY)) {
@@ -284,64 +332,70 @@ bool UIManager::onMouseButton(int button,int action,int mods,double mx,double my
                 }
             }
         }
-        if (_rightTab == RightTab::Render){
+        if (_rightTab == RightTab::Render) {
             bool changed = false;
-            if (_renderPanel.handleMouseButton(button, action, mx, my, lm, _editor->renderSettings(), changed)) closeMenu();
+            if (_renderPanel.handleMouseButton(button, action, mx, my, lm, _editor->renderSettings(), changed))
+                closeMenu();
             if (changed) _editor->markRenderSettingsChanged();
             return true;
         }
-        if (isPress && button==GLFW_MOUSE_BUTTON_LEFT){
-            bool handled = _propertiesPanel.handleMouseButton(*_editor, button,action,mods,mx,my,lm,_rightTab);
-            if (handled) { closeMenu(); return true; }
+        if (isPress && button == GLFW_MOUSE_BUTTON_LEFT) {
+            bool handled = _propertiesPanel.handleMouseButton(*_editor, button, action, mods, mx, my, lm, _rightTab);
+            if (handled) {
+                closeMenu();
+                return true;
+            }
         }
         // any click in right panel consumes (don't pass to canvas)
         return true;
     }
 
     // Canvas: a click closes any open menu and is still handled by the canvas.
-    if (_openMenu!=OpenMenu::None && isPress && button==GLFW_MOUSE_BUTTON_LEFT) _openMenu=OpenMenu::None;
+    if (_openMenu != OpenMenu::None && isPress && button == GLFW_MOUSE_BUTTON_LEFT) _openMenu = OpenMenu::None;
     return false;
 }
 
-bool UIManager::onKey(int key,int scancode,int action,int mods){
+bool UIManager::onKey(int key, int scancode, int action, int mods) {
     (void)scancode;
-    if (action!=GLFW_PRESS && action!=GLFW_REPEAT) return false;
+    if (action != GLFW_PRESS && action != GLFW_REPEAT) return false;
 
     // Library search editing has priority over dialog? Actually dialog modal takes absolute
-    if (_libraryPanel.isEditingSearch()){
-        if (_libraryPanel.handleKey(key,scancode,action,mods, _renderer ? _renderer->window() : nullptr)) return true;
+    if (_libraryPanel.isEditingSearch()) {
+        if (_libraryPanel.handleKey(key, scancode, action, mods, _renderer ? _renderer->window() : nullptr))
+            return true;
     }
 
-    if (_confirmDialog.isVisible()){
+    if (_confirmDialog.isVisible()) {
         auto choice = _confirmDialog.handleKey(key);
         if (choice != ConfirmDialog::Choice::None && _editor) _editor->resolveUnsavedPrompt(choice);
         return true;
     }
 
     // Dialog modal priority
-    if (_fileDialog.isVisible()){
-        std::string outPath; bool save=false, confirmed=false;
+    if (_fileDialog.isVisible()) {
+        std::string outPath;
+        bool save = false, confirmed = false;
         _fileDialog.handleKey(key, mods, _renderer ? _renderer->window() : nullptr, outPath, save, confirmed);
         if (confirmed) confirmFileDialog(outPath, save);
-        return true; // modal consumes
+        return true;  // modal consumes
     }
 
-    if (_fitnessEditor.isVisible() && _editor){
+    if (_fitnessEditor.isVisible() && _editor) {
         return _fitnessEditor.handleKey(*_editor, key, mods, _renderer ? _renderer->window() : nullptr);
     }
-    if (_skillTrainer.isVisible() && _editor){
+    if (_skillTrainer.isVisible() && _editor) {
         return _skillTrainer.handleKey(*_editor, key, mods, _renderer ? _renderer->window() : nullptr);
     }
 
-    if (_editingField){
+    if (_editingField) {
         // Let save/open shortcuts through after committing the value.
-        if ((mods & (GLFW_MOD_CONTROL|GLFW_MOD_SUPER)) && (key==GLFW_KEY_S || key==GLFW_KEY_O)){
+        if ((mods & (GLFW_MOD_CONTROL | GLFW_MOD_SUPER)) && (key == GLFW_KEY_S || key == GLFW_KEY_O)) {
             applyEditBuffer();
             return false;
         }
-        switch (_edit.handleKey(_renderer ? _renderer->window() : nullptr, key, mods)){
-            case TextKeyResult::Commit:  applyEditBuffer(); break;
-            case TextKeyResult::Cancel:  cancelEdit(); break;
+        switch (_edit.handleKey(_renderer ? _renderer->window() : nullptr, key, mods)) {
+            case TextKeyResult::Commit: applyEditBuffer(); break;
+            case TextKeyResult::Cancel: cancelEdit(); break;
             case TextKeyResult::TabNext: tabField(+1); break;
             case TextKeyResult::TabPrev: tabField(-1); break;
             case TextKeyResult::Changed: updateFieldValidity(); break;
@@ -351,44 +405,48 @@ bool UIManager::onKey(int key,int scancode,int action,int mods){
     }
 
     // ESC handling for menu close – UIManager consumes to avoid Editor double handling
-    if (key==GLFW_KEY_ESCAPE){
-        if (_openMenu!=OpenMenu::None){ _openMenu=OpenMenu::None; return true; }
+    if (key == GLFW_KEY_ESCAPE) {
+        if (_openMenu != OpenMenu::None) {
+            _openMenu = OpenMenu::None;
+            return true;
+        }
         // let Editor handle selection clear / tool reset
         return false;
     }
     return false;
 }
 
-bool UIManager::onChar(unsigned int cp){
+bool UIManager::onChar(unsigned int cp) {
     if (_confirmDialog.isVisible()) return true;
-    if (_libraryPanel.isEditingSearch()){
+    if (_libraryPanel.isEditingSearch()) {
         if (_libraryPanel.handleChar(cp)) return true;
     }
-    if (_fileDialog.isVisible()){
+    if (_fileDialog.isVisible()) {
         return _fileDialog.handleChar(cp);
     }
-    if (_fitnessEditor.isVisible()){
+    if (_fitnessEditor.isVisible()) {
         return _fitnessEditor.handleChar(cp);
     }
-    if (_skillTrainer.isVisible() && _editor){
+    if (_skillTrainer.isVisible() && _editor) {
         return _skillTrainer.handleChar(*_editor, cp);
     }
-    if (_editingField){
+    if (_editingField) {
         if (_edit.handleChar(cp)) updateFieldValidity();
         return true;
     }
     return false;
 }
 
-bool UIManager::onScroll(double xoff,double yoff){
+bool UIManager::onScroll(double xoff, double yoff) {
     // Let library panel consume scroll when hovering left panel
-    if (_renderer && _renderer->window()){
-        double mx,my; glfwGetCursorPos(_renderer->window(), &mx,&my);
+    if (_renderer && _renderer->window()) {
+        double mx, my;
+        glfwGetCursorPos(_renderer->window(), &mx, &my);
         if (_confirmDialog.isVisible()) return true;
         if (_fileDialog.isVisible()) return _fileDialog.handleScroll(yoff, mx, my, layout());
         if (_fitnessEditor.isVisible() && _editor) return _fitnessEditor.handleScroll(*_editor, yoff, mx, my, layout());
         if (_skillTrainer.isVisible() && _editor) return _skillTrainer.handleScroll(*_editor, yoff, mx, my, layout());
-        if (_libraryPanel.handleScroll(xoff,yoff,mx,my,layout())) return true;
+        if (_libraryPanel.handleScroll(xoff, yoff, mx, my, layout())) return true;
         LayoutMetrics lm = layout();
         if (_editor && mx >= lm.rightPanelX0() && lm.winH - my >= lm.statusH() && lm.winH - my < lm.rightContentTop()) {
             if (_rightTab == RightTab::Render) return _renderPanel.handleScroll(yoff, lm, _editor->renderSettings());
@@ -398,7 +456,7 @@ bool UIManager::onScroll(double xoff,double yoff){
     return false;
 }
 
-bool UIManager::onCursorPos(double mx,double my){
+bool UIManager::onCursorPos(double mx, double my) {
     (void)my;
     if (_editor && _panelDrag != PanelSide::None) {
         // Resize the dragged panel; dragging it well past its minimum collapses it.
@@ -406,14 +464,24 @@ bool UIManager::onCursorPos(double mx,double my){
         const double W = std::max(1, _winW);
         if (_panelDrag == PanelSide::Left) {
             double f = mx / W;
-            if (f < RenderSettings::kLeftPanelMin * 0.5) { rs.leftPanelCollapsed = true; _panelDrag = PanelSide::None; }
-            else rs.leftPanelFrac = std::clamp(f, RenderSettings::kLeftPanelMin,
-                                               std::min(RenderSettings::kLeftPanelMax, 1.0 - RenderSettings::kMinCanvasFrac - (rs.rightPanelCollapsed ? 0.0 : rs.rightPanelFrac)));
+            if (f < RenderSettings::kLeftPanelMin * 0.5) {
+                rs.leftPanelCollapsed = true;
+                _panelDrag = PanelSide::None;
+            } else
+                rs.leftPanelFrac = std::clamp(
+                    f, RenderSettings::kLeftPanelMin,
+                    std::min(RenderSettings::kLeftPanelMax, 1.0 - RenderSettings::kMinCanvasFrac -
+                                                                (rs.rightPanelCollapsed ? 0.0 : rs.rightPanelFrac)));
         } else {
             double f = (W - mx) / W;
-            if (f < RenderSettings::kRightPanelMin * 0.5) { rs.rightPanelCollapsed = true; _panelDrag = PanelSide::None; }
-            else rs.rightPanelFrac = std::clamp(f, RenderSettings::kRightPanelMin,
-                                                std::min(RenderSettings::kRightPanelMax, 1.0 - RenderSettings::kMinCanvasFrac - (rs.leftPanelCollapsed ? 0.0 : rs.leftPanelFrac)));
+            if (f < RenderSettings::kRightPanelMin * 0.5) {
+                rs.rightPanelCollapsed = true;
+                _panelDrag = PanelSide::None;
+            } else
+                rs.rightPanelFrac = std::clamp(
+                    f, RenderSettings::kRightPanelMin,
+                    std::min(RenderSettings::kRightPanelMax,
+                             1.0 - RenderSettings::kMinCanvasFrac - (rs.leftPanelCollapsed ? 0.0 : rs.leftPanelFrac)));
         }
         _editor->markRenderSettingsChanged();
         return true;
@@ -424,7 +492,7 @@ bool UIManager::onCursorPos(double mx,double my){
 
 const char* const UIManager::kTabNames[UIManager::kRightTabCount] = {"Robot", "Train", "Terrain", "Render"};
 
-void UIManager::layoutRightTabs(const LayoutMetrics& lm){
+void UIManager::layoutRightTabs(const LayoutMetrics& lm) {
     double pad = lm.hPct(3);
     // Tabs start after the collapse button at the panel's left edge.
     double x = lm.rightPanelX0() + lm.panelButtonSize() + lm.hPct(8);
@@ -432,18 +500,21 @@ void UIManager::layoutRightTabs(const LayoutMetrics& lm){
     // Widths follow the labels; the font shrinks when they don't fit.
     const double fs = Style::FontBody * lm.uiScale, margin = 6.0;
     double textW[kRightTabCount], total = 0.0;
-    for (int i = 0; i < kRightTabCount; ++i) { textW[i] = measureText(kTabNames[i], fs); total += textW[i]; }
+    for (int i = 0; i < kRightTabCount; ++i) {
+        textW[i] = measureText(kTabNames[i], fs);
+        total += textW[i];
+    }
     _tabScale = lm.uiScale * std::min(1.0, (avail - margin * kRightTabCount) / std::max(1.0, total));
     double y = lm.rightContentTop() + pad;
-    double h = lm.rightTabH() - 2*pad;
+    double h = lm.rightTabH() - 2 * pad;
     for (int i = 0; i < kRightTabCount; ++i) {
         const double w = avail * textW[i] / std::max(1.0, total);
-        _tabRects[i] = UIRect{ x, y, w, h };
+        _tabRects[i] = UIRect{x, y, w, h};
         x += w + pad;
     }
 }
 
-void UIManager::render(){
+void UIManager::render() {
     if (!_renderer || !_editor) return;
     LayoutMetrics lm = layout();
     ui::beginFrameCursor();
@@ -456,10 +527,11 @@ void UIManager::render(){
     {
         bool sim = _editor->isSimRunning();
         std::string title = _editor->isTestDriving() ? "TEST DRIVE  -  [Esc] to stop  |  [R] respawn"
-                          : sim ? "SIMULATING  -  [Space] to stop  |  [R] reset" : "EDITOR  -  Click & drag to design";
+                            : sim                    ? "SIMULATING  -  [Space] to stop  |  [R] reset"
+                                                     : "EDITOR  -  Click & drag to design";
         double fs = lm.fontTiny();
-        double tw=measureText(title, fs);
-        double ty = lm.winH - lm.topBarH() + (lm.topBarH() - 7*fs)*0.5;
+        double tw = measureText(title, fs);
+        double ty = lm.winH - lm.topBarH() + (lm.topBarH() - 7 * fs) * 0.5;
         drawText(*_renderer, lm.winW - tw - lm.wPct(10), ty, fs, title, Color{0.54, 0.55, 0.60});
     }
 
@@ -468,30 +540,39 @@ void UIManager::render(){
         _libraryPanel.render(*_renderer, lm, _editor->getTool(), _editor->isSimRunning(), _editor->presetId());
     else {
         drawUIRect(*_renderer, 0, lm.statusH(), lm.leftPanelW(), lm.winH - lm.topBarH() - lm.statusH(), Theme::PanelBg);
-        drawUIRectOutline(*_renderer, 0, lm.statusH(), lm.leftPanelW(), lm.winH - lm.topBarH() - lm.statusH(), Theme::PanelBorder);
+        drawUIRectOutline(*_renderer, 0, lm.statusH(), lm.leftPanelW(), lm.winH - lm.topBarH() - lm.statusH(),
+                          Theme::PanelBorder);
     }
 
-    drawUIRect(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.statusH(), Color{0.13, 0.14, 0.18});
-    drawUIRectOutline(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(), lm.winH - lm.topBarH() - lm.statusH(), Color{0.22, 0.23, 0.28});
+    drawUIRect(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(),
+               lm.winH - lm.topBarH() - lm.statusH(), Color{0.13, 0.14, 0.18});
+    drawUIRectOutline(*_renderer, lm.winW - lm.rightPanelW(), lm.statusH(), lm.rightPanelW(),
+                      lm.winH - lm.topBarH() - lm.statusH(), Color{0.22, 0.23, 0.28});
     // Starting a run shows its stats (Train tab); stopping returns to the previous tab.
     const bool running = _editor->isSimRunning();
-    if (running && !_wasRunning && _rightTab != RightTab::Render) { _tabBeforeRun = _rightTab; _rightTab = RightTab::Train; }
+    if (running && !_wasRunning && _rightTab != RightTab::Render) {
+        _tabBeforeRun = _rightTab;
+        _rightTab = RightTab::Train;
+    }
     if (!running && _wasRunning && _rightTab == RightTab::Train) _rightTab = _tabBeforeRun;
     _wasRunning = running;
     if (!lm.rightCollapsed) {
         layoutRightTabs(lm);
         for (int i = 0; i < kRightTabCount; ++i)
             ui::drawToggle(*_renderer, _tabRects[i], kTabNames[i], _rightTab == (RightTab)i, _tabScale, lm.winH);
-        drawUILine(*_renderer, lm.rightPanelX0(), lm.rightContentTop(), lm.winW, lm.rightContentTop(), Color{0.22, 0.23, 0.28});
-        if (_rightTab == RightTab::Render) _renderPanel.render(*_renderer, lm, _editor->renderSettings(), !_editor->uiModalOpen());
-        else _propertiesPanel.render(*_renderer, lm, *_editor, _rightTab);
+        drawUILine(*_renderer, lm.rightPanelX0(), lm.rightContentTop(), lm.winW, lm.rightContentTop(),
+                   Color{0.22, 0.23, 0.28});
+        if (_rightTab == RightTab::Render)
+            _renderPanel.render(*_renderer, lm, _editor->renderSettings(), !_editor->uiModalOpen());
+        else
+            _propertiesPanel.render(*_renderer, lm, *_editor, _rightTab);
     }
     renderPanelControls(lm);
 
     drawUIRect(*_renderer, 0, 0, lm.winW, lm.statusH(), Color{0.11, 0.12, 0.15});
     _statusBar.render(*_renderer, lm, *_editor);
 
-    if (_openMenu!=OpenMenu::None){
+    if (_openMenu != OpenMenu::None) {
         _menuBar.renderDropdown(*_renderer, lm, _openMenu, _editor->isSimRunning());
     }
     if (_reopenSkillTrainer && !_fitnessEditor.isVisible() && !_fileDialog.isVisible()) {
@@ -505,4 +586,4 @@ void UIManager::render(){
     ui::endFrameCursor(_renderer->window());
 }
 
-} // namespace mech
+}  // namespace mech

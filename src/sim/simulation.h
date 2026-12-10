@@ -43,9 +43,9 @@ private:
     SimulationRunner _runner;
     EvolutionConfig _config;
     bool _headless = false;
-    double _camX = 0.0, _camY = 1.0; // real-time follow camera
+    double _camX = 0.0, _camY = 1.0;  // real-time follow camera
 
     void stepRealTime(double dt);
 };
 
-} // namespace mech
+}  // namespace mech

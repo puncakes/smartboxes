@@ -6,4 +6,4 @@ namespace mech {
 
 std::unique_ptr<IEvolutionStrategy> makeStrategy(EvoStrategyType type);
 
-} // namespace mech
+}  // namespace mech

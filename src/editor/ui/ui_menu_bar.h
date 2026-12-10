@@ -23,18 +23,22 @@ public:
     void render(Renderer& renderer, const LayoutMetrics& lm, OpenMenu openMenu) const;
     void renderDropdown(Renderer& renderer, const LayoutMetrics& lm, OpenMenu openMenu, bool simRunning) const;
     // Opens/closes menus and runs the clicked item. True when the click was consumed.
-    bool handleMouseButton(Editor& editor, int button, int action, double mx, double my,
-                           const LayoutMetrics& lm, OpenMenu& openMenu) const;
+    bool handleMouseButton(Editor& editor, int button, int action, double mx, double my, const LayoutMetrics& lm,
+                           OpenMenu& openMenu) const;
 
 private:
-    struct Tab { OpenMenu menu; std::string label; UIRect rect; };
+    struct Tab {
+        OpenMenu menu;
+        std::string label;
+        UIRect rect;
+    };
     struct Dropdown {
         UIRect bounds;
         std::vector<Item> items;
-        std::vector<UIRect> rows;   // one per item (separators are shorter)
+        std::vector<UIRect> rows;  // one per item (separators are shorter)
     };
     std::vector<Tab> tabs(const LayoutMetrics& lm) const;
     Dropdown dropdown(const LayoutMetrics& lm, OpenMenu menu, bool simRunning) const;
 };
 
-} // namespace mech
+}  // namespace mech

@@ -22,8 +22,10 @@ uint32_t crc32(const uint8_t* data, size_t n, uint32_t c = 0xFFFFFFFFu) {
 }
 
 void put32(std::vector<uint8_t>& o, uint32_t v) {
-    o.push_back((uint8_t)(v >> 24)); o.push_back((uint8_t)(v >> 16));
-    o.push_back((uint8_t)(v >> 8));  o.push_back((uint8_t)v);
+    o.push_back((uint8_t)(v >> 24));
+    o.push_back((uint8_t)(v >> 16));
+    o.push_back((uint8_t)(v >> 8));
+    o.push_back((uint8_t)v);
 }
 
 void chunk(std::vector<uint8_t>& out, const char* type, const std::vector<uint8_t>& data) {
@@ -34,7 +36,7 @@ void chunk(std::vector<uint8_t>& out, const char* type, const std::vector<uint8_
     put32(out, crc32(td.data(), td.size()) ^ 0xFFFFFFFFu);
 }
 
-} // namespace
+}  // namespace
 
 bool writePngRgb(const std::string& path, int w, int h, const std::vector<uint8_t>& rgb) {
     if (w <= 0 || h <= 0 || rgb.size() < (size_t)w * h * 3) return false;
@@ -49,13 +51,18 @@ bool writePngRgb(const std::string& path, int w, int h, const std::vector<uint8_
     std::vector<uint8_t> z = {0x78, 0x01};
     size_t pos = 0;
     uint32_t a = 1, b = 0;
-    for (uint8_t v : raw) { a = (a + v) % 65521; b = (b + a) % 65521; }
+    for (uint8_t v : raw) {
+        a = (a + v) % 65521;
+        b = (b + a) % 65521;
+    }
     do {
         const size_t n = std::min<size_t>(65535, raw.size() - pos);
         const bool last = pos + n >= raw.size();
         z.push_back(last ? 1 : 0);
-        z.push_back((uint8_t)n); z.push_back((uint8_t)(n >> 8));
-        z.push_back((uint8_t)~n); z.push_back((uint8_t)(~n >> 8));
+        z.push_back((uint8_t)n);
+        z.push_back((uint8_t)(n >> 8));
+        z.push_back((uint8_t)~n);
+        z.push_back((uint8_t)(~n >> 8));
         z.insert(z.end(), raw.begin() + pos, raw.begin() + pos + n);
         pos += n;
     } while (pos < raw.size());
@@ -63,8 +70,9 @@ bool writePngRgb(const std::string& path, int w, int h, const std::vector<uint8_
 
     std::vector<uint8_t> out = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
     std::vector<uint8_t> ihdr;
-    put32(ihdr, (uint32_t)w); put32(ihdr, (uint32_t)h);
-    ihdr.insert(ihdr.end(), {8, 2, 0, 0, 0}); // 8-bit, RGB
+    put32(ihdr, (uint32_t)w);
+    put32(ihdr, (uint32_t)h);
+    ihdr.insert(ihdr.end(), {8, 2, 0, 0, 0});  // 8-bit, RGB
     chunk(out, "IHDR", ihdr);
     chunk(out, "IDAT", z);
     chunk(out, "IEND", {});
@@ -75,4 +83,4 @@ bool writePngRgb(const std::string& path, int w, int h, const std::vector<uint8_
     return f.good();
 }
 
-} // namespace mech
+}  // namespace mech

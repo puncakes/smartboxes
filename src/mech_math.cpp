@@ -2,4 +2,4 @@
 
 namespace mech {
 thread_local Rng rng;
-} // namespace mech
+}  // namespace mech

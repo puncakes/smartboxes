@@ -15,15 +15,15 @@ namespace mech {
 // validation set because raw fitness is not comparable across terrains.
 struct EnvironmentConfig {
     bool procedural = false;
-    GeneratorParams gen;            // type/length/difficulty; gen.seed is unused (see seed)
-    uint64_t seed = 1;              // terrain seed for generation g = mix(seed, g)
+    GeneratorParams gen;  // type/length/difficulty; gen.seed is unused (see seed)
+    uint64_t seed = 1;  // terrain seed for generation g = mix(seed, g)
     struct Curriculum {
         bool enabled = false;
         double start = 0.0, end = 1.0;  // difficulty ramps linearly start -> end
-        int generations = 100;          // ... over this many generations, then holds
+        int generations = 100;  // ... over this many generations, then holds
     } curriculum;
-    int validateEvery = 5;          // generations between validation runs
-    int validationTerrains = 3;     // fixed seeds, at the final difficulty
+    int validateEvery = 5;  // generations between validation runs
+    int validationTerrains = 3;  // fixed seeds, at the final difficulty
 
     double difficultyAt(int generation) const {
         if (!curriculum.enabled) return gen.difficulty;
@@ -34,21 +34,21 @@ struct EnvironmentConfig {
 };
 
 struct EvolutionConfig {
-    EvoStrategyType strategy = EvoStrategyType::OpenAI_ES;   // default training algorithm
+    EvoStrategyType strategy = EvoStrategyType::OpenAI_ES;  // default training algorithm
 
     int population = 50;
     double duration = 7.0;
     double timeStep = 1.0 / 60.0;
     Vec2 gravity = Vec2(0, -9.81);
-    int generations = 0;        // 0 = run forever
+    int generations = 0;  // 0 = run forever
 
-    FitnessConfig fitness;      // weighted-sum fitness (default: legacy max height x10)
-    EnvironmentConfig env;      // terrain randomization / curriculum
+    FitnessConfig fitness;  // weighted-sum fitness (default: legacy max height x10)
+    EnvironmentConfig env;  // terrain randomization / curriculum
 
     // NEAT-specific
     struct NeatParams {
-        double mutationChance = 1.0;          // chance a crossover child is also mutated
-        double percentBreeding = 0.7;         // share of offspring made by crossover
+        double mutationChance = 1.0;  // chance a crossover child is also mutated
+        double percentBreeding = 0.7;  // share of offspring made by crossover
         double breedingPoolPercentage = 0.5;  // best share of each species eligible as parents
         bool elitism = true;
     } neat;
@@ -56,12 +56,12 @@ struct EvolutionConfig {
     // OpenAI-ES specific
     struct OpenAIESParams {
         double learningRate = 0.02;
-        double sigma = 0.1;   // 0.02 was too small to leave flat fitness plateaus (all samples scored alike)
+        double sigma = 0.1;  // 0.02 was too small to leave flat fitness plateaus (all samples scored alike)
         double weightDecay = 0.005;
         bool mirroredSampling = true;
         bool useAdam = true;
         bool rankNormalization = true;
-        int hiddenSize = 32; // MLP hidden neurons
+        int hiddenSize = 32;  // MLP hidden neurons
     } es;
 
     // legacy flat fields for backwards compat (mirrors NeatParams)
@@ -85,4 +85,4 @@ struct EvolutionConfig {
 std::string trainingParamsToJson(const EvolutionConfig& c, bool withGravity = false);
 bool trainingParamsFromJson(const std::string& json, EvolutionConfig& c);
 
-} // namespace mech
+}  // namespace mech

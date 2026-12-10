@@ -29,17 +29,17 @@ struct DesignPart {
     // Capsule: width = full length (caps included), height = diameter.
     // Polygon: convex, `verts` in part-local coordinates (3..8 points).
     enum Shape { Box, Circle, Capsule, Polygon } shape = Box;
-    double width = 0.6;   // for Box / Capsule
+    double width = 0.6;  // for Box / Capsule
     double height = 0.4;
     double radius = 0.5;  // for Circle
     double mass = 1.0;
     double friction = 0.6;
     double restitution = 0.1;
     Vec2 pos = Vec2(0, 1);
-    double angle = 0.0; // radians
+    double angle = 0.0;  // radians
     std::string name;
     PartMaterial material = PartMaterial::Custom;
-    std::vector<Vec2> verts; // Polygon only
+    std::vector<Vec2> verts;  // Polygon only
 
     bool contains(Vec2 worldPoint) const;
     double area() const;
@@ -69,9 +69,9 @@ struct DesignJoint {
     Control control = Control::Speed;
     int bodyA = -1;
     int bodyB = -1;
-    Vec2 anchor = Vec2(0,0); // world anchor at creation
-    Vec2 localAnchorA = Vec2(0,0);
-    Vec2 localAnchorB = Vec2(0,0);
+    Vec2 anchor = Vec2(0, 0);  // world anchor at creation
+    Vec2 localAnchorA = Vec2(0, 0);
+    Vec2 localAnchorB = Vec2(0, 0);
     bool hasLocalAnchors = false;
     double maxForce = 60.0;
     double maxMotorSpeed = 8.0;
@@ -81,8 +81,8 @@ struct DesignJoint {
     bool limitEnabled = false;
     double lowerAngle = -1.2, upperAngle = 1.2;
     // Piston / Wheel
-    double axisAngle = M_PI / 2;                       // slide axis in A's frame (rad), default up
-    double lowerTranslation = -0.2, upperTranslation = 0.2; // piston stroke / wheel travel (m)
+    double axisAngle = M_PI / 2;  // slide axis in A's frame (rad), default up
+    double lowerTranslation = -0.2, upperTranslation = 0.2;  // piston stroke / wheel travel (m)
     // Servo gain: motor speed = servoGain * error (clamped to maxMotorSpeed).
     double servoGain = 10.0;
     // Spring (Spring mode, and wheel suspension).
@@ -109,8 +109,8 @@ const char* jointControlName(DesignJoint::Control c);
 struct DesignThruster {
     int id = -1;
     int body = -1;
-    Vec2 localOffset = Vec2(0,0);
-    Vec2 localDirection = Vec2(0,1);
+    Vec2 localOffset = Vec2(0, 0);
+    Vec2 localDirection = Vec2(0, 1);
     double maxForce = 12.0;
     // Continuous: output = throttle. Impulse: output > 0 fires `impulse` (N*s)
     // once, then waits `cooldown` seconds (a jump actuator).
@@ -124,14 +124,14 @@ struct DesignThruster {
 
 struct DesignSensor {
     int id = -1;
-    int body = -1;        // host part id this sensor attaches to
-    Vec2 localOffset = Vec2(0,0); // offset from host body center
-    double radius = 0.25; // sensor circle radius
+    int body = -1;  // host part id this sensor attaches to
+    Vec2 localOffset = Vec2(0, 0);  // offset from host body center
+    double radius = 0.25;  // sensor circle radius
     // Extra inputs (each adds one or two network inputs).
-    bool senseForce = false;   // host's ground contact force / robot weight, [0,1]
-    bool senseSlope = false;   // slope of the surface the host touches, [-1,1]
+    bool senseForce = false;  // host's ground contact force / robot weight, [0,1]
+    bool senseSlope = false;  // slope of the surface the host touches, [-1,1]
     bool senseHeight = false;  // host height above terrain / kGroundProbeRange, [0,1]
-    bool senseAccel = false;   // host acceleration (x, y) in the chest frame (2 inputs)
+    bool senseAccel = false;  // host acceleration (x, y) in the chest frame (2 inputs)
     // Grip actuator on the host part (adds one output).
     //   Friction: host friction = lerp(gripMinFriction, gripMaxFriction, output).
     //   Sticky: output > 0 while touching ground welds the host to it; the weld
@@ -141,7 +141,9 @@ struct DesignSensor {
     double gripMinFriction = 0.05, gripMaxFriction = 1.5;
     double gripMaxForce = 80.0;
 
-    int extraInputs() const { return (senseForce?1:0) + (senseSlope?1:0) + (senseHeight?1:0) + (senseAccel?2:0); }
+    int extraInputs() const {
+        return (senseForce ? 1 : 0) + (senseSlope ? 1 : 0) + (senseHeight ? 1 : 0) + (senseAccel ? 2 : 0);
+    }
 };
 
 // Ray-cast "vision" sensor: a fan of `count` rays from a point on the host part.
@@ -149,13 +151,13 @@ struct DesignSensor {
 // (1 = touching, 0 = nothing within range). Rays see static terrain only.
 struct DesignRaySensor {
     int id = -1;
-    int body = -1;                 // host part id
-    Vec2 localOffset = Vec2(0,0);  // origin, host-local
-    double angle = -0.5;           // fan centre direction (rad, 0 = +x/forward, negative = down)
-    double fov = 1.0;              // fan spread (rad); ignored when count == 1
-    int count = 5;                 // number of rays (= network inputs)
-    double range = 3.0;            // metres
-    bool worldAligned = true;      // true: gimballed (angle is in world frame); false: rotates with host
+    int body = -1;  // host part id
+    Vec2 localOffset = Vec2(0, 0);  // origin, host-local
+    double angle = -0.5;  // fan centre direction (rad, 0 = +x/forward, negative = down)
+    double fov = 1.0;  // fan spread (rad); ignored when count == 1
+    int count = 5;  // number of rays (= network inputs)
+    double range = 3.0;  // metres
+    bool worldAligned = true;  // true: gimballed (angle is in world frame); false: rotates with host
     // Two extra inputs per ray: hit is an obstacle / hit is past the finish line.
     bool senseHitType = false;
 
@@ -173,7 +175,7 @@ struct DesignRaySensor {
 struct DesignScanner {
     int id = -1;
     int body = -1;
-    Vec2 localOffset = Vec2(0,0);
+    Vec2 localOffset = Vec2(0, 0);
     int count = 5;
     double spacing = 0.4;
     double startAhead = 0.3;
@@ -182,15 +184,15 @@ struct DesignScanner {
 
 // Robot-wide network extras. All off by default (layout unchanged).
 struct BrainConfig {
-    int clockCount = 0;        // sin/cos pairs at clockHz * (1..count)
+    int clockCount = 0;  // sin/cos pairs at clockHz * (1..count)
     double clockHz = 1.0;
     bool clockEvolve = false;  // extra output scales the clock rate in [0.5, 2]
-    int memoryCells = 0;       // outputs fed back as inputs next step
+    int memoryCells = 0;  // outputs fed back as inputs next step
     bool goalCompass = false;  // sin/cos to the finish line + distance
     bool energyEnabled = false;
     double energyCapacity = 200.0;  // J
-    double energyRegen = 5.0;       // J/s
-    double thrusterEnergy = 1.0;    // J per N*s of thrust
+    double energyRegen = 5.0;  // J/s
+    double thrusterEnergy = 1.0;  // J per N*s of thrust
 };
 
 // ---- Controllers: subsystems, skill libraries, master networks ----
@@ -216,9 +218,9 @@ struct SlotSetup {
 // One entry of a skill library: a network trained on its subsystem's layout.
 struct DesignSkill {
     std::string name;
-    std::string network;     // neuralmech-network file (resolved path; stored relative)
-    std::string fitnessJson; // optional embedded FitnessConfig used to train this skill
-    SlotSetup setup;         // course + training parameters of this skill
+    std::string network;  // neuralmech-network file (resolved path; stored relative)
+    std::string fitnessJson;  // optional embedded FitnessConfig used to train this skill
+    SlotSetup setup;  // course + training parameters of this skill
 };
 
 // A group of design items with its own controller. The implicit main
@@ -233,16 +235,16 @@ struct DesignSubsystem {
     enum class Scope { All, Own };
     int id = 0;
     std::string name;
-    std::vector<int> members[kDesignItemKindCount]; // item ids by DesignItemKind (unused for main)
+    std::vector<int> members[kDesignItemKindCount];  // item ids by DesignItemKind (unused for main)
     Scope scope = Scope::Own;
     Mode mode = Mode::Single;
     std::string network;  // Single: frozen network used when this subsystem is not being trained
-    std::string master;   // Switched: master network
+    std::string master;  // Switched: master network
     std::vector<DesignSkill> skills;
     SlotSetup ctrlSetup;  // course + training parameters of the single / master network
     double holdTime = 0.3;
-    int signalCount = 0;            // extra outputs other subsystems can read
-    std::vector<int> readPeers;     // subsystem ids whose signals / active skill are inputs here
+    int signalCount = 0;  // extra outputs other subsystems can read
+    std::vector<int> readPeers;  // subsystem ids whose signals / active skill are inputs here
 
     std::vector<int>& list(DesignItemKind k) { return members[(int)k]; }
     const std::vector<int>& list(DesignItemKind k) const { return members[(int)k]; }
@@ -255,12 +257,14 @@ const char* designItemKindName(DesignItemKind k);
 // config embedded as a "fitness" object, plus optional "link*" file keys.
 // Paths are stored relative to the design file and returned resolved.
 struct DesignLinks {
-    std::string fitnessJson; // embedded FitnessConfig::toJson() object
-    std::string trainingJson; // embedded trainingParamsToJson() object
-    std::string network;     // neuralmech-network JSON
-    std::string terrain;     // terrain JSON
+    std::string fitnessJson;  // embedded FitnessConfig::toJson() object
+    std::string trainingJson;  // embedded trainingParamsToJson() object
+    std::string network;  // neuralmech-network JSON
+    std::string terrain;  // terrain JSON
     std::string terrainGen;  // generator spec ("hills,seed=3,...") when the terrain has no file
-    bool empty() const { return fitnessJson.empty() && trainingJson.empty() && network.empty() && terrain.empty() && terrainGen.empty(); }
+    bool empty() const {
+        return fitnessJson.empty() && trainingJson.empty() && network.empty() && terrain.empty() && terrainGen.empty();
+    }
 };
 
 // Recompute a joint's per-body local anchors from its world anchor.
@@ -277,10 +281,10 @@ inline void refreshJointLocals(DesignJoint& j, const DesignPart* a, const Design
 // hands it back to its master / own network. Hold = only while the key is
 // down; latch = until another latch key of that controller (or the same key again).
 struct TestKey {
-    int key = 0;              // GLFW key code (see util/key_names.h); 0 = unbound target
-    int subsystem = 0;        // controller
-    std::string skill;        // set: force this skill (by name)
-    std::string network;      // else set: run this file (resolved path; stored relative)
+    int key = 0;  // GLFW key code (see util/key_names.h); 0 = unbound target
+    int subsystem = 0;  // controller
+    std::string skill;  // set: force this skill (by name)
+    std::string network;  // else set: run this file (resolved path; stored relative)
     bool hold = false;
     bool isAuto() const { return skill.empty() && network.empty(); }
     bool sameTarget(const TestKey& o) const {
@@ -294,8 +298,8 @@ struct TestDefault {
     enum class Kind { Auto, Skill, Network, None };
     int subsystem = 0;
     Kind kind = Kind::Auto;
-    std::string skill;        // Kind::Skill (by name)
-    std::string network;      // Kind::Network (resolved path; stored relative)
+    std::string skill;  // Kind::Skill (by name)
+    std::string network;  // Kind::Network (resolved path; stored relative)
 };
 
 class RobotDesign {
@@ -312,10 +316,10 @@ public:
     DesignSubsystem mainSub = makeMainSubsystem();
     std::vector<DesignSubsystem> subsystems;
     int nextSubsystemId = 1;
-    std::vector<TestKey> testKeys;   // test-drive hotkeys (one binding per key)
-    std::vector<TestDefault> testDefaults;   // per controller; Auto entries are not kept
+    std::vector<TestKey> testKeys;  // test-drive hotkeys (one binding per key)
+    std::vector<TestDefault> testDefaults;  // per controller; Auto entries are not kept
     const TestDefault* testDefaultFor(int subsystem) const;
-    void setTestDefault(const TestDefault& d);   // Kind::Auto removes the entry
+    void setTestDefault(const TestDefault& d);  // Kind::Auto removes the entry
     // Keep test keys / defaults in step with a controller's skills.
     void testSkillRenamed(int subsystem, const std::string& from, const std::string& to);
     void testSkillRemoved(int subsystem, const std::string& name);
@@ -338,10 +342,10 @@ public:
     void buildDefault();
 
     // Part operations
-    int addBox(Vec2 pos, double w=0.6, double h=0.4, double mass=1.0);
-    int addCircle(Vec2 pos, double r=0.5, double mass=1.0);
-    int addCapsule(Vec2 pos, double len=0.8, double diameter=0.25, double mass=1.0);
-    int addPolygon(Vec2 pos, int sides=5, double size=0.5, double mass=1.0);
+    int addBox(Vec2 pos, double w = 0.6, double h = 0.4, double mass = 1.0);
+    int addCircle(Vec2 pos, double r = 0.5, double mass = 1.0);
+    int addCapsule(Vec2 pos, double len = 0.8, double diameter = 0.25, double mass = 1.0);
+    int addPolygon(Vec2 pos, int sides = 5, double size = 0.5, double mass = 1.0);
     // Copy of an existing part (new id), placed at pos.
     int duplicatePart(const DesignPart& src, Vec2 pos);
     bool removePart(int id);
@@ -375,14 +379,14 @@ public:
     bool removeRaySensor(int id);
     DesignRaySensor* findRaySensor(int id);
     const DesignRaySensor* findRaySensor(int id) const;
-    int pickRaySensor(Vec2 worldPos, double radius=0.3) const;
+    int pickRaySensor(Vec2 worldPos, double radius = 0.3) const;
 
     // Terrain scanner operations
     int addScanner(int bodyId, Vec2 localOffset);
     bool removeScanner(int id);
     DesignScanner* findScanner(int id);
     const DesignScanner* findScanner(int id) const;
-    int pickScanner(Vec2 worldPos, double radius=0.3) const;
+    int pickScanner(Vec2 worldPos, double radius = 0.3) const;
 
     // Copy/paste: a fragment holding `partIds`, the joints between them and the
     // attachments hosted on them. pasteFragment() adds a fragment with fresh ids,
@@ -394,7 +398,7 @@ public:
     // and axes are re-expressed in the new part's frame). Return false if refused.
     enum class AttachKind { Thruster, Sensor, RaySensor, Scanner };
     bool reparentAttachment(AttachKind kind, int id, int newHost);
-    bool setJointBody(int jointId, bool bodyA, int newBody); // refuses the other body's id
+    bool setJointBody(int jointId, bool bodyA, int newBody);  // refuses the other body's id
     bool swapJointBodies(int jointId);
 
     // Insert a ready-made fragment attached to part `hostId` at world point `at`.
@@ -410,7 +414,7 @@ public:
     int subsystemOf(DesignItemKind k, int itemId) const;
     void assignToSubsystem(DesignItemKind k, int itemId, int subId);
     int addSubsystem(const std::string& name = "");
-    bool removeSubsystem(int id); // its items go back to main
+    bool removeSubsystem(int id);  // its items go back to main
     // True when there are no extra subsystems and main is a plain Single
     // network: the robot runs exactly the classic one-network path.
     bool classicController() const;
@@ -418,10 +422,16 @@ public:
     std::vector<int> subsystemIds() const;
     bool itemExists(DesignItemKind k, int id) const;
     // Every file the controllers reference: networks and skill terrains (for path rewriting).
-    template <class F> void forEachNetworkPath(F&& f) {
+    template <class F>
+    void forEachNetworkPath(F&& f) {
         auto one = [&](DesignSubsystem& s) {
-            f(s.network); f(s.master); f(s.ctrlSetup.terrain);
-            for (auto& sk : s.skills) { f(sk.network); f(sk.setup.terrain); }
+            f(s.network);
+            f(s.master);
+            f(s.ctrlSetup.terrain);
+            for (auto& sk : s.skills) {
+                f(sk.network);
+                f(sk.setup.terrain);
+            }
         };
         one(mainSub);
         for (auto& s : subsystems) one(s);
@@ -430,7 +440,7 @@ public:
     }
 
     // Helpers
-    int inputCountNeeded() const; // size of buildInputLayout(*this) (robot/input_layout.h)
+    int inputCountNeeded() const;  // size of buildInputLayout(*this) (robot/input_layout.h)
     int outputCountNeeded() const;
 
     // Serialization
@@ -438,10 +448,10 @@ public:
     bool loadFromFile(const std::string& path, DesignLinks* links = nullptr);
 
     // Geometry helpers
-    int pickPart(Vec2 worldPos, double tolerance=0.15) const;
-    int pickJoint(Vec2 worldPos, double radius=0.25) const;
-    int pickThruster(Vec2 worldPos, double radius=0.3) const;
-    int pickSensor(Vec2 worldPos, double radius=0.3) const;
+    int pickPart(Vec2 worldPos, double tolerance = 0.15) const;
+    int pickJoint(Vec2 worldPos, double radius = 0.25) const;
+    int pickThruster(Vec2 worldPos, double radius = 0.3) const;
+    int pickSensor(Vec2 worldPos, double radius = 0.3) const;
 
     std::string toJsonString() const;
     bool fromJsonString(const std::string& json);
@@ -451,4 +461,4 @@ private:
     void writeSubsystemJson(std::ostream& os, const DesignSubsystem& s, const std::string& indent) const;
 };
 
-} // namespace mech
+}  // namespace mech

@@ -13,4 +13,4 @@ bool readPngRgba(const std::string& path, int& width, int& height, std::vector<u
 // zlib stream (2-byte header + deflate) -> raw bytes. Exposed for reuse.
 bool zlibInflate(const uint8_t* data, size_t size, std::vector<uint8_t>& out);
 
-} // namespace mech
+}  // namespace mech

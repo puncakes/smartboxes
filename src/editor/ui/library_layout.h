@@ -18,20 +18,20 @@ struct LibraryItem {
 
 // Icon colour for a library item id (also used for rows in the properties list).
 inline Color libraryItemColor(const std::string& id) {
-    if (id=="box") return Color{0.45, 0.7, 0.88};
-    if (id=="circle") return Color{0.88, 0.58, 0.42};
-    if (id=="capsule") return Color{0.55, 0.8, 0.6};
-    if (id=="polygon") return Color{0.75, 0.55, 0.9};
-    if (id=="joint") return Color{0.88, 0.82, 0.22};
-    if (id=="piston") return Color{0.4, 0.85, 1.0};
-    if (id=="wheel") return Color{0.85, 0.85, 0.4};
-    if (id=="thruster") return Color{0.88, 0.35, 0.16};
-    if (id=="jump_pad") return Color{1.0, 0.75, 0.2};
-    if (id=="select") return Color{0.58, 0.82, 0.52};
-    if (id=="contact_sensor") return Color{0.9, 0.7, 0.3};
-    if (id=="ray_sensor") return Color{0.3, 0.85, 0.95};
-    if (id=="scanner") return Color{0.7, 0.5, 1.0};
-    if (id.rfind("preset_",0)==0) return Color{0.95, 0.5, 0.7};
+    if (id == "box") return Color{0.45, 0.7, 0.88};
+    if (id == "circle") return Color{0.88, 0.58, 0.42};
+    if (id == "capsule") return Color{0.55, 0.8, 0.6};
+    if (id == "polygon") return Color{0.75, 0.55, 0.9};
+    if (id == "joint") return Color{0.88, 0.82, 0.22};
+    if (id == "piston") return Color{0.4, 0.85, 1.0};
+    if (id == "wheel") return Color{0.85, 0.85, 0.4};
+    if (id == "thruster") return Color{0.88, 0.35, 0.16};
+    if (id == "jump_pad") return Color{1.0, 0.75, 0.2};
+    if (id == "select") return Color{0.58, 0.82, 0.52};
+    if (id == "contact_sensor") return Color{0.9, 0.7, 0.3};
+    if (id == "ray_sensor") return Color{0.3, 0.85, 0.95};
+    if (id == "scanner") return Color{0.7, 0.5, 1.0};
+    if (id.rfind("preset_", 0) == 0) return Color{0.95, 0.5, 0.7};
     return Color{0.6, 0.65, 0.75};
 }
 
@@ -47,7 +47,7 @@ public:
         UIRect headerRect;
         bool collapsed = false;
         bool headerVisible = false;
-        std::vector<const LibraryItem*> items; // filtered visible
+        std::vector<const LibraryItem*> items;  // filtered visible
         std::vector<UIRect> rowRects;
         std::vector<bool> rowVisible;
     };
@@ -62,7 +62,7 @@ public:
         double visibleH = 0;
         double totalH = 0;
         double maxScroll = 0;
-        double scroll = 0; // clamped
+        double scroll = 0;  // clamped
         std::vector<CategoryLayout> categories;
         bool hasScrollbar = false;
         UIRect scrollbarThumb;
@@ -70,17 +70,14 @@ public:
         double pyTop = 0;
     };
 
-    static Layout build(const LayoutMetrics& lm,
-                        const std::vector<LibraryCategory>& categories,
-                        const std::unordered_map<std::string,bool>& collapsedMap,
-                        const std::string& searchQuery,
+    static Layout build(const LayoutMetrics& lm, const std::vector<LibraryCategory>& categories,
+                        const std::unordered_map<std::string, bool>& collapsedMap, const std::string& searchQuery,
                         double scrollOffset);
 
     static UIRect searchFieldRect(const LayoutMetrics& lm);
     static UIRect clearButtonRect(const LayoutMetrics& lm, const UIRect& field);
-    static double contentHeight(const LayoutMetrics& lm,
-                                const std::vector<LibraryCategory>& categories,
-                                const std::unordered_map<std::string,bool>& collapsedMap,
+    static double contentHeight(const LayoutMetrics& lm, const std::vector<LibraryCategory>& categories,
+                                const std::unordered_map<std::string, bool>& collapsedMap,
                                 const std::string& searchQuery);
 
 private:
@@ -88,4 +85,4 @@ private:
     static bool matchesSearch(const LibraryItem& it, const std::string& qLower);
 };
 
-} // namespace mech
+}  // namespace mech

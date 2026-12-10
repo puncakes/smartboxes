@@ -36,4 +36,4 @@ private:
     std::vector<std::string> _redo;
 };
 
-} // namespace mech
+}  // namespace mech

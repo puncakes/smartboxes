@@ -23,32 +23,32 @@ struct BrainTemplate {
         bool switched = false;
         double holdTime = 0.3;
         int signalCount = 0;
-        ControllerLayout driver;   // Single network / every skill
-        ControllerLayout master;   // switched only
-        std::shared_ptr<const INetwork> single;                // frozen Single network (null = idle)
-        std::shared_ptr<const INetwork> masterNet;             // frozen master (null = skill 0 only)
-        std::vector<std::shared_ptr<const INetwork>> skills;   // frozen skills (null = idle)
+        ControllerLayout driver;  // Single network / every skill
+        ControllerLayout master;  // switched only
+        std::shared_ptr<const INetwork> single;  // frozen Single network (null = idle)
+        std::shared_ptr<const INetwork> masterNet;  // frozen master (null = skill 0 only)
+        std::vector<std::shared_ptr<const INetwork>> skills;  // frozen skills (null = idle)
         std::vector<std::string> skillNames;
         // Where the trainee plugs in (at most one controller has one set).
         bool traineeSingle = false;
         bool traineeMaster = false;
-        int traineeSkill = -1;     // this skill runs alone, without the master
-        std::vector<int> peerCtrl; // controller index for each of the subsystem's readPeers
+        int traineeSkill = -1;  // this skill runs alone, without the master
+        std::vector<int> peerCtrl;  // controller index for each of the subsystem's readPeers
         // Test drive: other networks a hotkey can swap in (driver layout).
         std::vector<std::shared_ptr<const INetwork>> alternates;
         std::vector<std::string> alternatePaths;
     };
     std::vector<Ctrl> ctrls;
     TrainTarget target;
-    bool classic = true;   // single classic network: Robot uses the original path
-    int fullOutputs = 0;   // robot output vector size
+    bool classic = true;  // single classic network: Robot uses the original path
+    int fullOutputs = 0;  // robot output vector size
     std::vector<std::string> warnings;
     // Builds the template for `design` training `target`. Frozen networks are
     // loaded from their files and checked against their layouts; a file that
     // exists but does not fit is an error. Unset or not-yet-trained files warn (slot idles).
     // withTrainee = false: nothing is evolved; the target's own file is used too.
-    static std::shared_ptr<BrainTemplate> build(const RobotDesign& design, const TrainTarget& target,
-                                                bool withTrainee, std::string* err);
+    static std::shared_ptr<BrainTemplate> build(const RobotDesign& design, const TrainTarget& target, bool withTrainee,
+                                                std::string* err);
     // Classic template (no subsystems, main single network).
     static std::shared_ptr<BrainTemplate> classicTemplate();
     // Test drive: every network frozen (no trainee), plus the network files of
@@ -111,4 +111,4 @@ private:
     std::vector<int> _prevActive;
 };
 
-} // namespace mech
+}  // namespace mech
