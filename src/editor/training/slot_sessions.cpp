@@ -3,6 +3,7 @@
 // Sessions window (ui_skill_trainer.cpp). Threading lives in training_session.*.
 #include "editor/training/slot_controller.h"
 #include "editor/editor.h"
+#include "editor/commands/property_fields.h"
 #include "training/slot_setup.h"
 #include "robot/robot_brain.h"
 #include "terrain/terrain_generator.h"
@@ -505,19 +506,19 @@ void SlotController::editSlotTraining(const TrainTarget& slot, const std::functi
     st->trainingJson = trainingParamsToJson(c, true);
 }
 
+// The window's own training fields: the same rows (and limits) as the Train tab's, plus gravity.
 void SlotController::setSlotTrainingField(const TrainTarget& slot, const std::string& field, double v) {
+    static const std::pair<const char*, const char*> kTrainTabField[] = {{"trainPop", "simPop"},
+                                                                         {"trainGens", "simGenerations"},
+                                                                         {"trainDur", "simDuration"},
+                                                                         {"trainStep", "simTimeStep"}};
     editSlotTraining(slot, [&](EvolutionConfig& c) {
-        // Same limits as the Train tab (applyEditForGlobal).
-        if (field == "trainPop")
-            c.population = std::clamp((int)v, 2, 1000);
-        else if (field == "trainGens")
-            c.generations = std::clamp((int)v, 0, 1000);
-        else if (field == "trainDur")
-            c.duration = std::clamp(v, 0.5, 30.0);
-        else if (field == "trainStep")
-            c.timeStep = std::clamp(v, 0.005, 0.1);
-        else if (field == "trainGrav")
+        if (field == "trainGrav") {
             c.gravity.y = std::clamp(v, -100.0, 100.0);
+            return;
+        }
+        for (const auto& [windowField, tabField] : kTrainTabField)
+            if (field == windowField) setField(c, tabField, v);
     });
 }
 

@@ -183,7 +183,8 @@ bool RenderSettings::load(const std::string& path) {
     return fromJson(ss.str());
 }
 
-void hsvToRgb(double h, double s, double v, double& r, double& g, double& b) {
+Color hsvToRgb(double h, double s, double v) {
+    double r, g, b;
     h = h - std::floor(h);
     double i = std::floor(h * 6.0);
     double f = h * 6.0 - i;
@@ -220,9 +221,11 @@ void hsvToRgb(double h, double s, double v, double& r, double& g, double& b) {
             b = q;
             break;
     }
+    return Color{r, g, b};
 }
 
-void heatColor(double t, double& r, double& g, double& b) {
+Color heatColor(double t) {
+    double r, g, b;
     t = std::clamp(t, 0.0, 1.0);
     // stops: 0 dark blue, 0.33 cyan, 0.66 yellow, 1 red
     static const double stops[4][3] = {{0.15, 0.20, 0.55}, {0.20, 0.75, 0.85}, {0.95, 0.85, 0.25}, {0.95, 0.25, 0.20}};
@@ -232,9 +235,11 @@ void heatColor(double t, double& r, double& g, double& b) {
     r = stops[i][0] + (stops[i + 1][0] - stops[i][0]) * f;
     g = stops[i][1] + (stops[i + 1][1] - stops[i][1]) * f;
     b = stops[i][2] + (stops[i + 1][2] - stops[i][2]) * f;
+    return Color{r, g, b};
 }
 
-void signedColor(double t, double& r, double& g, double& b) {
+Color signedColor(double t) {
+    double r, g, b;
     t = std::clamp(t, -1.0, 1.0);
     const double gr = 0.55, gg = 0.56, gb = 0.62;
     if (t >= 0) {
@@ -247,6 +252,7 @@ void signedColor(double t, double& r, double& g, double& b) {
         g = gg + (0.55 - gg) * u;
         b = gb + (0.95 - gb) * u;
     }
+    return Color{r, g, b};
 }
 
 }  // namespace mech

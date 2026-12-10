@@ -50,7 +50,7 @@ public:
         _fileDialog.show(false, FileDialogPurpose::Network);
     }
     // Network file for a controller slot ("<sub>:single" / ":master" / ":skill:<k>", see
-    // Editor::setSlotFile): pick one to use, or save the run's champion into it.
+    // SlotController::setSlotFile): pick one to use, or save the run's champion into it.
     void showNetworkSlotDialog(const std::string& slot, bool save) {
         _openMenu = OpenMenu::None;
         applyEditBuffer();
@@ -70,7 +70,7 @@ public:
         applyEditBuffer();
         _fitnessEditor.show();
     }
-    // Skills & Sessions window; `select` preselects a row (see Editor::openSkillTrainer).
+    // Skills & Sessions window; `select` preselects a row (see SlotController::openSkillTrainer).
     void showSkillTrainer(const std::string& select) {
         _openMenu = OpenMenu::None;
         _skillTrainer.show(select);

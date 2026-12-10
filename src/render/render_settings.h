@@ -1,4 +1,5 @@
 #pragma once
+#include "render/color.h"
 #include <string>
 
 namespace mech {
@@ -116,10 +117,10 @@ struct RenderSettings {
 };
 
 // Colour helpers for the body colour modes. h,s,v in [0,1].
-void hsvToRgb(double h, double s, double v, double& r, double& g, double& b);
+Color hsvToRgb(double h, double s, double v);
 // t in [0,1]: dark blue -> cyan -> yellow -> red
-void heatColor(double t, double& r, double& g, double& b);
+Color heatColor(double t);
 // t in [-1,1]: blue -> grey -> red
-void signedColor(double t, double& r, double& g, double& b);
+Color signedColor(double t);
 
 }  // namespace mech

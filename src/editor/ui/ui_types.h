@@ -1,9 +1,7 @@
 #pragma once
 #include <string>
 #include <vector>
-#include "mech_math.h"
 #include "render/color.h"
-#include "evolution/evolution_config.h"
 #include "editor/editor_types.h"
 
 namespace mech {

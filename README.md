@@ -89,15 +89,15 @@ Robots can train on more than flat ground. The default is the legacy flat 40 m g
 ```bash
 # Generated terrain: flat | hills | stairs | gaps | rubble | slope | mixed
 ./neuralmech --headless --generations 100 --terrain-gen stairs,seed=3,difficulty=0.5,length=40 \
-             --design examples/example_robot_vision.json --fitness examples/fitness_terrain_walk.json
+             --design my_robot.json --fitness my_fitness.json   # your own design / fitness files
 # A saved terrain file (see examples/terrain_*.json), or write a generated one out:
 ./neuralmech --terrain examples/terrain_gaps.json
 ./neuralmech --terrain-gen hills,seed=9 --save-terrain my_hills.json
 # Generalization: a new terrain every generation, difficulty ramping 0 -> 0.8 over 150
 # generations; the champion is chosen on fixed validation terrains
 ./neuralmech --headless --generations 200 --terrain-random --terrain-gen mixed,length=30 \
-             --curriculum 0:0.8:150 --validate-every 5 --design examples/example_robot_vision.json \
-             --fitness examples/fitness_terrain_walk.json --save-network terrain_walker.json
+             --curriculum 0:0.8:150 --validate-every 5 --design my_robot.json \
+             --fitness my_fitness.json --save-network terrain_walker.json
 ```
 
 - **Terrain** (`neuralmech-terrain` JSON): ground polylines (solid below, Box2D one-sided chains),
@@ -114,8 +114,7 @@ Robots can train on more than flat ground. The default is the legacy flat 40 m g
   rejected on load and need retraining.
 - **Fitness on terrain**: height terms and the fall test are measured relative to the ground
   under the chest. Terrain terms: *Course Progress* (fraction of spawn→finish covered), *Finish
-  Bonus*, *Stuck* (time without progress), *Chest Contact*. Use the *Terrain* preset or
-  `examples/fitness_terrain_walk.json`. With *Stop scoring on fall*, a generation ends early once every robot
+  Bonus*, *Stuck* (time without progress), *Chest Contact*. Use the *Terrain* preset. With *Stop scoring on fall*, a generation ends early once every robot
   has fallen (scores are unaffected).
 - **Idle Death** (Survival term): a robot whose chest stays within *min move* metres of one spot
   for *window* seconds dies — its score freezes and it is drawn as dead, whatever *Stop scoring on
@@ -135,7 +134,7 @@ Robots can train on more than flat ground. The default is the legacy flat 40 m g
 
 Everything below is configured in the editor's right panel (*Robot* tab) after selecting the
 item; buttons cycle modes or toggle options, and each page ends with the network cost
-("Network: +N inputs, +M outputs"). `examples/example_robot_advanced.json` uses all of them.
+("Network: +N inputs, +M outputs").
 
 - **Part shapes**: Box, Circle, **Capsule** (length × diameter) and convex **Polygon** (3–8
   corners; drag the round corner handles, *Sides* resets it to a regular polygon). *Shape: Next*
@@ -215,7 +214,7 @@ Headless, the same workflow uses `--train-target`. `--save-network` defaults to 
 in the design:
 
 ```bash
-D=examples/example_robot_skills.json     # main: master + walk/hop skills; tail: single network
+D=my_robot.json     # your design, e.g. main: master + walk/hop skills; tail: single network
 ./neuralmech --headless --design $D --train-target main:skill:walk --generations 50
 ./neuralmech --headless --design $D --train-target main:skill:hop  --generations 50
 ./neuralmech --headless --design $D --train-target tail             --generations 30
@@ -367,37 +366,39 @@ Workflow: design → Save → Run to test → tweak properties → re-Run.
 
 ```
 src/
-  main.cpp                — CLI parsing, mode selection (real-time / headless / editor)
+  main.cpp                — picks a mode from the command line
+  app/                    — command line: options, design defaults / links, headless training,
+                            editor startup (incl. --screenshot*), --check-design, --bench-sessions
   mech_math.{h,cpp}       — Vec2, Mat3, Mat4, Xorshift RNG
   physics/                — thin Box2D 3.x wrapper (bodies, joints, thrusters, terrain chains, ray casts)
   robot/
-    robot_design.{h,cpp}  — editable blueprint (parts, joints, thrusters, sensors, presets)
-    robot_design_json.cpp — design JSON save/load
+    robot_design*.{h,cpp} — editable blueprint: items, part geometry, copy/paste + presets,
+                            controllers, JSON save/load
     input_layout.{h,cpp}  — network input/output channel order and names
     controller_layout.{h,cpp} — per-controller layouts (subsystems, skills, master), train targets
     robot_brain.{h,cpp}   — runs the controllers: frozen networks, master skill switching, signals
     robot.{h,cpp}         — robot built from a design: sensors -> network -> motors/thrusters
   terrain/                — TerrainDesign (polylines, obstacles, JSON) + seeded terrain generator
-  sim/                    — population simulation loop, runner, champion replay
+  sim/                    — SimulationRunner (population loop, evolution timing), champion replay
+  training/               — background training sessions (one thread each), controller-slot helpers
   evolution/              — strategy abstraction, fitness config, network save/load
     neat/                 — NEAT genome, k-means speciation, roulette wheel, GA
     openai_es/            — OpenAI-ES strategy + MLP network
-  render/                 — immediate-mode OpenGL renderer + persisted render settings
+  render/                 — immediate-mode OpenGL renderer (primitives, terrain), robot drawing,
+                            persisted render settings
   editor/
-    editor.{h,cpp}        — editor lifecycle, selection, file I/O, undo, run loop
-    editor_input.cpp      — mouse / keyboard handling
-    editor_render.cpp     — canvas drawing
-    editor_preview.cpp    — floating best-robot preview window
-    editor_terrain.cpp    — terrain edit mode
-    editor_actions.cpp    — properties-panel buttons and field edits
-    editor_controllers.cpp — controllers, skill libraries and train target in the editor
-    training_session.{h,cpp} — background training sessions (one thread each) + SessionManager
-    editor_sessions.cpp   — starting / viewing sessions, Skills & Sessions commands
-    ui/ui_skill_trainer.* — the Skills & Sessions window
-    editor_handles.cpp    — canvas resize/rotate/vertex handles
+    editor.{h,cpp}        — the coordinator: window, run loop, selection, file I/O, undo
+    editor_input.cpp      — mouse / keyboard routing
+    editor_render.cpp     — the frame and the canvas draw order
+    document/             — the design with its undo history and unsaved-changes state
+    canvas/               — camera, selection, tools + clipboard, handles / drags / snapping
+    terrain/              — the terrain and terrain edit mode
+    training/             — train target, slot files, sessions, test drive, best-robot preview
+    commands/             — field table (labels, limits, tooltips), button table, field commits
+    debug/                — the --screenshot* driver
     ui/                   — hand-rolled UI: panels, menus, dialogs, widgets, bitmap font
-  util/                   — JSON parser/writer, PNG writer, thread pool
-examples/                 — example robot designs, fitness configs and terrains
+  util/                   — JSON parser/writer, PNG reader/writer, thread pool, key names
+examples/                 — the default robot design and example terrains
 ```
 
 ## Two execution modes

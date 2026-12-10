@@ -42,10 +42,12 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
   `Generation ...` lines before/after a change that should not alter evolution.
 - `--check-design F`: prints input/output channels, every controller's layout + file status, and the
   re-saved JSON (round-trip check).
-- `--train-target SUB[:master|:skill:NAME]`: which network headless training evolves
-  (try `examples/example_robot_skills.json`).
+- `--train-target SUB[:master|:skill:NAME]`: which network headless training evolves.
 - `--bench-sessions N --population P [--bench-seconds S]`: N sessions of P vs one runner of N×P, in
   robot-steps/s (use a release build).
+- Run smoke tests and screenshots from a throwaway copy (binary + `examples/` + `gfx/`), not from `build/`: session
+  runs auto-save networks next to the design. Before/after screenshots only compare when taken back to back (the
+  framebuffer follows the display's DPI; hover, the status bar's mouse position and simulated drags follow the real mouse).
 - **Screenshots** (no interaction): `--design X --terrain-gen stairs --screenshot out.png
   [--screenshot-run --screenshot-frames 300]`, plus:
   - `--screenshot-select SEL[:open]` — `ID[:HANDLE:DX:DY]` part (optionally dragging a handle; ids in
@@ -84,10 +86,10 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
 | `editor/ui/` | Hand-rolled UI: bitmap font (`ui_text`), widgets, menu bar, panels, file dialog, fitness editor, Skills & Sessions window (`ui_skill_trainer` = drawing + input, `ui_skill_trainer_layout` = geometry; K), status bar; `*_layout` files compute geometry. Right panel: `properties_builder.h` (`props::Builder` building blocks) + one file per tab / page (`properties_robot_tab`, `properties_controllers`, `properties_train_tab`, `properties_terrain_tab`, `test_panel_layout`), clipped by `properties_layout.cpp` |
 | `util/` | `mini_json` (JSON parser/writer), `png_decode` (PNG reader), `thread_pool`, `key_names` (GLFW-free key names for test keys) |
 
-`examples/` (copied next to the binary, like `gfx/`): robot designs (`example_robot_advanced.json`
-uses every part/sensor/actuator type; `example_robot_skills.json` = main master + walk/hop skills
-plus a tail controller, networks in `examples/skills/`), `fitness_*.json`, `terrain_*.json`
-(`terrain_underground.json` = tileset test level).
+`examples/` (copied next to the binary, like `gfx/`): `example_robot.json` (the default
+walker, opened by the editor at startup) and `terrain_*.json` (`terrain_underground.json` = tileset test
+level). No example fitness files or designs with controllers/skills are shipped: build those in the editor
+or a scratch file when a test needs one.
 
 ## How-tos
 - **Evolution algorithm**: implement `IEvolutionStrategy` + `INetwork`, add the enum value (name +

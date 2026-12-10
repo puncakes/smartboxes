@@ -10,6 +10,11 @@ namespace mech {
 
 // Shape-agnostic view of a Body or DesignPart for drawing.
 namespace {
+
+// Outline of a filled shape: a lighter shade of its colour.
+Color outlineColor(const Color& c) {
+    return Color{std::min(1.0, c.r * 0.5 + 0.5), std::min(1.0, c.g * 0.5 + 0.5), std::min(1.0, c.b * 0.5 + 0.5)};
+}
 struct ShapeView {
     enum Kind { Box, Circle, Capsule, Polygon } kind;
     Vec2 pos;
@@ -124,14 +129,15 @@ void RobotPainter::drawRobotSimDetails(const Robot& robot, double alphaMul) {
                 }
                 continue;
             }
-            double lr = 0.5, lg = 0.5, lb = 0.55, la = 0.6;
+            Color line{0.5, 0.5, 0.55};
+            double lineAlpha = 0.6;
             if (_render.jointMotorColor && j->maxMotorSpeed > 1e-9) {
-                signedColor(j->motorSpeed / j->maxMotorSpeed, lr, lg, lb);
-                la = 0.9;
+                line = signedColor(j->motorSpeed / j->maxMotorSpeed);
+                lineAlpha = 0.9;
             }
-            drawJoint(wa, j->b->getWorldPoint(j->localAnchorB), Color{lr, lg, lb, la * ja}, _render.jointThickness);
+            drawJoint(wa, j->b->getWorldPoint(j->localAnchorB), line.withAlpha(lineAlpha * ja), _render.jointThickness);
             if (_render.jointMotorColor)
-                _renderer.drawCircle(wa, 0.08, Color{lr, lg, lb, ja});
+                _renderer.drawCircle(wa, 0.08, line.withAlpha(ja));
             else
                 _renderer.drawCircle(wa, 0.08, Color{1.0, 0.85, 0.2, ja});
         }
@@ -212,54 +218,29 @@ void RobotPainter::drawRobotBodies(const Robot& robot, bool highlight, double al
         auto* b = robot.bodyById(bid);
         if (!b) continue;
         bool isChest = (bid == robot.chestId());
-        double r, g, bb;
+        Color c;
         switch (_render.colorMode) {
             case RenderSettings::BodyColorMode::Fitness:
-                heatColor(fitNorm, r, g, bb);
-                if (!isChest) {
-                    r = r * 0.75 + 0.1;
-                    g = g * 0.75 + 0.1;
-                    bb = bb * 0.75 + 0.1;
-                }
+                c = heatColor(fitNorm);
+                if (!isChest) c = Color{c.r * 0.75 + 0.1, c.g * 0.75 + 0.1, c.b * 0.75 + 0.1};
                 break;
             case RenderSettings::BodyColorMode::PerRobot:
-                hsvToRgb(index * 0.618033988749895, isChest ? 0.75 : 0.45, isChest ? 1.0 : 0.80, r, g, bb);
+                c = hsvToRgb(index * 0.618033988749895, isChest ? 0.75 : 0.45, isChest ? 1.0 : 0.80);
                 break;
             default:
-                if (isChest) {
-                    if (replayTint) {
-                        r = 0.35;
-                        g = 0.85;
-                        bb = 1.0;
-                    } else if (highlight) {
-                        r = 1.0;
-                        g = 0.85;
-                        bb = 0.25;
-                    } else {
-                        r = 0.6;
-                        g = 0.5;
-                        bb = 0.5;
-                    }
-                } else {
-                    r = 0.5;
-                    g = 0.5;
-                    bb = 0.55;
-                }
+                c = !isChest     ? Color{0.5, 0.5, 0.55}
+                    : replayTint ? Color{0.35, 0.85, 1.0}
+                    : highlight  ? Color{1.0, 0.85, 0.25}
+                                 : Color{0.6, 0.5, 0.5};
                 break;
         }
         if (dead && _render.deadTint) {
             // Desaturate and push toward a dull red so dead robots read at a glance.
-            double lum = 0.30 * r + 0.59 * g + 0.11 * bb;
-            r = lum * 0.55 + 0.30;
-            g = lum * 0.45 + 0.08;
-            bb = lum * 0.45 + 0.08;
+            const double lum = 0.30 * c.r + 0.59 * c.g + 0.11 * c.b;
+            c = Color{lum * 0.55 + 0.30, lum * 0.45 + 0.08, lum * 0.45 + 0.08};
         }
-        drawBody(*b, Color{r, g, bb, a});
-        if (_render.outlines) {
-            double orr = std::min(1.0, r * 0.5 + 0.5), og = std::min(1.0, g * 0.5 + 0.5),
-                   ob = std::min(1.0, bb * 0.5 + 0.5);
-            drawBodyOutline(*b, Color{orr, og, ob, a}, _render.outlineThickness);
-        }
+        drawBody(*b, c.withAlpha(a));
+        if (_render.outlines) drawBodyOutline(*b, outlineColor(c).withAlpha(a), _render.outlineThickness);
     }
 }
 
@@ -368,22 +349,9 @@ void RobotPainter::drawSensor(Vec2 pos, double radius, const Color& color) {
 void RobotPainter::drawDesignPartItem(const DesignPart& p, bool sel) {
     double a = sel ? 1.0 : _render.alpha(RenderLayer::Bodies);
     if (a <= 0.0) return;
-    double r = 0.62, g = 0.63, bb = 0.68;
-    if (sel) {
-        r = 1.0;
-        g = 0.92;
-        bb = 0.35;
-    } else if (p.id == 0) {
-        r = 0.75;
-        g = 0.65;
-        bb = 0.85;
-    }
-    drawDesignPart(p, Color{r, g, bb, a});
-    if (_render.outlines) {
-        double orr = std::min(1.0, r * 0.5 + 0.5), og = std::min(1.0, g * 0.5 + 0.5),
-               ob = std::min(1.0, bb * 0.5 + 0.5);
-        drawDesignPartOutline(p, Color{orr, og, ob, a}, _render.outlineThickness);
-    }
+    const Color c = sel ? Color{1.0, 0.92, 0.35} : p.id == 0 ? Color{0.75, 0.65, 0.85} : Color{0.62, 0.63, 0.68};
+    drawDesignPart(p, c.withAlpha(a));
+    if (_render.outlines) drawDesignPartOutline(p, outlineColor(c).withAlpha(a), _render.outlineThickness);
     _renderer.drawCircle(p.pos, 0.05, Color{0.15, 0.15, 0.18, a});
 }
 

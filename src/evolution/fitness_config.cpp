@@ -387,7 +387,6 @@ FitnessConfig FitnessConfig::preset(const std::string& name) {
     using T = FitnessTermType;
     FitnessConfig c;
     if (name == "Walk 1m/s") {
-        // Keep in sync with examples/fitness_walk_upright_1ms.json
         c.stopScoringOnFall = true;
         c.terms = {
             {T::TargetSpeed, true, 3.0, 1.0},     {T::MoveRight, true, 0.5, 0.0},
@@ -403,7 +402,6 @@ FitnessConfig FitnessConfig::preset(const std::string& name) {
             {T::JointEffort, true, -1.0, 0.0}, {T::ThrusterUsage, true, -2.0, 0.0},
         };
     } else if (name == "Terrain") {
-        // Keep in sync with examples/fitness_terrain_walk.json
         c.stopScoringOnFall = true;
         c.terms = {
             {T::CourseProgress, true, 10.0, 0.0}, {T::FinishBonus, true, 5.0, 0.0},

@@ -1,6 +1,5 @@
 // Editor frame rendering: design parts, live robots, sensors/thrusters, overlays, screenshots.
 #include "editor/editor.h"
-#include "util/png_writer.h"
 #include <GLFW/glfw3.h>
 #include <iostream>
 #include <cmath>

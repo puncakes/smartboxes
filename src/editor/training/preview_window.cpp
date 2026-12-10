@@ -107,7 +107,7 @@ void PreviewWindow::render() {
     const bool replay = (_mode == PreviewMode::Replay);
     const Robot* robot = replay ? _replay.robot() : _ed.liveLeader();
 
-    // Title-strip text (drawn by renderPreviewChrome).
+    // Title-strip text (drawn by renderChrome).
     {
         std::ostringstream oss;
         oss << std::fixed << std::setprecision(2);
@@ -225,7 +225,7 @@ void PreviewWindow::renderChrome() {
     ui::drawButton(_renderer, _closeBtn, "x", false, lm.uiScale, _ed.windowHeight());
 
     const double infoX = _replayTab.x + tabW + 2 * pad;
-    // Info line: right of the tabs in the title strip (text built by renderPreview).
+    // Info line: right of the tabs in the title strip (text built by render).
     double infoMaxW = _closeBtn.x - pad - infoX;
     if (infoMaxW > 10) {
         ui::drawLabel(_renderer, infoX, title.y + (titleH - 7 * ts) * 0.5, ts, ui::fitText(_info, ts, infoMaxW),

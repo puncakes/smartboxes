@@ -145,7 +145,7 @@ else()
   target_compile_options(neuralmech PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-# Make the example designs/fitness/terrains available next to the binary, so examples/... paths
+# Make the example design and terrains available next to the binary, so examples/... paths
 # (and the editor's default design) resolve whether the binary is run from the repo root or from build/.
 # examples/ only copies files that are newer than the binary dir's copy: designs saved there survive builds.
 add_custom_command(TARGET neuralmech POST_BUILD

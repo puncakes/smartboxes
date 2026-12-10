@@ -1,6 +1,5 @@
 #pragma once
 
-#include "mech_math.h"
 #include <vector>
 #include <cstdint>
 #include <unordered_map>

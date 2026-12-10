@@ -1,4 +1,5 @@
 #include "evolution/neat/genetic_algorithm.h"
+#include "mech_math.h"
 #include "math.h"
 #include <algorithm>
 #include <cmath>

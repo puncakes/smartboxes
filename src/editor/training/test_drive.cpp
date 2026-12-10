@@ -4,7 +4,6 @@
 // Keys and defaults are edited here, from the test panel, while driving.
 #include "editor/training/test_drive.h"
 #include "editor/editor.h"
-#include "editor/ui/ui_text.h"
 #include "robot/robot_brain.h"
 #include "util/key_names.h"
 #include <GLFW/glfw3.h>

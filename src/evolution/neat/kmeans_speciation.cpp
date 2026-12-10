@@ -1,7 +1,6 @@
 #include "kmeans_speciation.h"
 #include "specie.h"
 #include "evolution/neat/neat_genome.h"
-#include "mech_math.h"
 #include <algorithm>
 #include <unordered_set>
 

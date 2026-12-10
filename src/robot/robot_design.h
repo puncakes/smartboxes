@@ -440,7 +440,7 @@ public:
         for (auto& td : testDefaults) f(td.network);
     }
 
-    // Helpers
+    // Network size
     int inputCountNeeded() const;  // size of buildInputLayout(*this) (robot/input_layout.h)
     int outputCountNeeded() const;
 

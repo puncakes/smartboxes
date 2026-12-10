@@ -5,7 +5,6 @@
 #include "editor/commands/property_fields.h"
 #include "editor/ui/properties_layout.h"
 #include "editor/ui/ui_text.h"
-#include "terrain/terrain_generator.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cmath>

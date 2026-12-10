@@ -2,7 +2,6 @@
 // frame (SkillTrainer::build and the details column of the selected network or session).
 // Drawing and input are in ui_skill_trainer.cpp.
 #include "editor/ui/ui_skill_trainer.h"
-#include "editor/ui/ui_help.h"
 #include "editor/ui/ui_widgets.h"
 #include "editor/ui/ui_text.h"
 #include "editor/editor.h"
