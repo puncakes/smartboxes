@@ -22,6 +22,7 @@ public:
     // Reads `file` if it is there; later saves go to it.
     void open(const std::string& file);
     const LevelRecord* find(const std::string& level) const;
+    bool won(const std::string& level) const;
     // Counts a finished attempt. True if it is the level's new best (more stars, or as many faster).
     bool record(const std::string& level, const AttemptResult& result);
     bool save() const;  // false: could not write

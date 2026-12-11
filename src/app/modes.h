@@ -25,6 +25,14 @@ int checkCatalog();
 // lines (unreadable atlas, a picture outside it, a bad descriptor entry). Exit code 0 fine / 1 a problem.
 int checkBiomes();
 
+// --check-campaign: one line per campaign level (chapter, file, title, control, unlock, rewards, starter
+// robot, training courses) plus "problem: ..." / "remark: ..." lines. Exit code 0 fine / 1 a problem.
+int checkCampaignFiles();
+
+// --pack-robot OUT / --unpack-robot PACK: a robot as one file (robot/robot_pack.h). Exit code 0 / 1.
+int packRobotFile(const std::string& designPath, const std::string& outPath);
+int unpackRobotFile(const std::string& packPath);
+
 // --headless: train without a window, then save the champion (or run the --bench-sessions benchmark).
 int runHeadless(CliOptions& o, const TerrainDesign& terrain);
 

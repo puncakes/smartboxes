@@ -1,0 +1,31 @@
+{
+  "format": "neuralmech-terrain",
+  "version": 1,
+  "name": "Mind the Gap",
+  "spawnX": 0,
+  "tileset": "lava",
+  "killY": -5,
+  "genEnabled": 0,
+  "genType": "flat",
+  "genSeed": 1,
+  "genLength": 40,
+  "genDifficulty": 0.3,
+  "surfaces": [
+    {"friction": 0.95, "points": [-6, -2.1, -6, -0.1, 3.6, -0.1, 3.6, -2.1]},
+    {"friction": 0.95, "points": [4.15, -2.1, 4.15, -0.1, 7.1, -0.1, 7.1, -2.1]},
+    {"friction": 0.95, "points": [7.75, -2.1, 7.75, -0.1, 10.3, -0.1, 10.3, -2.1]},
+    {"friction": 0.95, "points": [11.05, -2.1, 11.05, -0.1, 18, -0.1, 18, -2.1]}
+  ],
+  "obstacles": [
+  ],
+  "lvTimeLimit": 30,
+  "lvParTime": 16,
+  "lvBrief": "Three gaps in the floor, each wider than the last, then the green zone. A stride learned on flat ground ends in the first one. Train on generated gap courses with a new seed every generation, so the robot learns to clear gaps wherever they are, not where these are.",
+  "lvAttemptOnly": 1,
+  "lvZones": [
+    {"id": 1, "kind": "goal", "x": 14.5, "y": 1.4, "w": 2, "h": 3}
+  ],
+  "lvObjectives": [
+    {"type": "reach_zone", "zone": 1}
+  ]
+}

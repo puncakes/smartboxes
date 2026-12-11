@@ -58,11 +58,37 @@ Decisions taken with the user:
 
 ### Status (2026-12-11) — read this first in a new session
 
-- **Done: milestones 1–7.** Next: **milestone 8**. Everything up to M7 was committed on branch
-  `game-roadmap` on 2026-12-11 at the user's request, with this file as `PLAN.md` (project rule otherwise: the
-  user commits). `AGENTS.md` describes everything that exists
-  (layout, how-tos, invariants incl. Levels / Combat / Props / Level designer / Game shell / Part catalog & art /
-  Biomes under Rendering).
+- **Done: milestones 1–8** (the whole roadmap table). M1–M7 were committed on branch `game-roadmap` on 2026-12-11
+  at the user's request, with this file as `PLAN.md`; **M8 is in the working tree, uncommitted** (project rule: the
+  user commits). `AGENTS.md` describes everything that exists (layout, how-tos, invariants incl. Levels / Combat /
+  Props / Level designer / Game shell / Campaign / Part catalog & art / Biomes under Rendering).
+- **M8 as built:** `levels/campaign.json` (5 chapters, 9 levels in play order; per level a lesson, suggested training
+  courses = generator spec + fitness preset, optional starter robot, part rewards, stars needed), read by
+  `game/campaign.*`. Unlock rule: previous level won + `needStars`. Part rewards lock catalog entries in the Parts
+  Library until their level is won (11 of the 20 parts are rewards). Level list by chapter with locks; briefing
+  shows the lesson, a "Train for it" button per course (sets the workshop's course + fitness, opens the Train tab),
+  a "Starter robot" button and the reward; main menu "Start / Continue: <level>"; unlock notice after a first win.
+  Tutorial arc: First Steps (walk) → Mind the Gap (new, gaps) → Scrap Run (collect) → Remote Control (new, piloted,
+  two skills on keys) → Second Wind (assisted) → Proving Ground (new, autonomous exam on a short clock) → Target
+  Practice → Gauntlet → Special Delivery. Level files were renumbered to that order (old progress records of the
+  renamed files are orphaned). Starter robots in `robots/` as robot packs: `starter_walker` (wins level 1 in 4.7 s)
+  and `starter_pilot` (walk_left / walk_right on A / D, wins level 4 piloted). Sharing: a robot pack is the design +
+  every linked file in one `.robot.json` (File > Export Robot / Import Robot, Load also takes one; `--pack-robot`,
+  `--unpack-robot`); a level is its own file (Terrain > Import Level copies one into My Levels). New checks:
+  `--check-campaign`, `--attempt-pilot`, `--unlock-all`, `--fitness <preset name>`,
+  `--screenshot-screen brief:L:starter|course:K`.
+- **M8 verification (2026-12-11, macOS):** every level was won headless by a robot trained only on that level's
+  suggested course(s) (default walker; + goal compass from level 3; + a gun and the enemy compass for 7 / 8), see the
+  table in the session summary; the flat-ground starter loses levels 2 and 6. `regress.sh` (headless runs, attempts,
+  check-design / catalog / biomes, terrain round-trips against the pre-M8 binary): all "same". Level 8 was won
+  unaided with 2 stars; level 9 only with its recover assist (the hauler trained for 300 generations was weak).
+  The profile also remembers the last robot (`last_robot.txt`): a plain launch reopens it.
+- **Left open from M8:** locked parts are only locked in the library (a loaded
+  design may contain them, and no level lists "allowed parts"); starter robots are the plain box walker, not
+  catalog-built, and their gait is a shuffle; no campaign level sets a budget; a "build" step is only the level 1
+  lesson text (no interactive tutorial); chapter training courses are per level, not per chapter; the import /
+  export dialogs and the unsaved-changes path of "Starter robot" were exercised through code paths and scripted
+  clicks, not by hand; `README.md` does not describe the campaign, robot packs or the catalog.
 - **M7 as built:** `gfx/<name>_biome.json` next to each atlas (sky gradient + sun, parallax layers tile / strip /
   props, automatic ground decor, back wall on / off and the corridor's band sizes and tints); a tileset without one
   gets the underground corridor defaults (screenshots identical to before). `tilesetNames()` scans `gfx/`. Four
@@ -90,16 +116,16 @@ Decisions taken with the user:
 - **Left open from M5:** hand-placed decor (M7 added automatic decor only). The level designer's real mouse /
   keyboard routing was never exercised by hand, only through
   `--screenshot-edit` scripts.
-- **Test setup (temp folder on the first computer only, may be gone after a reboot or cleanup; rebuild the
-  baseline elsewhere):**
-  `C:\Users\Adam\AppData\Local\Temp\claude\s\962430739508\scratchpad` — `base/` (baseline exe + outputs), `new/`
-  (copy of the current exe, `examples/`, `gfx/`, `levels/`, test designs `compass_robot.json` / `gunner.json`,
-  trained networks `out/collector.json` / `out/hauler.json` / `out/gunner_net.json`, fitness files), `regress.sh`
-  (run from `new/` as `bash ../regress.sh`: every line must say "same"). If it is gone, rebuild a baseline from the
-  current tree before changing anything, and retrain the small test robots as needed. `new/m6/`: a catalog-built
-  robot (`mech.json`), a level with a budget (`budget_rt.json`). `new/` also needs `parts/` and `gfx/parts/` now.
-- Running the exe from Git Bash needs the MinGW `bin` on `PATH` in the same command (see the build-environment
-  memory), otherwise it exits silently.
+- **Test setup:** scratch folders are per machine and per session (the Windows one from M1–M7 and the macOS one
+  from M8 are both temp folders: expect them gone). Rebuild it before changing anything: `base/` = the pre-change
+  binary + `examples/ gfx/ levels/ parts/ robots/`; `work/` = the same with the current binary; test robots are
+  trained in minutes: a compass walker (`examples/example_robot.json` + `"brainGoalCompass": 1`) on
+  `mixed,difficulty=0.3,length=16,items=3,goal=1 --terrain-random --fitness Objectives` (300 generations, population
+  120), a gunner (the same + `"brainEnemyCompass": 1` and a gun thruster) on `flat,length=20,enemies=3` with
+  `--fitness Combat`; `--unpack-robot robots/starter_pilot.robot.json --profile DIR` gives a robot with skills and
+  test keys. A `regress.sh` then diffs `Generation` / `Attempt` lines and the `--check-*` outputs of both binaries.
+- On macOS zsh, write `"${T}:skill"` in loops: `$T:w…` is a history modifier. Running the Windows exe from Git Bash
+  needs the MinGW `bin` on `PATH` in the same command (see the build-environment memory), otherwise it exits silently.
 
 | # | Milestone | Content |
 |---|-----------|---------|

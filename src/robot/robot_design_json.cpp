@@ -717,7 +717,7 @@ std::string resolveFrom(const std::string& stored, const fs::path& baseDir) {
 }
 }  // namespace
 
-bool RobotDesign::saveToFile(const std::string& path, const DesignLinks* links) const {
+std::string RobotDesign::fileText(const std::string& path, const DesignLinks* links) const {
     std::string text;
     {
         // Controller network paths are stored relative to the design file.
@@ -755,10 +755,27 @@ bool RobotDesign::saveToFile(const std::string& path, const DesignLinks* links) 
             text.insert(close, extra.str());
         }
     }
+    return text;
+}
+bool RobotDesign::saveToFile(const std::string& path, const DesignLinks* links) const {
     std::ofstream f(path);
     if (!f) return false;
-    f << text;
+    f << fileText(path, links);
     return f.good();
+}
+bool RobotDesign::loadFromText(const std::string& content, const std::string& path, DesignLinks* links) {
+    if (!fromJsonString(content)) return false;
+    const fs::path dir = fs::path(path).parent_path();
+    forEachNetworkPath([&](std::string& np) { np = resolveFrom(np, dir); });
+    if (links) {
+        *links = DesignLinks();
+        links->fitnessJson = json::extractObject(content, "fitness");
+        links->trainingJson = json::extractObject(content, "training");
+        links->network = resolveFrom(json::extractValue(content, "linkNetwork"), dir);
+        links->terrain = resolveFrom(json::extractValue(content, "linkTerrain"), dir);
+        links->terrainGen = json::extractValue(content, "linkTerrainGen");
+    }
+    return true;
 }
 bool RobotDesign::loadFromFile(const std::string& path, DesignLinks* links) {
     std::vector<std::string> candidates;
@@ -791,21 +808,7 @@ bool RobotDesign::loadFromFile(const std::string& path, DesignLinks* links) {
         ss << f.rdbuf();
         std::string content = ss.str();
         if (content.empty()) continue;
-        // Basic check: must contain at least "parts"
-        if (fromJsonString(content)) {
-            {
-                const fs::path dir = fs::path(p).parent_path();
-                forEachNetworkPath([&](std::string& np) { np = resolveFrom(np, dir); });
-            }
-            if (links) {
-                const fs::path dir = fs::path(p).parent_path();
-                *links = DesignLinks();
-                links->fitnessJson = json::extractObject(content, "fitness");
-                links->trainingJson = json::extractObject(content, "training");
-                links->network = resolveFrom(json::extractValue(content, "linkNetwork"), dir);
-                links->terrain = resolveFrom(json::extractValue(content, "linkTerrain"), dir);
-                links->terrainGen = json::extractValue(content, "linkTerrainGen");
-            }
+        if (loadFromText(content, p, links)) {
             if (p != path) std::cout << "Loaded design from " << p << " (requested " << path << ")\n";
             return true;
         } else {

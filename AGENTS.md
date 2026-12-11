@@ -4,7 +4,8 @@ Context for AI coding agents. User-facing docs: `README.md`.
 
 C++17 / OpenGL port of a Unity NEAT project: evolves neural-network controllers for 2D physics
 robots. Real-time viewer, headless trainer, and an in-app editor (robot, terrain, fitness,
-controllers/skills, background training sessions, champion replay).
+controllers/skills, background training sessions, champion replay), around it a game: a campaign of
+levels that robots trained in the workshop are attempted on.
 
 ## Rules
 - **Never `git add` / `commit` / `push`.** Leave changes unstaged; the user reviews and commits.
@@ -36,6 +37,8 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
 ./build/neuralmech                       # the game: main menu → levels / workshop (`--editor` = straight to the workshop)
 ./build/neuralmech --headless --generations 100 [--save-network n.json | --load-network n.json]
 ```
+`levels/`, `robots/`, `parts/` and `gfx/` are copied next to the binary only when it is relinked (`levels/` and
+`robots/` are replaced, not merged). After editing only those, run from the repo root or copy them by hand.
 
 ## Verifying changes (no test suite)
 - **Headless smoke test**; runs are deterministic for any `--threads` count, so diff the
@@ -51,11 +54,22 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
   `--attempt-seed N` picks the level's variation (same seed = same run);
   `--attempt-assists "1.5:waypoint:6:1,2:air_strike:9:1,4:recover,5:extra_time"` spends assists at those attempt times
   (refusals are printed). Both also apply to `--screenshot-attempt`.
+  `--attempt-pilot "0:walk_left,4:-,5.5:walk_right"` forces skills at those times, as a player's test keys would on a
+  piloted level (`TIME:[CONTROLLER/]SKILL`, `-` = hands off; marks the attempt as piloted). `--attempt` applies the
+  design's test defaults (`td*`) like the game does.
+- `--fitness F`: a fitness file, or a preset's name (`--fitness Objectives`, `--fitness "Walk 1m/s"`).
 - `--terrain-gen "TYPE,items=N,goal=1,enemies=N,crates=N"`: generated course with N collectibles, a goal zone, N
   practice targets and N crates to deliver to the end (+ their objectives). The ground is the same as without them,
   and each kind has its own RNG stream.
 - `--check-level F`: what is wrong with a terrain file's level (`problem: …` = cannot be won like this, `remark: …`)
   and `verified: yes|no|stale` (the author's winning playtest, see Level designer); exit code 0 fine / 1 a problem.
+- `--check-campaign`: one line per campaign level (`n | chapter | file | title | control | stars | rewards | starter |
+  courses`) plus `problem: …` (a listed level that is missing or cannot be won, an unknown reward part, a bad course
+  spec or fitness preset, an unreadable starter pack, more stars needed than can be had) / `remark: …`; exit code
+  0 fine / 1 a problem. Run it from a folder that has `levels/`, `robots/` and `parts/`.
+- `--unlock-all`: every campaign level open and every catalog part free (testing; nothing is written).
+- `--design F --pack-robot OUT` / `--unpack-robot PACK` (into the profile's `robots/`, so pass `--profile DIR`): a
+  robot as one file and back. `--check-design` on both designs (paths aside) must print the same.
 - `--check-catalog`: one line per part-catalog entry (`id | category | label | root|mounted | cost | parts …`) plus
   `problem: …` (entry cannot be placed, art without a file) / `remark: …`; exit code 0 fine / 1 a problem.
   `--check-design F` also prints the design's `cost` (stderr).
@@ -99,19 +113,22 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
     enough `--screenshot-frames` to see the result banner: 60 frames = 1 s)
   - `--screenshot-fitness P` (open the fitness editor; `P` = a preset to load first, e.g. `Jump`, or `-`)
   - `--screenshot-screen menu|levels|brief:L|play:L` (a game screen; `L` = level id such as `campaign/01_first_steps`
-    or its number in the list; `play` attempts it, so give it frames and usually `--attempt-seed`). Every other
+    or its number in the list; `play` attempts it, so give it frames and usually `--attempt-seed`; briefing buttons
+    to click first follow the level: `brief:1:starter`, `brief:2:course:0`, `play:1:starter`; `import:FILE` = Terrain > Import Level of that file,
+    then the list). Every other
     `--screenshot*` flag starts in the workshop.
 - **Always pass `--profile DIR`** (a scratch folder) when a windowed run could reach the game screens: attempts made
-  there write `progress.json` into the profile, which otherwise is the real per-user folder.
+  there write `progress.json` into the profile, which otherwise is the real per-user folder. The profile also decides
+  which catalog parts the Parts Library locks (a fresh one locks every campaign reward; `--unlock-all` lifts that).
 
 ## Layout (`src/`)
 | Path | Purpose |
 |------|---------|
 | `main.cpp` | Mode selection only: parse options, build the terrain, call one mode from `app/` |
-| `app/` | Command line: `cli_options` (flags → `CliOptions`, usage text), `design_setup` (a `--design`'s saved training params / links / slot course as defaults, terrain building), `modes.h` + `run_headless`, `run_attempt` (`--attempt`), `run_editor` (also applies `--screenshot*`), `check_design`, `bench_sessions` |
+| `app/` | Command line: `cli_options` (flags → `CliOptions`, usage text), `design_setup` (a `--design`'s saved training params / links / slot course as defaults, terrain building), `modes.h` + `run_headless`, `run_attempt` (`--attempt`), `run_editor` (also applies `--screenshot*`), `check_design`, `check_campaign` (`--check-campaign`, `--pack-robot`, `--unpack-robot`), `bench_sessions` |
 | `mech_math.*` | Vec2/Mat3/Mat4/Rng |
 | `physics/` | Thin Box2D 3.x wrapper: bodies/joints/thrusters, terrain chains, ray casts, ground contacts, kinematic bodies. `ownerId != -1` robots don't collide with each other; `privateSlot` = a robot's private collision group with its level props |
-| `robot/` | `robot_design` (editable blueprint; `robot_design.cpp` = add/remove/find/pick, `_parts` = part geometry, `_fragments` = copy/paste, `attachFragment` (a fragment mounted on a host part), re-parenting, `_controllers` = subsystems + test-drive setup, `_json` = one read/write function per item kind) → `Robot` (sensors → network → motors/thrusters). `part_catalog.*`: the part catalog (`parts/*.json` → `CatalogEntry`, `placeCatalogEntry`, sockets) and `designCost` (what a design costs to build). `input_layout.*`: single source of input **and** output count/order/names. `controller_layout.*`: per-controller layouts + `TrainTarget`. `robot_brain.*`: `BrainTemplate` (frozen networks, loaded once per run) + per-robot `RobotBrain` (skill switching, signals) |
+| `robot/` | `robot_design` (editable blueprint; `robot_design.cpp` = add/remove/find/pick, `_parts` = part geometry, `_fragments` = copy/paste, `attachFragment` (a fragment mounted on a host part), re-parenting, `_controllers` = subsystems + test-drive setup, `_json` = one read/write function per item kind) → `Robot` (sensors → network → motors/thrusters). `part_catalog.*`: the part catalog (`parts/*.json` → `CatalogEntry`, `placeCatalogEntry`, sockets) and `designCost` (what a design costs to build). `robot_pack.*`: a design plus every file it links to as one file (`RobotPack`, `packRobot` / `unpackRobot`). `input_layout.*`: single source of input **and** output count/order/names. `controller_layout.*`: per-controller layouts + `TrainTarget`. `robot_brain.*`: `BrainTemplate` (frozen networks, loaded once per run) + per-robot `RobotBrain` (skill switching, signals) |
 | `terrain/` | `TerrainDesign` (polylines, obstacles, spawn/finish/killY, JSON), seeded `terrain_generator`. `level_data` (`LevelData`, the `TerrainDesign::level` member: zones, items, enemies, props (crates, platforms, doors), objectives, time limit, control mode; a terrain with objectives is a level or a training course) and `level_progress` (`LevelProgress`: one robot's items / objectives / win-lose state its own copy of the enemies (hit points, cooldowns) and the mirrored state of its props), `level_check` (`checkLevel`: what is wrong with a level as authored; `levelContentHash` / `levelVerified`: the author's proof) |
 | `sim/` | `SimulationRunner` (population sim loop, evolution timing, playback, test drive, judged level attempt → `AttemptResult`), best-genome replay |
 | `training/` | `training_session` (`SessionManager`, one thread per session), `slot_setup` (controller-slot lookups in a design, course flipping, default network paths; shared by the editor and `app/`) |
@@ -126,12 +143,19 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
 | `editor/commands/` | `property_fields` (one table row per numeric field: label, format, clamping setter, tooltip), `property_edit.cpp` (`Editor::commitPropertyEdit`: which object a field belongs to + after-edit steps), `actions` (one table row per button: click, shows-as-on, tooltip; plus the order in which the area dispatches are tried) |
 | `editor/debug/` | `ScreenshotDriver` (`screenshots()`: everything behind `--screenshot*`) |
 | `editor/shell/` | `GameShell` (`shell()`: main menu, level select, briefing, attempt screen). While a game screen is open it draws the whole frame (`renderWorld` + `renderUi`) and takes all input; `Screen::Workshop` = the editor |
-| `game/` | Editor-free game data: `level_catalog` (`scanLevels`: campaign `levels/` + the profile's `levels/` → `LevelEntry`), `progress` (`Progress`: per-level attempts / wins / stars / best time in the profile's `progress.json`) |
+| `game/` | Editor-free game data: `campaign` (`Campaign`: `levels/campaign.json` → chapters, level order, unlock rule, part rewards, suggested training courses, starter robots; `checkCampaign`), `level_catalog` (`scanLevels`: campaign `levels/` in campaign order + the profile's `levels/` → `LevelEntry`), `progress` (`Progress`: per-level attempts / wins / stars / best time in the profile's `progress.json`) |
 | `editor/ui/` | Hand-rolled UI: bitmap font (`ui_text`), widgets, menu bar, panels, file dialog, fitness editor, Skills & Sessions window (`ui_skill_trainer` = drawing + input, `ui_skill_trainer_layout` = geometry; K), status bar; `*_layout` files compute geometry. Right panel: `properties_builder.h` (`props::Builder` building blocks) + one file per tab / page (`properties_robot_tab`, `properties_controllers`, `properties_train_tab`, `properties_terrain_tab`, `test_panel_layout`), clipped by `properties_layout.cpp` |
 | `util/` | `mini_json` (JSON parser/writer), `png_decode` (PNG reader), `thread_pool`, `key_names` (GLFW-free key names for test keys), `profile` (the player's folder: `profile::path(rel)`, `--profile DIR`) |
 
-`levels/` (copied next to the binary): the campaign, one terrain file per level, listed in file-name order
-(`NN_name.json`); a file without a required objective is skipped.
+`levels/` (copied next to the binary): the campaign, one terrain file per level plus `campaign.json`, which lists
+them by chapter in play order (file names are numbered to match, but the list decides) with what each adds: a lesson,
+training courses, a starter robot, part rewards, stars needed. A level file the list does not name is shown after
+the campaign, always open; a file without a required objective is skipped. Without `campaign.json` every level is
+open, in file-name order, and no part is locked.
+
+`robots/` (copied next to the binary): the campaign's starter robots, one robot pack each (`<name>.robot.json`: the
+design and its trained networks in one file). They were trained with this build's physics: after a change that
+alters simulation results, re-check them with `--attempt` on their levels and retrain if they no longer win.
 
 `parts/` (copied next to the binary): the part catalog, one design file per entry (see Part catalog below).
 `gfx/parts/`: one sprite per catalog part plus `boxes.txt` (where the part's box is inside each picture), drawn by
@@ -148,8 +172,9 @@ of taking screenshots). `underground` has no descriptor and comes from the older
 
 `examples/` (copied next to the binary, like `gfx/`): `example_robot.json` (the default
 walker, opened by the editor at startup) and `terrain_*.json` (`terrain_underground.json` = tileset test
-level, `terrain_desert.json` = a biome with a sky). No example fitness files or designs with controllers/skills are shipped: build those in the editor
-or a scratch file when a test needs one.
+level, `terrain_desert.json` = a biome with a sky). No example fitness files are shipped; the only shipped designs
+with trained networks / skills are the packs in `robots/` (`--unpack-robot` one into a scratch profile when a test
+needs a trained walker or a robot with two skills and test keys).
 
 ## How-tos
 - **Evolution algorithm**: implement `IEvolutionStrategy` + `INetwork`, add the enum value (name +
@@ -217,6 +242,16 @@ or a scratch file when a test needs one.
   button in `Builder::testPanel()` (`act:testAssist:<name>`, tooltip in `buttonHelp`) and in `GameShell::drawPlay`.
   The HUD line, the limit of uses, the assist log and `--attempt-assists` follow from those. One that needs a point
   (`levelAssistNeedsPoint`) is spent by a click: `TestDrive::canvasClick` (a waypoint unless a strike is armed).
+- **Campaign level**: the terrain file in `levels/` (authored like any level, `lvAttemptOnly` set), then its entry in
+  `levels/campaign.json` under its chapter: `file` (stem), `lesson`, optional `starter`, `needStars`, `rewards`
+  ("id, id" of catalog parts) and `courses` (`course` name, `gen` spec, `fitness` preset, `random`, `tip`). No code.
+  Check with `--check-campaign`, and prove the level can be won by a robot trained on its suggested courses
+  (`--headless … --terrain-gen SPEC --terrain-random --fitness PRESET`, then `--attempt`). Keep brief + lesson to
+  about nine lines of the briefing (roughly 700 characters together): what does not fit is cut.
+- **Starter robot**: build and train the design in a scratch folder (its networks in `<name>_networks/`, the main
+  network named in the design's `main` object), `--design F --pack-robot robots/<name>.robot.json`, name it as a
+  level's `starter`. Skills meant to be switched by test keys are trained in rounds with a hands-off score delay
+  (`rounds`, `scoreDelay`, `handsOffDelay` in the skill's fitness), or they only work from the spawn pose.
 - **UI drawing**: named `Theme::` colours (`editor/ui/ui_types.h`; `Color` is in `render/color.h`) with the `Color`/`UIRect`
   overloads of `drawUIRect` / `drawUIRectOutline` / `drawUILine` / `drawText` (`ui_text.h`);
   `ui::mousePos()` is in UI space. Panel sizes come from `LayoutMetrics`: use `leftPanelW()` /
@@ -409,6 +444,32 @@ or a scratch file when a test needs one.
   orphans its record.
 - New top-level level keys `lvBrief` / `lvAttemptOnly` / `lvProof*` follow `lvParTime` (written only when set).
 - Shell buttons are immediate-mode (`GameShell::button`: id, label, rect, tooltip; clicks in `GameShell::click`).
+
+**Campaign** (`game/campaign.*`, `GameShell`)
+- `campaign.json` keys differ per nesting level (`chapter` / `chapterAbout`, `file` / `lesson` / …, `course` / `gen` /
+  …) because `mini_json` lookups are first-match. `scanLevels` drops listed levels that have no playable file, so a
+  missing file never locks what follows it; `LevelEntry::campaignIndex` indexes `Campaign::levels` after that.
+- Unlock rule (`Campaign::unlocked`): the first level is open; a later one once the level before it is won and the
+  player has its `needStars` stars on campaign levels. The player's own levels and unlisted files are always open.
+  `GameShell::levelOpen` is the one test (list rows, the briefing's Attempt, `play()`, "Next level").
+- Part rewards lock catalog entries in the Parts Library only (`LibraryPanel::lockReason` → `GameShell::partLockReason`):
+  a part that is some level's reward cannot be armed from the library until that level is won. Designs are never
+  checked (a loaded or pasted design may hold locked parts), and `CanvasTools::placeCatalog` (`--screenshot-place`)
+  is not affected. Parts no level rewards are free from the start.
+- Suggested courses never touch a level: `GameShell::setUpCourse` generates the course into the workshop
+  (`TerrainEditor::setCourse`), sets the fitness being edited to the preset and opens the Train tab.
+- Starter robots are copied, never opened in place: `GameShell::useStarter` unpacks the pack into the profile's
+  `robots/` once (an existing copy is the player's and is opened as it is) and loads it through
+  `Editor::requestOpenDesign` (the workshop's unsaved-changes prompt).
+- The design loaded or saved last is kept in the profile (`last_robot.txt`) and reopened by a plain launch (no
+  `--design` / `--terrain*` / `--load-network`), with its links. Scripted workshop screenshots (`--screenshot*`
+  without `--screenshot-screen`) neither read nor write it (`Editor::setRememberRobot`).
+- Robot packs (`robot/robot_pack.*`): file texts are stored as JSON strings, the design's links inside a pack are
+  `packfiles/<name>`, and unpacking rewrites them to `<name>_networks/<file>` next to the design (where slot networks
+  live by default). `Editor::loadDesign` of a pack imports it into the profile's `robots/` under a free name first;
+  export (`Editor::exportRobot`) packs the saved file, so it asks for a save while the design is dirty or untitled.
+- A level is shared as its own file: Terrain > Import Level copies one into the profile's `levels/` unchanged (its
+  proof stays valid) under a free name.
 
 **Rendering** (OpenGL immediate mode)
 - Tilesets: `gfx/<name>_tileset.png`, chosen by a terrain's

@@ -68,6 +68,10 @@ FileDialog::FileDialog() {
     state(FileDialogPurpose::Network).filename = "network.json";
     state(FileDialogPurpose::Terrain).lastPath = "terrain.json";
     state(FileDialogPurpose::Terrain).filename = "terrain.json";
+    state(FileDialogPurpose::RobotPack).lastPath = "robot.robot.json";
+    state(FileDialogPurpose::RobotPack).filename = "robot.robot.json";
+    state(FileDialogPurpose::Level).lastPath = "level.json";
+    state(FileDialogPurpose::Level).filename = "level.json";
 }
 
 // ---------------------------------------------------------------------------
@@ -363,8 +367,12 @@ void FileDialog::render(Renderer& r, const LayoutMetrics& lm) {
     const char* what = (_purpose == FileDialogPurpose::Fitness)   ? "Fitness Function"
                        : (_purpose == FileDialogPurpose::Network) ? "Network"
                        : (_purpose == FileDialogPurpose::Terrain) ? "Terrain"
+                       : (_purpose == FileDialogPurpose::RobotPack) ? "Robot (one file, with its networks)"
+                       : (_purpose == FileDialogPurpose::Level) ? "Level into My Levels"
                                                                   : "Robot Design";
-    drawText(r, d.x + pad, g.titleY, lm.fontTitle(), std::string(_save ? "Save " : "Load ") + what, Theme::TitleText);
+    const bool sharing = _purpose == FileDialogPurpose::RobotPack || _purpose == FileDialogPurpose::Level;
+    drawText(r, d.x + pad, g.titleY, lm.fontTitle(),
+             std::string(sharing ? (_save ? "Export " : "Import ") : (_save ? "Save " : "Load ")) + what, Theme::TitleText);
     double sepY = g.titleY - lm.hPct(8);
     drawUILine(r, d.x + lm.wPct(12), sepY, d.x + d.w - lm.wPct(12), sepY, Theme::Divider);
 

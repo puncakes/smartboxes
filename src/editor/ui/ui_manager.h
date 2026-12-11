@@ -65,6 +65,22 @@ public:
         _openMenu = OpenMenu::None;
         _fileDialog.show(false, FileDialogPurpose::Terrain);
     }
+    // A robot as one file: `suggested` = the export's file name.
+    void showRobotExportDialog(const std::string& suggested) {
+        _openMenu = OpenMenu::None;
+        applyEditBuffer();
+        _fileDialog.setFilename(FileDialogPurpose::RobotPack, suggested);
+        _fileDialog.show(true, FileDialogPurpose::RobotPack);
+    }
+    void showRobotImportDialog() {
+        _openMenu = OpenMenu::None;
+        applyEditBuffer();
+        _fileDialog.show(false, FileDialogPurpose::RobotPack);
+    }
+    void showLevelImportDialog() {
+        _openMenu = OpenMenu::None;
+        _fileDialog.show(false, FileDialogPurpose::Level);
+    }
     void showFitnessEditor() {
         _openMenu = OpenMenu::None;
         applyEditBuffer();

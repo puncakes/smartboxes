@@ -470,6 +470,10 @@ public:
     // Serialization
     bool saveToFile(const std::string& path, const DesignLinks* links = nullptr) const;
     bool loadFromFile(const std::string& path, DesignLinks* links = nullptr);
+    // The same without the file: what saveToFile(path) would write / reading `content` as if it
+    // were the file at `path` (stored links are relative to that file's folder).
+    std::string fileText(const std::string& path, const DesignLinks* links = nullptr) const;
+    bool loadFromText(const std::string& content, const std::string& path, DesignLinks* links = nullptr);
 
     // Geometry helpers
     int pickPart(Vec2 worldPos, double tolerance = 0.15) const;

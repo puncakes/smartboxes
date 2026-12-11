@@ -18,6 +18,10 @@ class UIManager;
 // the editor itself. Levels are attempted with the robot that is open in the workshop, on the
 // level's own terrain: the workshop's terrain (the training course) is never replaced, and a
 // level is never offered as one. Finished attempts are recorded in the profile's progress file.
+//
+// The campaign (game/campaign.h) adds structure to the shipped levels: chapters, which level is
+// open, the parts a win unlocks in the workshop's Parts Library, and per level a lesson, training
+// courses to set the workshop up with and a starter robot (a robot pack copied into the profile).
 class GameShell {
 public:
     enum class Screen { Workshop, MainMenu, Levels, Briefing, Play };
@@ -42,8 +46,14 @@ public:
 
     // Workshop, Terrain > Save to My Levels: the terrain becomes one of the player's own levels.
     void saveUserLevel(const TerrainDesign& terrain);
+    // Terrain > Import Level: a level file from anywhere, copied into the player's own levels.
+    void importLevel(const std::string& path);
+    // Parts Library: the campaign level whose win unlocks a catalog part ("Scrap Run"), "" = free to use.
+    std::string partLockReason(const std::string& catalogId);
     const Progress& progress();
-    // --screenshot-screen: "menu", "levels", "brief:<level id or number>", "play:<...>".
+    // --screenshot-screen: "menu", "levels", "brief:<level id or number>", "play:<...>"; brief / play
+    // take briefing buttons to click first ("brief:1:starter", "brief:2:course:0", "play:1:starter");
+    // "import:<level file>" imports it into My Levels and shows the list.
     void debugOpen(const std::string& spec);
 
 private:
@@ -60,7 +70,9 @@ private:
 
     Screen _screen = Screen::Workshop;
     std::vector<LevelEntry> _levels;
+    Campaign _campaign;  // read with the levels (scan)
     bool _scanned = false;
+    std::vector<std::string> _earned;  // labels of the parts the attempt just recorded unlocked
     Progress _progress;
     bool _progressOpen = false;
     int _level = -1;  // index in _levels of the briefed / played level
@@ -79,6 +91,10 @@ private:
 
     void scan();
     const LevelEntry* level() const;
+    const CampaignLevel* campaignLevel(const LevelEntry* lv) const;  // null: not a listed campaign level
+    bool levelOpen(int index, std::string* why = nullptr);  // false: locked by the campaign
+    void useStarter();  // the briefed level's starter robot becomes the workshop's design
+    void setUpCourse(int index);  // the briefed level's training course `index` in the workshop
     UIRect window() const;
     void click(const std::string& id);
     void quit();

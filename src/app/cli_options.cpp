@@ -31,6 +31,11 @@ CliAction parseCliOptions(int argc, char** argv, CliOptions& o) {
         }
         if (arg == "--check-catalog") return CliAction::CheckCatalog;
         if (arg == "--check-biomes") return CliAction::CheckBiomes;
+        if (arg == "--check-campaign") return CliAction::CheckCampaign;
+        if (arg == "--unlock-all") {
+            o.unlockAll = true;
+            continue;
+        }
         if (arg == "--attempt") {
             o.attempt = true;
             o.headless = true;
@@ -94,6 +99,9 @@ CliAction parseCliOptions(int argc, char** argv, CliOptions& o) {
             o.attemptSeedGiven = true;
         }
         if (is("--attempt-assists")) o.attemptAssists = value;
+        if (is("--attempt-pilot")) o.attemptPilot = value;
+        if (is("--pack-robot")) o.packRobotPath = value;
+        if (is("--unpack-robot")) o.unpackRobotPath = value;
         if (is("--profile")) o.profileDir = value;
         if (is("--screenshot-screen")) o.shot.screen = value;
         if (is("--fitness")) o.fitnessPath = value;
@@ -171,6 +179,8 @@ void printUsage() {
               << "  --attempt-assists LIST  Assists to spend in --attempt, e.g. \"1.5:waypoint:6:1,4:recover,5:extra_time\"\n"
               << "                   (TIME:waypoint:X:Y | TIME:air_strike:X:Y | TIME:recover | TIME:extra_time,\n"
               << "                   times in attempt seconds)\n"
+              << "  --attempt-pilot LIST  Skills to force in --attempt on a piloted level, as a player's test keys\n"
+              << "                   would: \"0:walk_left,3.5:walk_right,8:-\" (TIME:[CONTROLLER/]SKILL, - = hands off)\n"
               << "  --terrain-random New procedural terrain every generation (type/length from\n"
               << "                   --terrain-gen, default hills); champion picked on fixed\n"
               << "                   validation terrains\n"
@@ -208,9 +218,17 @@ void printUsage() {
               << "  --screenshot-camera X:Y:H  Canvas looks at X,Y and shows H metres above and below it\n"
               << "  --check-catalog  List the part catalog (parts/*.json): cost, parts, art files; exit 1 on a problem\n"
               << "  --check-biomes   List the biomes (gfx/*_tileset.png + *_biome.json): sky, layers, decor; exit 1 on a problem\n"
+              << "  --check-campaign List the campaign (levels/campaign.json): order, unlocks, part rewards, training\n"
+              << "                   courses, starter robots; exit 1 on a problem\n"
+              << "  --unlock-all     Every campaign level open and every catalog part free (testing)\n"
+              << "  --pack-robot OUT Write the --design file and every file it links to (networks, slot\n"
+              << "                   courses) as one shareable file, then exit\n"
+              << "  --unpack-robot F Unpack such a file into the profile's robots/ folder (see --profile),\n"
+              << "                   print the design's path, then exit\n"
               << "  --check-level F  Print what is wrong with a terrain file's level and whether its author\n"
               << "                   has won it (verified), then exit (0 fine, 1 a problem)\n"
-              << "  --fitness FILE   Fitness config JSON for --headless (default: max height x10)\n"
+              << "  --fitness FILE   Fitness config JSON for --headless, or a preset's name such as Terrain or\n"
+              << "                   Objectives (default: max height x10)\n"
               << "  --duration S     Episode length in seconds (default 7)\n"
               << "  --population N   Population size for --headless (default 150)\n"
               << "  --mutation P     NEAT: chance a crossover child is also mutated (default 1)\n"

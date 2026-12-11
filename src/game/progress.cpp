@@ -35,6 +35,11 @@ const LevelRecord* Progress::find(const std::string& level) const {
     return nullptr;
 }
 
+bool Progress::won(const std::string& level) const {
+    const LevelRecord* r = find(level);
+    return r && r->wins > 0;
+}
+
 bool Progress::record(const std::string& level, const AttemptResult& result) {
     if (!result.finished) return false;
     LevelRecord* rec = nullptr;

@@ -8,7 +8,8 @@
 namespace mech {
 class Renderer;
 
-enum class FileDialogPurpose { Design, Fitness, Network, Terrain };
+// RobotPack: a robot as one file (export / import); Level: a level file to bring into My Levels.
+enum class FileDialogPurpose { Design, Fitness, Network, Terrain, RobotPack, Level };
 
 // Modal file browser used for Save/Load of robot designs and fitness functions.
 // Folder, filename and recent files are remembered separately per purpose.
@@ -25,6 +26,8 @@ public:
     // Last confirmed path per purpose (relative default until first confirm).
     const std::string& designFilename() const { return state(FileDialogPurpose::Design).lastPath; }
     void setLastPath(FileDialogPurpose p, const std::string& path) { state(p).lastPath = path; }
+    // The name the next show() of that purpose starts with.
+    void setFilename(FileDialogPurpose p, const std::string& name) { state(p).filename = name; }
 
     void render(Renderer& renderer, const LayoutMetrics& lm);
     // All handlers consume input while visible. On confirm they set outPath
@@ -85,7 +88,7 @@ private:
     void onNameEdited();
     void autocomplete();
 
-    PurposeState _states[4];
+    PurposeState _states[6];
     bool _visible = false;
     bool _save = false;
     FileDialogPurpose _purpose = FileDialogPurpose::Design;

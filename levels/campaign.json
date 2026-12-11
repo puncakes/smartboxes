@@ -1,0 +1,127 @@
+{
+  "format": "neuralmech-campaign",
+  "version": 1,
+  "chapters": [
+    {
+      "chapter": "Boot Camp",
+      "chapterAbout": "build a walker, teach it to walk, then to mind where it steps",
+      "levels": [
+        {
+          "file": "01_first_steps",
+          "lesson": "How it works: you build and train robots in the workshop, on courses of your own, then attempt a level to see what they learned. To see a win right away, take the starter robot and press Attempt. Then make it yours: open the workshop, look at how it is built (parts and joints from the Parts Library, sensors, one network), and train it yourself with Space.",
+          "starter": "starter_walker",
+          "rewards": "foot_spring, leg_reverse",
+          "courses": [
+            {"course": "Flat ground", "gen": "flat,length=30", "fitness": "Walk 1m/s", "random": 0,
+             "tip": "Plain walking: about a minute of training gets a robot across this level."}
+          ]
+        },
+        {
+          "file": "02_mind_the_gap",
+          "lesson": "The walker from level 1 ends in the first gap: it only ever saw flat ground. Robots learn what their course teaches, so train on gaps, and on different ones every generation or the robot learns one course by heart.",
+          "rewards": "jump_jet",
+          "courses": [
+            {"course": "Narrow gaps", "gen": "gaps,difficulty=0.4,length=20", "fitness": "Terrain", "random": 1,
+             "tip": "A first step: gaps a stride can cover."},
+            {"course": "Wide gaps", "gen": "gaps,difficulty=1,length=20", "fitness": "Terrain", "random": 1,
+             "tip": "Gaps as wide as the level's. Give it a few hundred generations."}
+          ]
+        }
+      ]
+    },
+    {
+      "chapter": "Scavenger",
+      "chapterAbout": "objectives, and a robot that senses where they are",
+      "levels": [
+        {
+          "file": "03_scrap_run",
+          "lesson": "Levels have objectives, and a robot can sense the next one: turn on the goal compass (Robot tab, Brain). The Objectives fitness pays for progress towards whatever the course asks, so one robot can learn courses with any objectives.",
+          "rewards": "head_dome",
+          "courses": [
+            {"course": "Scattered scrap", "gen": "hills,difficulty=0.25,length=14,items=3,goal=1", "fitness": "Objectives", "random": 1,
+             "tip": "Three pieces of scrap and a goal zone, somewhere else every generation. The robot needs the goal compass."}
+          ]
+        }
+      ]
+    },
+    {
+      "chapter": "Co-Pilot",
+      "chapterAbout": "you and the robot together: skills on keys, then help without driving",
+      "levels": [
+        {
+          "file": "04_remote_control",
+          "lesson": "One robot can hold several skills: add one per direction to the main controller (Skills & Sessions, K), train each on its own course and bind a test key to each (test drive panel). The starter robot has both: A walks left, D walks right, the same key again lets go.",
+          "starter": "starter_pilot",
+          "rewards": "bogie",
+          "courses": [
+            {"course": "Walk right", "gen": "flat,length=30", "fitness": "Terrain", "random": 0,
+             "tip": "The course for a 'walk right' skill. Train it in rounds with a hands-off score delay (fitness editor), so it picks up from whatever pose another skill left the robot in."},
+            {"course": "Walk left", "gen": "flat,length=30,dir=left", "fitness": "Terrain", "random": 0,
+             "tip": "The same course run the other way, for a 'walk left' skill (rounds and a hands-off score delay here too)."}
+          ]
+        },
+        {
+          "file": "05_second_wind",
+          "lesson": "Assisted levels let you help without driving. A waypoint only moves where the goal compass points, so it works on robots that learned to follow the compass: the same training as for scattered scrap, on rougher ground.",
+          "rewards": "rotor",
+          "courses": [
+            {"course": "Mixed ground with scrap", "gen": "mixed,difficulty=0.3,length=16,items=3,goal=1", "fitness": "Objectives", "random": 1,
+             "tip": "Hills, steps and rubble with scrap and a goal zone. The robot needs the goal compass."}
+          ]
+        }
+      ]
+    },
+    {
+      "chapter": "On Its Own",
+      "chapterAbout": "the exam: everything so far, no help",
+      "levels": [
+        {
+          "file": "06_proving_ground",
+          "needStars": 6,
+          "lesson": "The clock is short on purpose: a robot that scrambles through does not pass. Train on easy mixed courses first, then keep training the same network on hard ones.",
+          "rewards": "arm_cannon, core_heavy",
+          "courses": [
+            {"course": "Mixed, easy", "gen": "mixed,difficulty=0.3,length=16,items=3,goal=1", "fitness": "Objectives", "random": 1,
+             "tip": "Gentle hills, low steps, small rubble."},
+            {"course": "Mixed, hard", "gen": "mixed,difficulty=0.8,length=16,items=3,goal=1", "fitness": "Objectives", "random": 1,
+             "tip": "Gaps and steps the size of the level's. Start from a network that manages the easy course."}
+          ]
+        }
+      ]
+    },
+    {
+      "chapter": "Live Fire",
+      "chapterAbout": "guns, enemies that shoot back, and cargo to look after",
+      "levels": [
+        {
+          "file": "07_target_practice",
+          "needStars": 9,
+          "lesson": "A gun is a part like any other: the Arm Cannon you just unlocked, or the plain Gun tool. The network decides when to fire and where to aim; give it the enemy compass (Robot tab, Brain) so it knows where the targets are.",
+          "rewards": "gatling",
+          "courses": [
+            {"course": "Practice targets", "gen": "flat,length=20,enemies=3", "fitness": "Combat", "random": 1,
+             "tip": "Three harmless targets, somewhere else every generation."}
+          ]
+        },
+        {
+          "file": "08_gauntlet",
+          "lesson": "These enemies shoot back, and every part of the robot has hit points: a part shot to pieces falls off, and without its chest the robot is lost. Cover works both ways.",
+          "rewards": "missile_pod",
+          "courses": [
+            {"course": "Targets on rough ground", "gen": "hills,difficulty=0.3,length=20,enemies=3,goal=1", "fitness": "Combat", "random": 1,
+             "tip": "Destroy the targets, then reach the goal zone."}
+          ]
+        },
+        {
+          "file": "09_special_delivery",
+          "lesson": "Crates, doors and platforms are real objects the robot can push, stand on and hold. A Deliver objective points the goal compass at the crate first, then at the drop zone.",
+          "rewards": "arm_blade",
+          "courses": [
+            {"course": "Crate haul", "gen": "flat,length=14,crates=1", "fitness": "Objectives", "random": 1,
+             "tip": "One crate to push to the end of the course. The robot needs the goal compass."}
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,7 +1,10 @@
 #include "editor/editor.h"
 #include "render/tileset.h"
+#include "robot/robot_pack.h"
+#include "util/profile.h"
 #include "terrain/terrain_generator.h"
 #include "training/slot_setup.h"
+#include <filesystem>
 #include <fstream>
 #include <GLFW/glfw3.h>
 #include <iostream>
@@ -82,6 +85,7 @@ bool Editor::init(int width, int height, const char* title) {
 
     _uiManager.setRenderer(&_renderer);
     _uiManager.setEditor(this);
+    _uiManager.libraryPanel().lockReason = [this](const std::string& id) { return _shell.partLockReason(id); };
     _uiManager.setWindowSize(_winW, _winH);
     _uiManager.updateUIScale();
 
@@ -292,13 +296,70 @@ void Editor::saveDesign(const std::string& filename) {
     if (_doc.design.saveToFile(filename, &links)) {
         std::cout << "Saved design to " << filename << "\n";
         _doc.fileOnDisk = filename;
+        rememberRobot(filename);
         _doc.markSaved();
         runPending();  // e.g. "Save" chosen in the unsaved-changes prompt before Quit
     } else {
         std::cerr << "Failed to save " << filename << "\n";
     }
 }
-void Editor::loadDesign(const std::string& filename, bool untitled, bool applyLinks) {
+std::string Editor::rememberedRobot() const {
+    if (!_rememberRobot) return "";
+    std::ifstream f(profile::path("last_robot.txt"));
+    std::string file;
+    std::getline(f, file);
+    return !file.empty() && std::ifstream(file).good() ? file : std::string();
+}
+void Editor::rememberRobot(const std::string& file) const {
+    if (!_rememberRobot || file.empty()) return;
+    std::error_code ec;
+    const std::string abs = std::filesystem::absolute(file, ec).lexically_normal().generic_string();
+    std::ofstream f(profile::path("last_robot.txt", true));
+    f << (ec ? file : abs) << "\n";
+}
+void Editor::requestExportRobot() {
+    _doc.refreshDirty();
+    if (filename().empty() || _doc.dirty) {
+        showToast("Save the design first (File > Save): the export packs the saved file and its networks");
+        return;
+    }
+    _uiManager.showRobotExportDialog(robotPackStem(filename()) + kRobotPackExt);
+}
+void Editor::exportRobot(const std::string& fileIn) {
+    // "name" / "name.json" -> "name.robot.json": the extension says what the file is.
+    std::string file = fileIn;
+    const std::string ext = kRobotPackExt;
+    if (file.size() < ext.size() || file.compare(file.size() - ext.size(), ext.size(), ext) != 0) {
+        if (file.size() > 5 && file.compare(file.size() - 5, 5, ".json") == 0) file.resize(file.size() - 5);
+        file += ext;
+    }
+    RobotPack pack;
+    std::string err;
+    std::vector<std::string> notes;
+    if (!packRobot(filename(), pack, &err, &notes) || !pack.saveToFile(file, &err)) {
+        showToast("Could not export: " + err);
+        return;
+    }
+    for (const std::string& n : notes) std::cout << "Export: " << n << "\n";
+    showToast("Exported the robot and " + std::to_string(pack.files.size()) + " linked file" +
+              (pack.files.size() == 1 ? "" : "s") + " as one file: " + file);
+}
+void Editor::loadDesign(const std::string& filenameIn, bool untitled, bool applyLinks) {
+    // A robot pack (one shared file) becomes a design of the player's own first.
+    std::string filename = filenameIn;
+    if (isRobotPack(filename)) {
+        RobotPack pack;
+        std::string err;
+        const std::string dir = profile::path("robots");
+        if (pack.loadFromFile(filename, &err))
+            filename = unpackRobot(pack, dir, freeRobotName(dir, robotPackStem(filenameIn)), &err);
+        if (!err.empty() || filename.empty()) {
+            showToast("Could not import the robot: " + err);
+            return;
+        }
+        showToast("Imported into your robots: " + filename);
+        untitled = false;
+    }
     DesignLinks links;
     if (!_doc.design.loadFromFile(filename, &links)) {
         std::cerr << "Failed to load " << filename << "\n";
@@ -310,6 +371,7 @@ void Editor::loadDesign(const std::string& filename, bool untitled, bool applyLi
     else
         _uiManager.setDesignFilename(filename);
     _doc.fileOnDisk = untitled ? "" : filename;
+    if (!untitled) rememberRobot(filename);
     _slots.markMainChampionSaved();  // the last design's champion is not this one's
     select(SelType::None, -1);
     _slots.deactivateSkillFitness(false);  // the previous design's skill fitness is not this one's
@@ -413,6 +475,16 @@ void Editor::requestLoad() {
     _pending = PendingAction::Load;
     _uiManager.showUnsavedPrompt("Save changes to " + displayFilename() + " before loading another design?");
 }
+void Editor::requestOpenDesign(const std::string& file) {
+    _doc.refreshDirty();
+    if (!_doc.dirty) {
+        loadDesign(file);
+        return;
+    }
+    _pending = PendingAction::Open;
+    _pendingFile = file;
+    _uiManager.showUnsavedPrompt("Save changes to " + displayFilename() + " before opening another robot?");
+}
 void Editor::requestQuit() {
     _doc.refreshDirty();
     if (!_doc.dirty) {
@@ -436,6 +508,7 @@ void Editor::runPending() {
         case PendingAction::Quit: quit(); break;
         case PendingAction::New: newDesign(); break;
         case PendingAction::Load: _uiManager.showLoadDialog(); break;
+        case PendingAction::Open: loadDesign(_pendingFile); break;
         default: break;
     }
 }

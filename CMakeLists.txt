@@ -27,6 +27,7 @@ set(SOURCES
   src/main.cpp
   src/app/cli_options.cpp
   src/app/design_setup.cpp
+  src/app/check_campaign.cpp
   src/app/check_design.cpp
   src/app/bench_sessions.cpp
   src/app/run_headless.cpp
@@ -36,6 +37,7 @@ set(SOURCES
   src/util/mini_json.cpp
   src/util/key_names.cpp
   src/util/profile.cpp
+  src/game/campaign.cpp
   src/game/level_catalog.cpp
   src/game/progress.cpp
   src/util/thread_pool.cpp
@@ -67,6 +69,7 @@ set(SOURCES
   src/sim/champion_replay.cpp
   src/robot/robot_design.cpp
   src/robot/robot_design_parts.cpp
+  src/robot/robot_pack.cpp
   src/robot/robot_design_fragments.cpp
   src/robot/robot_design_controllers.cpp
   src/robot/robot_design_json.cpp
@@ -164,11 +167,16 @@ add_custom_command(TARGET neuralmech POST_BUILD
           -DDST=$<TARGET_FILE_DIR:neuralmech>/examples -P ${CMAKE_SOURCE_DIR}/cmake/copy_newer.cmake
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           "${CMAKE_SOURCE_DIR}/gfx" "$<TARGET_FILE_DIR:neuralmech>/gfx"
+  # levels/ and robots/ are replaced, not merged: a renamed campaign level must not leave its old file behind.
+  COMMAND ${CMAKE_COMMAND} -E remove_directory "$<TARGET_FILE_DIR:neuralmech>/levels"
+  COMMAND ${CMAKE_COMMAND} -E remove_directory "$<TARGET_FILE_DIR:neuralmech>/robots"
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           "${CMAKE_SOURCE_DIR}/levels" "$<TARGET_FILE_DIR:neuralmech>/levels"
   COMMAND ${CMAKE_COMMAND} -E copy_directory
+          "${CMAKE_SOURCE_DIR}/robots" "$<TARGET_FILE_DIR:neuralmech>/robots"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
           "${CMAKE_SOURCE_DIR}/parts" "$<TARGET_FILE_DIR:neuralmech>/parts"
-  COMMENT "Copying examples/, gfx/, levels/ and parts/ to binary dir")
+  COMMENT "Copying examples/, gfx/, levels/, robots/ and parts/ to binary dir")
 
 # Art tool, not part of the game: draws the placeholder part sprites into gfx/parts (see tools/gen_part_sprites.cpp).
 #   cmake --build --preset windows-debug --target gen_part_sprites && <build dir>/gen_part_sprites gfx/parts

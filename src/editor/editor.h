@@ -104,6 +104,14 @@ public:
     void loadDesign(const std::string& filename, bool untitled = false, bool applyLinks = true);
     // What was last used with this design, written into it on save (RobotDesign::saveToFile).
     DesignLinks currentLinks() const;
+    // A robot as one file (robot/robot_pack.h). Export packs the saved design file with every file
+    // it links to; loadDesign() of such a file unpacks it into the profile's robots/ folder first.
+    void requestExportRobot();  // File > Export Robot: asks where (the design must be saved)
+    void exportRobot(const std::string& filename);
+    // The design file loaded or saved last is kept in the profile ("last_robot.txt"), so the next
+    // launch starts with it. Off (scripted runs): nothing is read or written.
+    void setRememberRobot(bool on) { _rememberRobot = on; }
+    std::string rememberedRobot() const;  // "" = none, off, or the file is gone
     std::string filename() const;  // the design's file, "" while untitled
     // File the design was last loaded from / saved to ("" = untitled; the dialog may already name another).
     const std::string& designFileOnDisk() const { return _doc.fileOnDisk; }
@@ -112,6 +120,7 @@ public:
     // Actions that would discard edits: prompt first when there are unsaved changes.
     void requestNew();
     void requestLoad();
+    void requestOpenDesign(const std::string& file);  // that design file (or robot pack), no dialog
     void requestQuit();
     void resolveUnsavedPrompt(ConfirmDialog::Choice choice);
 
@@ -252,8 +261,11 @@ private:
 
     // Files, prompts and status
     std::string _networkFile;  // last network saved / loaded (design link); see networkFile()
-    enum class PendingAction { None, Quit, New, Load };
+    enum class PendingAction { None, Quit, New, Load, Open };
     PendingAction _pending = PendingAction::None;  // waiting for the unsaved-changes prompt
+    std::string _pendingFile;  // PendingAction::Open: the design to open
+    bool _rememberRobot = false;
+    void rememberRobot(const std::string& file) const;
     std::string _toast;
     double _toastTime = -1e9;
     bool _renderDirty = false;  // render settings changed: saved on the next frame

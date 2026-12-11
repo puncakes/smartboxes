@@ -1,0 +1,37 @@
+{
+  "format": "neuralmech-terrain",
+  "version": 1,
+  "name": "Remote Control",
+  "spawnX": 0,
+  "tileset": "desert",
+  "killY": -5,
+  "genEnabled": 0,
+  "genType": "flat",
+  "genSeed": 1,
+  "genLength": 40,
+  "genDifficulty": 0.3,
+  "surfaces": [
+    {"friction": 0.95, "points": [-14, -2.1, -14, 1.4, -12, 1.4, -12, -0.1, -7, -0.1, -5, 0.1, -3, -0.1, 4, -0.1, 6, 0.15, 8, -0.1, 15, -0.1, 15, -2.1]}
+  ],
+  "obstacles": [
+  ],
+  "lvTimeLimit": 45,
+  "lvSequential": 1,
+  "lvControl": "piloted",
+  "lvParTime": 22,
+  "lvBrief": "The scrap lies behind the robot, the green zone ahead of it: fetch the scrap first, then turn around. This level is piloted: your test keys switch the robot's skills while it runs. Driving costs the unaided star; a robot that finds its own way keeps it.",
+  "lvAttemptOnly": 1,
+  "lvZones": [
+    {"id": 1, "kind": "goal", "x": 11, "y": 1.4, "w": 2, "h": 3}
+  ],
+  "lvItems": [
+    {"id": 1, "x": -6, "y": 0.5, "r": 0.25}
+  ],
+  "lvObjectives": [
+    {"type": "collect", "count": 0},
+    {"type": "reach_zone", "zone": 1}
+  ],
+  "lvAssists": [
+    {"type": "recover", "uses": 1}
+  ]
+}

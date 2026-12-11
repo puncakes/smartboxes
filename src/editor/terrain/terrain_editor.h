@@ -38,6 +38,8 @@ public:
 
     // ---- Generator (Terrain tab) ----
     void setType(TerrainGenType type);  // Flat = the legacy flat ground; other types enable the generator
+    // A generated training course as a whole (a campaign level's suggestion); the look is kept.
+    void setCourse(const GeneratorParams& params, bool randomize);
     void newSeed();
     void adjustDifficulty(double delta);
     void cycleTileset();  // none -> underground -> ... (render-only look)

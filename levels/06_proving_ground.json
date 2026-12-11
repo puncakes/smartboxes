@@ -1,0 +1,40 @@
+{
+  "format": "neuralmech-terrain",
+  "version": 1,
+  "name": "Proving Ground",
+  "spawnX": 0,
+  "tileset": "arctic",
+  "killY": -5,
+  "genEnabled": 0,
+  "genType": "flat",
+  "genSeed": 1,
+  "genLength": 40,
+  "genDifficulty": 0.3,
+  "surfaces": [
+    {"friction": 0.95, "points": [-6, -2.1, -6, -0.1, 3, -0.1, 5, 0.2, 7, 0, 8.5, 0, 8.5, 0.18, 9.3, 0.18, 9.3, 0.36, 10.1, 0.36, 10.1, 0.54, 12.5, 0.54, 14.5, 0.8, 16.3, 0.5, 16.3, -1.9]},
+    {"friction": 0.95, "points": [16.8, -1.9, 16.8, 0.5, 23, 0.5, 23, -1.9]}
+  ],
+  "obstacles": [
+    {"x": 1.8, "y": -0.06, "angle": 0.1, "w": 0.13, "h": 0.09, "friction": 0.8},
+    {"x": 7.6, "y": 0.04, "angle": -0.06, "w": 0.15, "h": 0.09, "friction": 0.8},
+    {"x": 11.5, "y": 0.58, "angle": 0.08, "w": 0.14, "h": 0.1, "friction": 0.8},
+    {"x": 18.4, "y": 0.54, "angle": -0.05, "w": 0.15, "h": 0.09, "friction": 0.8}
+  ],
+  "lvTimeLimit": 18,
+  "lvVariation": 0.5,
+  "lvParTime": 8,
+  "lvBrief": "No keys, no assists, and nothing here is where a course of yours had it: rubble, a rise, steps, a ridge and a gap, with scrap scattered along the way and the green zone at the end. Whatever the robot does, it learned somewhere else. Train on mixed courses with scattered items and a new seed every generation.",
+  "lvAttemptOnly": 1,
+  "lvZones": [
+    {"id": 1, "kind": "goal", "x": 20, "y": 2, "w": 2.5, "h": 3}
+  ],
+  "lvItems": [
+    {"id": 1, "x": 4.8, "y": 0.75, "r": 0.25},
+    {"id": 2, "x": 10.8, "y": 1.1, "r": 0.25},
+    {"id": 3, "x": 14.5, "y": 1.35, "r": 0.25}
+  ],
+  "lvObjectives": [
+    {"type": "collect", "count": 0},
+    {"type": "reach_zone", "zone": 1}
+  ]
+}

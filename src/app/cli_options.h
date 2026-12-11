@@ -32,6 +32,10 @@ struct CliOptions {
     unsigned long long attemptSeed = 1;  // --attempt-seed: the level's per-attempt variation
     bool attemptSeedGiven = false;
     std::string attemptAssists;  // --attempt-assists "TIME:TYPE[:X:Y],..."
+    std::string attemptPilot;  // --attempt-pilot "TIME:[SUB/]SKILL,TIME:-,...": skills forced at those times
+    bool unlockAll = false;  // --unlock-all: every campaign level open, every catalog part free
+    std::string packRobotPath;  // --pack-robot OUT: the --design file and its networks as one file, then exit
+    std::string unpackRobotPath;  // --unpack-robot PACK: unpack into the profile's robots/, then exit
     int generations = 100;
     int width = 1000, height = 700;
     std::optional<int> threads;
@@ -62,7 +66,7 @@ struct CliOptions {
 
 // What the command line asks for besides a normal run. Help and CheckDesign stop the parse at
 // that flag (later flags are not read).
-enum class CliAction { Run, Help, CheckDesign, CheckLevel, CheckCatalog, CheckBiomes };
+enum class CliAction { Run, Help, CheckDesign, CheckLevel, CheckCatalog, CheckBiomes, CheckCampaign };
 CliAction parseCliOptions(int argc, char** argv, CliOptions& o);
 void printUsage();
 

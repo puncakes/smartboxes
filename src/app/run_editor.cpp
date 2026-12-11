@@ -16,6 +16,8 @@ namespace {
 const char* kDefaultEditorDesign = "examples/example_robot.json";
 
 void loadStartupDesign(Editor& editor, const CliOptions& o) {
+    // A scripted workshop screenshot neither reads nor writes which robot the player had last.
+    editor.setRememberRobot(!(o.shot.workshop() && o.shot.screen.empty()));
     if (!o.designPath.empty()) {
         // Links were already folded into the CLI paths (applyDesignLinks).
         editor.loadDesign(o.designPath, false, /*applyLinks=*/false);
@@ -23,6 +25,12 @@ void loadStartupDesign(Editor& editor, const CliOptions& o) {
         if (!o.loadNetworkPath.empty()) editor.loadNetwork(o.loadNetworkPath);
         return;
     }
+    // A plain launch goes on with the robot the player had last (with its course and network).
+    if (o.terrainPath.empty() && o.terrainGenSpec.empty() && o.loadNetworkPath.empty())
+        if (const std::string last = editor.rememberedRobot(); !last.empty()) {
+            editor.loadDesign(last);
+            return;
+        }
     // Same search as RobotDesign::loadFromFile (cwd, then parents, e.g. when run from build/).
     // Opened untitled so saving asks for a name instead of overwriting the example.
     // Missing file: keep the built-in default robot quietly.

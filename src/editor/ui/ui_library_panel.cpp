@@ -209,6 +209,8 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
                 drawUIRect(renderer, row, Theme::PanelBg2);
             }
             drawUIRectOutline(renderer, row, Theme::BtnBorder.withAlpha(0.9));
+            // A catalog part the campaign has not handed out yet: dimmed, and it says what unlocks it.
+            const std::string locked = it.entry && lockReason ? lockReason(it.entry->id) : std::string();
             // A catalog part shows what it looks like; everything else its colour.
             double textX = row.x + layout.wPct(18);
             if (it.entry) {
@@ -233,17 +235,20 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
             }
             drawText(renderer, textX, row.y + row.h - 7 * layout.fontSmall() - layout.hPct(2), layout.fontSmall(),
                      ui::fitText(it.label, layout.fontSmall(), row.x + row.w - scW - textX - layout.wPct(2)),
-                     Color{0.92, 0.93, 0.96});
+                     locked.empty() ? Color{0.92, 0.93, 0.96} : Color{0.55, 0.56, 0.60});
             const double tinyH = 7 * layout.fontTiny();
             // Catalog rows have a third line: what the part adds to the robot's cost.
             const double aboutY = it.entry ? row.y + (row.h - tinyH) * 0.5 - layout.hPct(1) : row.y + layout.gapXS();
             drawText(renderer, textX, aboutY, layout.fontTiny(),
-                     ui::fitText(it.description, layout.fontTiny(), row.x + row.w - textX - layout.wPct(4)),
+                     ui::fitText(locked.empty() ? it.description : "Locked: first win",
+                                 layout.fontTiny(), row.x + row.w - textX - layout.wPct(4)),
                      Color{0.53, 0.55, 0.60});
             if (it.entry)
                 drawText(renderer, textX, row.y + layout.gapXS(), layout.fontTiny(),
-                         "Cost " + std::to_string((int)it.entry->cost),
-                         Color{0.86, 0.74, 0.38});
+                         locked.empty() ? "Cost " + std::to_string((int)it.entry->cost)
+                                        : ui::fitText(locked, layout.fontTiny(), row.x + row.w - textX - layout.wPct(4)),
+                         locked.empty() ? Color{0.86, 0.74, 0.38} : Color{0.90, 0.55, 0.40});
+            if (!locked.empty()) drawUIRect(renderer, row, Color{0.05, 0.06, 0.08, 0.45});
         }
     }
 
@@ -305,6 +310,9 @@ bool LibraryPanel::handleMouseButton(Editor& editor, int button, int action, int
                 const LibraryItem* itPtr = cat.items[i];
                 if (_levelMode) {
                     editor.terrainEditor().armPlace(itPtr->id == "level_select" ? "" : itPtr->id);
+                } else if (const std::string locked = itPtr->entry && lockReason ? lockReason(itPtr->entry->id) : "";
+                           !locked.empty()) {
+                    editor.showToast(itPtr->label + " is locked: win '" + locked + "' in the campaign (File > Play Levels)");
                 } else if (!itPtr->isAction) {
                     editor.tools().setTool(itPtr->tool);
                     if (itPtr->tool == Tool::PlacePreset) editor.tools().presetId = itPtr->id;

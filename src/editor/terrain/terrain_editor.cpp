@@ -542,6 +542,17 @@ void TerrainEditor::setType(TerrainGenType type) {
     _file.clear();
     changed();
 }
+void TerrainEditor::setCourse(const GeneratorParams& params, bool randomize) {
+    if (_simRunner.isRunning()) return;
+    const std::string tileset = _terrain.tileset;
+    _terrain = generateTerrain(params);
+    _terrain.tileset = tileset;
+    _file.clear();
+    _sels.clear();
+    if (_editMode) toggleEditMode();
+    _randomize = randomize;
+    changed();
+}
 void TerrainEditor::newSeed() {
     if (!_terrain.generator.enabled) return;
     GeneratorParams gp = _terrain.generator;

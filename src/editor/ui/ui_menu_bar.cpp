@@ -50,6 +50,9 @@ std::vector<MenuBar::Item> MenuBar::items(OpenMenu menu, bool simRunning) {
                 {"Save", [](Editor& e) { e.saveDesignToCurrentFile(); }},
                 {"Load...", [](Editor& e) { e.requestLoad(); }},
                 sep,
+                {"Export Robot (one file)...", [](Editor& e) { e.requestExportRobot(); }},
+                {"Import Robot...", [](Editor& e) { e.ui().showRobotImportDialog(); }},
+                sep,
                 {"Quit", [](Editor& e) { e.requestQuit(); }},
             };
         case OpenMenu::Edit:
@@ -100,6 +103,7 @@ std::vector<MenuBar::Item> MenuBar::items(OpenMenu menu, bool simRunning) {
                                        [](Editor& e) { e.terrainEditor().load("examples/terrain_underground.json"); }},
                                       {"Save Terrain As...", [](Editor& e) { e.ui().showTerrainSaveDialog(); }},
                                       {"Save to My Levels", [](Editor& e) { e.shell().saveUserLevel(e.terrain()); }},
+                                      {"Import Level...", [](Editor& e) { e.ui().showLevelImportDialog(); }},
                                       {"New Level", [](Editor& e) { e.terrainEditor().newLevel(); }},
                                       {"Playtest Level [F5]", [](Editor& e) { runAction(e, "act:testAttempt"); }},
                                       sep,

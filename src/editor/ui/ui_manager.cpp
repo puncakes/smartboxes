@@ -144,6 +144,13 @@ void UIManager::confirmFileDialog(const std::string& fn, bool save) {
             _editor->terrainEditor().save(fn);
         else
             _editor->terrainEditor().load(fn);
+    } else if (_fileDialog.purpose() == FileDialogPurpose::RobotPack) {
+        if (save)
+            _editor->exportRobot(fn);
+        else
+            _editor->requestOpenDesign(fn);
+    } else if (_fileDialog.purpose() == FileDialogPurpose::Level) {
+        _editor->shell().importLevel(fn);
     } else {
         if (save)
             _editor->saveDesign(fn);

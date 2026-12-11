@@ -2,6 +2,7 @@
 #include "editor/ui/ui_types.h"
 #include "editor/ui/library_layout.h"
 #include "editor/ui/text_edit.h"
+#include <functional>
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -24,6 +25,10 @@ public:
     bool handleKey(int key, int scancode, int action, int mods, GLFWwindow* window);
     bool handleChar(unsigned int cp);
     bool handleScroll(double xoff, double yoff, double mx, double my, const LayoutMetrics& layout);
+
+    // The campaign level that has to be won before a catalog part can be used ("Scrap Run"; "" =
+    // free). Set by the editor: the campaign hands parts out as its levels are won. Unset = nothing is locked.
+    std::function<std::string(const std::string& catalogId)> lockReason;
 
     bool isEditingSearch() const { return _search.active; }
     const std::string& searchQuery() const { return _searchQuery; }
