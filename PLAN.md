@@ -58,8 +58,9 @@ Decisions taken with the user:
 
 ### Status (2026-12-11) — read this first in a new session
 
-- **Done: milestones 1–7.** Next: **milestone 8**. All changes are in the working tree,
-  unstaged and uncommitted (project rule: the user commits). `AGENTS.md` describes everything that exists
+- **Done: milestones 1–7.** Next: **milestone 8**. Everything up to M7 was committed on branch
+  `game-roadmap` on 2026-12-11 at the user's request, with this file as `PLAN.md` (project rule otherwise: the
+  user commits). `AGENTS.md` describes everything that exists
   (layout, how-tos, invariants incl. Levels / Combat / Props / Level designer / Game shell / Part catalog & art /
   Biomes under Rendering).
 - **M7 as built:** `gfx/<name>_biome.json` next to each atlas (sky gradient + sun, parallax layers tile / strip /
@@ -89,7 +90,8 @@ Decisions taken with the user:
 - **Left open from M5:** hand-placed decor (M7 added automatic decor only). The level designer's real mouse /
   keyboard routing was never exercised by hand, only through
   `--screenshot-edit` scripts.
-- **Test setup (temp folder, may be gone after a reboot or cleanup):**
+- **Test setup (temp folder on the first computer only, may be gone after a reboot or cleanup; rebuild the
+  baseline elsewhere):**
   `C:\Users\Adam\AppData\Local\Temp\claude\s\962430739508\scratchpad` — `base/` (baseline exe + outputs), `new/`
   (copy of the current exe, `examples/`, `gfx/`, `levels/`, test designs `compass_robot.json` / `gunner.json`,
   trained networks `out/collector.json` / `out/hauler.json` / `out/gunner_net.json`, fitness files), `regress.sh`
