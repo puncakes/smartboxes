@@ -53,6 +53,7 @@ inline Color libraryItemColor(const std::string& id) {
 
 struct LibraryCategory {
     std::string name;
+    bool advanced = false;  // plain building blocks without art: listed only with the Advanced toggle on
     std::vector<LibraryItem> items;
 };
 
@@ -94,6 +95,8 @@ public:
     static double rowH(const LayoutMetrics& lm, const LibraryItem& it) { return it.entry ? lm.hPct(42) : lm.itemH(); }
     static UIRect searchFieldRect(const LayoutMetrics& lm);
     static UIRect clearButtonRect(const LayoutMetrics& lm, const UIRect& field);
+    // The Parts Library's "Advanced" checkbox, right of the "Search:" label.
+    static UIRect advancedToggleRect(const LayoutMetrics& lm);
     static double contentHeight(const LayoutMetrics& lm, const std::vector<LibraryCategory>& categories,
                                 const std::unordered_map<std::string, bool>& collapsedMap,
                                 const std::string& searchQuery);

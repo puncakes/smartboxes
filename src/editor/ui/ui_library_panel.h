@@ -2,6 +2,7 @@
 #include "editor/ui/ui_types.h"
 #include "editor/ui/library_layout.h"
 #include "editor/ui/text_edit.h"
+#include "editor/ui/ui_widgets.h"
 #include <functional>
 #include <string>
 #include <vector>
@@ -29,6 +30,9 @@ public:
     // The campaign level that has to be won before a catalog part can be used ("Scrap Run"; "" =
     // free). Set by the editor: the campaign hands parts out as its levels are won. Unset = nothing is locked.
     std::function<std::string(const std::string& catalogId)> lockReason;
+    // RenderSettings::advancedParts (set by the editor): the plain building blocks are listed too.
+    // Null = everything is listed.
+    const bool* advanced = nullptr;
 
     bool isEditingSearch() const { return _search.active; }
     const std::string& searchQuery() const { return _searchQuery; }
@@ -45,9 +49,14 @@ public:
 
 private:
     std::vector<LibraryCategory> _categories;
+    std::vector<LibraryCategory> _basicCategories;  // _categories without the `advanced` ones
     std::vector<LibraryCategory> _levelCategories;  // the Level Library; item ids = TerrainEditor::armPlace ids
     bool _levelMode = false;  // which of the two the panel shows (set every frame by render)
-    const std::vector<LibraryCategory>& cats() const { return _levelMode ? _levelCategories : _categories; }
+    bool showAdvanced() const { return !advanced || *advanced; }
+    const std::vector<LibraryCategory>& cats() const {
+        return _levelMode ? _levelCategories : showAdvanced() ? _categories : _basicCategories;
+    }
+    ui::TooltipTimer _tip;  // the Advanced checkbox
     std::unordered_map<std::string, bool> _collapsed;  // category -> collapsed
     std::string _searchQuery;
     TextEdit _search;

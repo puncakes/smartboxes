@@ -86,6 +86,7 @@ bool Editor::init(int width, int height, const char* title) {
     _uiManager.setRenderer(&_renderer);
     _uiManager.setEditor(this);
     _uiManager.libraryPanel().lockReason = [this](const std::string& id) { return _shell.partLockReason(id); };
+    _uiManager.libraryPanel().advanced = &_render.advancedParts;
     _uiManager.setWindowSize(_winW, _winH);
     _uiManager.updateUIScale();
 
@@ -277,7 +278,9 @@ void Editor::setSelectionFromMarquee(Vec2 startScreen, Vec2 endScreen) {
 }
 
 void Editor::newDesign() {
-    _doc.design.buildDefault();
+    _doc.design.clear();  // a blank canvas: build from the Parts Library
+    _doc.design.name = "NewRobot";
+    _doc.design.gravity = Vec2(0, -9.81);
     select(SelType::None, -1);
     _uiManager.setDesignUntitled();
     _doc.fileOnDisk.clear();

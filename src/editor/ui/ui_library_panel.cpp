@@ -1,6 +1,7 @@
 #include "editor/ui/ui_library_panel.h"
 #include "editor/ui/ui_widgets.h"
 #include "editor/ui/ui_text.h"
+#include "editor/ui/ui_help.h"
 #include "render/renderer.h"
 #include "render/robot_painter.h"
 #include "robot/part_catalog.h"
@@ -89,6 +90,7 @@ void LibraryPanel::buildDefaultCategories() {
         LibraryItem{"ray_sensor", "Ray Sensor", "Ray-cast terrain vision", "Sensors", Tool::AddRaySensor, "Y"});
     sensors.items.push_back(
         LibraryItem{"scanner", "Terrain Scanner", "Ground heights ahead", "Sensors", Tool::AddScanner, ""});
+    bodies.advanced = joints.advanced = actuators.advanced = sensors.advanced = true;
     _categories.push_back(std::move(bodies));
     _categories.push_back(std::move(joints));
     _categories.push_back(std::move(actuators));
@@ -107,6 +109,9 @@ void LibraryPanel::buildDefaultCategories() {
         _categories.back().items.push_back(std::move(it));
     }
     for (auto& c : _categories) _collapsed[c.name] = false;
+    _basicCategories.clear();
+    for (const auto& c : _categories)
+        if (!c.advanced) _basicCategories.push_back(c);
 }
 
 std::string LibraryPanel::lower(const std::string& s) const {
@@ -152,6 +157,11 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
     drawUILine(renderer, px + layout.wPct(8), curY, px + pw - layout.wPct(8), curY, Color{0.22, 0.23, 0.27});
     curY -= layout.gapM();
     drawText(renderer, px + layout.wPct(8), curY, layout.fontSmall(), "Search:", Color{0.68, 0.70, 0.74});
+    std::string tipId;
+    if (!_levelMode && advanced) {
+        const UIRect r = LibraryLayout::advancedToggleRect(layout);
+        if (ui::drawCheckbox(renderer, r, "Advanced", *advanced, layout.uiScale, layout.winH)) tipId = "libAdvanced";
+    }
     curY -= layout.gapM() + layout.gapS();
 
     // Use single source layout for everything below
@@ -259,6 +269,13 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
     if (lyt.hasScrollbar) {
         drawUIRect(renderer, lyt.scrollbarThumb, Color{0.32, 0.33, 0.38});
     }
+    const double now = glfwGetTime();
+    _tip.update(tipId, now);
+    if (_tip.ready(now))
+        if (const char* help = renderWidgetHelp(tipId)) {
+            const auto [mx, uiY] = ui::mousePos(renderer, layout.winH);
+            ui::drawTooltip(renderer, mx, uiY, layout.winW, layout.winH, help, layout.fontSmall(), layout.uiScale);
+        }
 }
 
 bool LibraryPanel::handleMouseButton(Editor& editor, int button, int action, int mods, double mx, double my,
@@ -274,6 +291,12 @@ bool LibraryPanel::handleMouseButton(Editor& editor, int button, int action, int
     if (uiY < panelY0 || uiY > pyTop) return false;
 
     _levelMode = editor.terrainEditor().editMode();
+    if (!_levelMode && advanced && LibraryLayout::advancedToggleRect(layout).contains(mx, uiY)) {
+        editor.renderSettings().advancedParts = !editor.renderSettings().advancedParts;
+        editor.markRenderSettingsChanged();
+        _scrollOffset = 0.0;
+        return true;
+    }
     auto lyt = LibraryLayout::build(layout, cats(), _collapsed, _searchQuery, _scrollOffset);
     _scrollOffset = lyt.scroll;
 

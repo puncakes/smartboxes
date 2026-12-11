@@ -30,6 +30,14 @@ UIRect LibraryLayout::searchFieldRect(const LayoutMetrics& lm) {
     return UIRect{px + lm.wPct(8), curY - lm.hPct(2), lm.leftPanelW() - lm.wPct(16), lm.hPct(18)};
 }
 
+UIRect LibraryLayout::advancedToggleRect(const LayoutMetrics& lm) {
+    const double px = lm.leftPanelX0(), pw = lm.leftPanelW();
+    const double labelY = lm.topBarY0() - lm.gapL() - lm.gapS() - lm.gapXS() - lm.gapM();
+    const double h = 7 * lm.fontSmall() + lm.hPct(6);
+    const double w = pw * 0.48;
+    return UIRect{px + pw - lm.wPct(8) - w, labelY + 3.5 * lm.fontSmall() - h * 0.5, w, h};
+}
+
 UIRect LibraryLayout::clearButtonRect(const LayoutMetrics& lm, const UIRect& field) {
     return UIRect{field.x + field.w - lm.wPct(18), field.y + lm.hPct(2), lm.wPct(14), lm.hPct(14)};
 }

@@ -74,6 +74,9 @@ struct RenderSettings {
     // "Reset to defaults", which only resets drawing options.
     double leftPanelFrac = 0.19, rightPanelFrac = 0.27;
     bool leftPanelCollapsed = false, rightPanelCollapsed = false;
+    // Parts Library: also list the plain building blocks (bodies, joints, actuators, sensors) that have
+    // no art. Off: only the catalog's art-backed parts and the select tool.
+    bool advancedParts = false;
     static constexpr double kLeftPanelMin = 0.15, kLeftPanelMax = 0.45;
     static constexpr double kRightPanelMin = 0.22, kRightPanelMax = 0.5;
     static constexpr double kMinCanvasFrac = 0.25;  // panels never squeeze the canvas below this
@@ -92,13 +95,14 @@ struct RenderSettings {
 
     void resetDefaults() {
         const double l = leftPanelFrac, r = rightPanelFrac;
-        const bool lc = leftPanelCollapsed, rc = rightPanelCollapsed;
+        const bool lc = leftPanelCollapsed, rc = rightPanelCollapsed, adv = advancedParts;
         const double px = previewX, py = previewY, pw = previewW, ph = previewH;
         *this = RenderSettings();
         leftPanelFrac = l;
         rightPanelFrac = r;
         leftPanelCollapsed = lc;
         rightPanelCollapsed = rc;
+        advancedParts = adv;
         previewX = px;
         previewY = py;
         previewW = pw;

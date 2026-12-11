@@ -83,6 +83,10 @@ void SimulationRunner::computeCountsFromDesign() {
 
 bool SimulationRunner::prepareBrain(bool test) {
     _lastError.clear();
+    if (_design.parts.empty()) {
+        _lastError = "The robot has no parts: add one from the Parts Library first";
+        return false;
+    }
     std::string err;
     auto tpl = test ? BrainTemplate::buildTest(_design, &err) : BrainTemplate::build(_design, _target, true, &err);
     if (!tpl) {

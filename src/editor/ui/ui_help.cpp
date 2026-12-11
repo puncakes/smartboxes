@@ -118,6 +118,9 @@ const char* renderWidgetHelp(const std::string& id) {
         {"partArt", "Draw parts that have art (catalog parts) as their sprite. Off: every part as its plain "
                     "collision shape."},
         {"outlines", "Draw an outline around every body."},
+        {"libAdvanced", "Also list the plain building blocks (boxes, circles, joints, pistons, wheels, thrusters, "
+                        "guns, sensors) that have no art. Off: only the catalog's ready-made parts. Shortcut keys "
+                        "for the tools work either way."},
         {"trail", "Draw the path of the leading robot's chest."},
         {"vel", "Draw the chest velocity as an arrow."},
         {"motor", "Colour joints by motor speed: blue = reverse, red = forward."},

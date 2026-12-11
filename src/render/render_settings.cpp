@@ -109,6 +109,7 @@ std::string RenderSettings::toJson() const {
     o << "  \"rightPanelFrac\": " << rightPanelFrac << ",\n";
     o << "  \"leftPanelCollapsed\": " << (leftPanelCollapsed ? 1 : 0) << ",\n";
     o << "  \"rightPanelCollapsed\": " << (rightPanelCollapsed ? 1 : 0) << ",\n";
+    o << "  \"advancedParts\": " << (advancedParts ? 1 : 0) << ",\n";
     o << "  \"previewX\": " << previewX << ",\n";
     o << "  \"previewY\": " << previewY << ",\n";
     o << "  \"previewW\": " << previewW << ",\n";
@@ -161,6 +162,7 @@ bool RenderSettings::fromJson(const std::string& text) {
     out.rightPanelFrac = num("rightPanelFrac", d.rightPanelFrac);
     out.leftPanelCollapsed = flag("leftPanelCollapsed", d.leftPanelCollapsed);
     out.rightPanelCollapsed = flag("rightPanelCollapsed", d.rightPanelCollapsed);
+    out.advancedParts = flag("advancedParts", d.advancedParts);
     out.previewX = num("previewX", d.previewX);
     out.previewY = num("previewY", d.previewY);
     out.previewW = num("previewW", d.previewW);
