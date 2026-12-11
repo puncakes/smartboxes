@@ -8,6 +8,7 @@ namespace mech {
 
 class Editor;
 class SimulationRunner;
+struct TerrainDesign;
 class UIManager;
 
 // Test drive: the design runs with every network frozen while hotkeys (RobotDesign::testKeys)
@@ -19,8 +20,25 @@ public:
     TestDrive(Editor& editor, RobotDesign& design, SimulationRunner& runner, UIManager& ui)
         : _ed(editor), _design(design), _simRunner(runner), _uiManager(ui) {}
 
-    void start();
+    // attempt: a judged run at the terrain's objectives (SimulationRunner::startAttempt) instead
+    // of a free drive. The test keys only work in it when the level's control mode is Piloted.
+    // level: the terrain to attempt instead of the workshop's (the game's levels; left unchanged).
+    void start(bool attempt = false, const TerrainDesign* level = nullptr);
     bool isDriving() const;
+    bool isAttempt() const;
+    bool keysAllowed() const;  // false in an attempt at a level that is not piloted
+    // The design an attempt runs: as edited, with the network loaded in the editor (File > Load /
+    // Save Network) standing in for the train target's slot while that has no file of its own.
+    RobotDesign attemptDesign() const;
+    // Seed of the next attempt's level variation; 0 = pick one by the clock (--attempt-seed sets it,
+    // so screenshots repeat). "Try again" moves on to the next seed either way.
+    uint64_t attemptSeed = 0;
+    // Left click on the course during an attempt, at the robots' depth: places a waypoint while
+    // the level has waypoint assists left. True = the click was an assist (or a refused one).
+    bool canvasClick(Vec2 world);
+    // Air strike armed ("act:testAssist:air_strike"): the next click on the course drops it. On a level
+    // without waypoints a click is an air strike anyway.
+    bool strikeArmed() const { return _strikeArmed; }
     void update();  // per frame: defaults + keys -> manual overrides
     void refresh();  // reload the running test's networks (after keys / defaults changed)
 
@@ -56,6 +74,9 @@ public:
     std::vector<int> debugDown;  // --screenshot-test: keys pressed by the test aid (stay down)
 
 private:
+    bool _strikeArmed = false;
+    bool _shellLevel = false;  // the attempt runs on a level of the game shell, not on the workshop's terrain
+    bool _winNoted = false;  // this attempt's win was reported to the terrain editor
     Editor& _ed;
     RobotDesign& _design;
     SimulationRunner& _simRunner;

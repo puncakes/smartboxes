@@ -38,6 +38,15 @@ enum class FitnessTermType {
     HeightGain,
     GoalProximity,
     Drift,
+    // Level (terrains with zones / items / objectives)
+    ObjectiveProgress,
+    ItemsCollected,
+    LevelComplete,
+    LevelFailed,
+    // Combat (levels with enemies)
+    DamageDealt,
+    EnemiesDestroyed,
+    DamageTaken,
 };
 
 struct FitnessTermInfo {
@@ -89,6 +98,13 @@ struct FitnessSample {
     double energyUsed = 0.0;  // J spent this step (energy budget on)
     int jointsBroken = 0;  // joints broken so far this episode
     bool gripping = false;  // a sticky grip weld is holding
+
+    // Level state of the robot (LevelProgress); all zero on a plain terrain.
+    double levelProgress = 0.0;  // [0,1]
+    int itemsCollected = 0;
+    double damageDealt = 0.0, damageTaken = 0.0;  // fractions of the enemies' / the robot's hit points
+    int enemiesDestroyed = 0;
+    bool levelWon = false, levelLost = false;
 };
 
 // Accumulated per robot per episode.
@@ -119,6 +135,14 @@ struct FitnessStats {
     double energyUsed = 0.0;
     int jointsBroken = 0;
     int gripSteps = 0;
+
+    // Level: winning or losing ends the robot's episode (its score freezes, like a death).
+    double levelProgress = 0.0;
+    int itemsCollected = 0;
+    double damageDealt = 0.0, damageTaken = 0.0;
+    int enemiesDestroyed = 0;
+    bool levelWon = false, levelLost = false;
+    double levelEndTime = 0.0;  // when it was won or lost
 
     // Idle death: chest stayed within a radius of idleAnchor for the window.
     bool idleDead = false;
@@ -174,8 +198,10 @@ struct FitnessConfig {
     double goalScale(const FitnessStats& s) const;
     const FitnessTerm* idleTerm() const;  // first enabled Idle term, or null
     void updateIdleDeath(FitnessStats& s, const FitnessSample& sample) const;  // a step of accumulate()
-    // Dead = score frozen: fell with stop-on-fall on, or idle death.
-    bool isDead(const FitnessStats& s) const { return (stopScoringOnFall && s.fallen) || s.idleDead; }
+    // Dead = score frozen: fell with stop-on-fall on, idle death, or the level was won or lost.
+    bool isDead(const FitnessStats& s) const {
+        return (stopScoringOnFall && s.fallen) || s.idleDead || s.levelWon || s.levelLost;
+    }
 
     std::string toJson() const;
     bool fromJson(const std::string& json);

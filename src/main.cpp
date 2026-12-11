@@ -1,5 +1,5 @@
 // NeuralMech: evolves neural-network controllers for 2D physics robots.
-// Modes: robot editor (default), --headless training, --check-design, --save-terrain.
+// Modes: robot editor (default), --headless training, --attempt, --check-design, --save-terrain.
 #include "app/cli_options.h"
 #include "app/design_setup.h"
 #include "app/modes.h"
@@ -15,6 +15,9 @@ int main(int argc, char** argv) {
     switch (parseCliOptions(argc, argv, opts)) {
         case CliAction::Help: printUsage(); return 0;
         case CliAction::CheckDesign: return checkDesign(opts.checkDesignPath);
+        case CliAction::CheckLevel: return checkLevelFile(opts.checkDesignPath);
+        case CliAction::CheckCatalog: return checkCatalog();
+        case CliAction::CheckBiomes: return checkBiomes();
         case CliAction::Run: break;
     }
     if (opts.threads) ThreadPool::setSharedThreadCount(*opts.threads);
@@ -27,6 +30,7 @@ int main(int argc, char** argv) {
 
     TerrainDesign terrain;
     if (!buildTerrain(opts, terrain)) return 1;
+    if (!opts.biome.empty()) terrain.tileset = opts.biome == "none" ? std::string() : opts.biome;
     if (!opts.saveTerrainPath.empty()) {  // --save-terrain: write it and exit
         std::string err;
         if (!terrain.saveToFile(opts.saveTerrainPath, &err)) {
@@ -41,5 +45,6 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    if (opts.attempt) return runAttempt(opts, terrain);
     return opts.headless ? runHeadless(opts, terrain) : runEditor(opts, terrain);
 }

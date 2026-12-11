@@ -6,6 +6,8 @@
 
 namespace mech {
 
+struct CatalogEntry;
+
 struct LibraryItem {
     std::string id;
     std::string label;
@@ -14,6 +16,7 @@ struct LibraryItem {
     Tool tool;
     std::string shortcut;
     bool isAction = false;
+    const CatalogEntry* entry = nullptr;  // a catalog part (robot/part_catalog.h): a taller row with a thumbnail
 };
 
 // Icon colour for a library item id (also used for rows in the properties list).
@@ -31,7 +34,20 @@ inline Color libraryItemColor(const std::string& id) {
     if (id == "contact_sensor") return Color{0.9, 0.7, 0.3};
     if (id == "ray_sensor") return Color{0.3, 0.85, 0.95};
     if (id == "scanner") return Color{0.7, 0.5, 1.0};
-    if (id.rfind("preset_", 0) == 0) return Color{0.95, 0.5, 0.7};
+    // Level Library (terrain edit mode): the colours the elements are drawn in.
+    if (id == "level_select") return Color{0.58, 0.82, 0.52};
+    if (id == "surface") return Color{0.3, 0.85, 0.95};
+    if (id == "obstacle") return Color{0.7, 0.75, 0.85};
+    if (id == "finish") return Color{0.95, 0.95, 0.98};
+    if (id == "zone_goal") return Color{0.35, 0.85, 0.45};
+    if (id == "zone_hazard") return Color{0.9, 0.3, 0.25};
+    if (id == "zone_checkpoint") return Color{0.4, 0.65, 0.95};
+    if (id == "zone_switch") return Color{1.0, 0.6, 0.15};
+    if (id == "item") return Color{1.0, 0.85, 0.25};
+    if (id.rfind("enemy_", 0) == 0) return Color{0.85, 0.3, 0.35};
+    if (id == "crate") return Color{0.72, 0.52, 0.3};
+    if (id == "platform") return Color{0.6, 0.62, 0.68};
+    if (id == "door") return Color{0.6, 0.4, 0.25};
     return Color{0.6, 0.65, 0.75};
 }
 
@@ -74,6 +90,8 @@ public:
                         const std::unordered_map<std::string, bool>& collapsedMap, const std::string& searchQuery,
                         double scrollOffset);
 
+    // Height of an item's row: catalog parts get room for a thumbnail and a third line.
+    static double rowH(const LayoutMetrics& lm, const LibraryItem& it) { return it.entry ? lm.hPct(42) : lm.itemH(); }
     static UIRect searchFieldRect(const LayoutMetrics& lm);
     static UIRect clearButtonRect(const LayoutMetrics& lm, const UIRect& field);
     static double contentHeight(const LayoutMetrics& lm, const std::vector<LibraryCategory>& categories,

@@ -152,6 +152,34 @@ void Body::applyImpulse(const Vec2& j, const Vec2& worldPoint) {
     }
 }
 
+void Body::setLinearVelocity(const Vec2& v) {
+    velocity = v;
+    if (b2Body_IsValid(b2bodyId)) b2Body_SetLinearVelocity(b2bodyId, b2Vec2{(float)v.x, (float)v.y});
+}
+
+void Body::setTransform(const Vec2& pos, double ang) {
+    position = pos;
+    angle = ang;
+    velocity = Vec2(0, 0);
+    angularVelocity = 0.0;
+    if (!b2Body_IsValid(b2bodyId)) return;
+    b2Body_SetTransform(b2bodyId, b2Pos{(float)pos.x, (float)pos.y}, b2MakeRot((float)ang));
+    b2Body_SetLinearVelocity(b2bodyId, b2Vec2{0.0f, 0.0f});
+    b2Body_SetAngularVelocity(b2bodyId, 0.0f);
+}
+
+void Body::setEnabled(bool on) {
+    if (!b2Body_IsValid(b2bodyId) || b2Body_IsEnabled(b2bodyId) == on) return;
+    if (on)
+        b2Body_Enable(b2bodyId);
+    else
+        b2Body_Disable(b2bodyId);
+}
+
+bool Body::enabled() const {
+    return b2Body_IsValid(b2bodyId) && b2Body_IsEnabled(b2bodyId);
+}
+
 // ---------------------------------------------------------------------------
 // PhysicsWorld
 // ---------------------------------------------------------------------------
@@ -163,8 +191,24 @@ void Body::applyImpulse(const Vec2& j, const Vec2& worldPoint) {
 // sensor overlaps its own leg.
 static b2Filter makeFilterFor(const Body& b) {
     b2Filter f = b2DefaultFilter();
+    const bool priv = b.privateSlot >= 0 && b.privateSlot < kMaxCollisionSlots;
+    const uint64_t privBit = priv ? 1ull << (kFirstSlotBit + b.privateSlot) : 0;
     if (b.isSensor) {
         f.categoryBits = kCatSensor;
+        f.maskBits = kCatStatic | privBit;  // its robot's props count as ground
+    } else if (priv && b.isProp) {
+        // Static geometry, the robot's parts and its other props; its sensors and rays see it.
+        f.categoryBits = privBit;
+        f.maskBits = kCatStatic | privBit | kCatSensor | kCatRay;
+    } else if (priv) {
+        // Robot part with props of its own: the slot bit lets the props (and, with self-collision,
+        // its other parts) touch it. Without self-collision a negative group keeps the parts apart.
+        f.categoryBits = kCatRobot | privBit;
+        f.maskBits = kCatStatic | privBit;
+        if (b.collisionSlot < 0) f.groupIndex = -(b.privateSlot + 1);
+    } else if (b.ownerId != -1 && b.privateSlot >= kMaxCollisionSlots) {
+        // Props in this world, but no slot left for this robot: it must not touch anyone else's.
+        f.categoryBits = kCatRobot;
         f.maskBits = kCatStatic;
     } else if (b.ownerId != -1 && b.collisionSlot >= 0 && b.collisionSlot < kMaxCollisionSlots) {
         // Collide with static geometry and with parts sharing this robot's slot bit.
@@ -223,7 +267,7 @@ b2ShapeId PhysicsWorld::_attachShape(Body& b) {
     sdef.enableContactEvents = !b.isSensor && b.ownerId != -1;
     // Box2D 3.x: sensor overlaps are only reported when BOTH shapes opt in.
     // Sensors only detect static/ground shapes (see makeFilterFor).
-    sdef.enableSensorEvents = b.isSensor || b.ownerId == -1;
+    sdef.enableSensorEvents = b.isSensor || b.ownerId == -1 || b.isProp;
     // Box2D 3.x: shapes are created on a body
     b2ShapeId sid{};
     if (b.shape == Body::Circle) {
@@ -269,13 +313,13 @@ Body* PhysicsWorld::addBody(std::unique_ptr<Body> body) {
 
     // create the underlying Box2D body
     b2BodyDef bdef = b2DefaultBodyDef();
-    bdef.type = raw->isStatic ? b2_staticBody : b2_dynamicBody;
+    bdef.type = raw->isStatic ? b2_staticBody : raw->isKinematic ? b2_kinematicBody : b2_dynamicBody;
     bdef.position = b2Pos{(float)raw->position.x, (float)raw->position.y};
     bdef.rotation = b2MakeRot((float)raw->angle);
     bdef.linearVelocity = b2Vec2{(float)raw->velocity.x, (float)raw->velocity.y};
     bdef.angularVelocity = (float)raw->angularVelocity;
     // light linear/angular damping to match old engine's 0.99 per-step decay
-    bdef.linearDamping = 0.2f;
+    bdef.linearDamping = raw->isKinematic ? 0.0f : 0.2f;
     bdef.angularDamping = 0.2f;
     bdef.isAwake = true;
 
@@ -631,8 +675,18 @@ RayHit PhysicsWorld::rayCast(Vec2 origin, Vec2 translation, uint64_t mask) const
     out.point = Vec2(r.point.x, r.point.y);
     out.normal = Vec2(r.normal.x, r.normal.y);
     if (b2Shape_IsValid(r.shapeId))
-        if (auto* body = static_cast<Body*>(b2Shape_GetUserData(r.shapeId))) out.obstacle = body->isStatic;
+        if (auto* body = static_cast<Body*>(b2Shape_GetUserData(r.shapeId))) {
+            out.obstacle = body->isStatic || body->isProp;
+            out.body = body;
+        }
     return out;
+}
+
+// Ground to a robot part: static geometry, or a level prop (only its own robot's ever touch it).
+static bool isGround(b2ShapeId shape) {
+    if (b2Body_GetType(b2Shape_GetBody(shape)) == b2_staticBody) return true;
+    const auto* body = static_cast<const Body*>(b2Shape_GetUserData(shape));
+    return body && body->isProp;
 }
 
 GroundContact PhysicsWorld::groundContact(const Body& body) const {
@@ -645,8 +699,8 @@ GroundContact PhysicsWorld::groundContact(const Body& body) const {
         const b2ContactData& c = data[i];
         if (!b2Shape_IsValid(c.shapeIdA) || !b2Shape_IsValid(c.shapeIdB)) continue;
         const b2BodyId ba = b2Shape_GetBody(c.shapeIdA), bb = b2Shape_GetBody(c.shapeIdB);
-        const bool aStatic = b2Body_GetType(ba) == b2_staticBody, bStatic = b2Body_GetType(bb) == b2_staticBody;
-        if (aStatic == bStatic) continue;  // only robot-vs-static
+        const bool aStatic = isGround(c.shapeIdA), bStatic = isGround(c.shapeIdB);
+        if (aStatic == bStatic) continue;  // only robot-vs-ground
         const b2Manifold& m = c.manifold;
         if (m.pointCount <= 0) continue;
         double imp = 0;
@@ -702,9 +756,9 @@ void PhysicsWorld::_processContactEvents() {
     b2ContactEvents ev = b2World_GetContactEvents(_worldId);
     auto robotPart = [](b2ShapeId a, b2ShapeId b) -> Body* {
         if (!b2Shape_IsValid(a) || !b2Shape_IsValid(b)) return nullptr;
-        if (b2Body_GetType(b2Shape_GetBody(b)) != b2_staticBody) return nullptr;
+        if (!isGround(b)) return nullptr;
         auto* body = static_cast<Body*>(b2Shape_GetUserData(a));
-        return (body && body->ownerId != -1 && !body->isSensor) ? body : nullptr;
+        return (body && body->ownerId != -1 && !body->isSensor && !body->isProp) ? body : nullptr;
     };
     for (int i = 0; i < ev.beginCount; ++i) {
         const auto& e = ev.beginEvents[i];

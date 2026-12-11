@@ -28,6 +28,7 @@ void writeBrain(std::ostream& oss, const BrainConfig& b) {
             << ", \"brainClockEvolve\": " << (b.clockEvolve ? 1 : 0) << ",\n";
     if (b.memoryCells) oss << "  \"brainMemoryCells\": " << b.memoryCells << ",\n";
     if (b.goalCompass) oss << "  \"brainGoalCompass\": 1,\n";
+    if (b.enemyCompass) oss << "  \"brainEnemyCompass\": 1,\n";
     if (b.energyEnabled)
         oss << "  \"brainEnergy\": 1, \"brainEnergyCapacity\": " << b.energyCapacity
             << ", \"brainEnergyRegen\": " << b.energyRegen << ", \"brainThrusterEnergy\": " << b.thrusterEnergy
@@ -49,7 +50,15 @@ void writePart(std::ostream& oss, const DesignPart& p) {
         oss << "], ";
     }
     if (p.material != PartMaterial::Custom) oss << "\"material\":\"" << partMaterialName(p.material) << "\", ";
-    oss << "\"mass\":" << p.mass << ", \"friction\":" << p.friction << ", \"restitution\":" << p.restitution << "}";
+    oss << "\"mass\":" << p.mass << ", \"friction\":" << p.friction << ", \"restitution\":" << p.restitution;
+    if (p.hp > 0.0) oss << ", \"hp\":" << p.hp;
+    if (!p.art.empty()) oss << ", \"art\":\"" << json::escape(p.art) << "\"";
+    if (!p.sockets.empty()) {
+        oss << ", \"sockets\": [";
+        for (size_t k = 0; k < p.sockets.size(); ++k) oss << (k ? ", " : "") << p.sockets[k].x << ", " << p.sockets[k].y;
+        oss << "]";
+    }
+    oss << "}";
 }
 
 void writeJoint(std::ostream& oss, const DesignJoint& j) {
@@ -80,6 +89,9 @@ void writeThruster(std::ostream& oss, const DesignThruster& t) {
         << ", \"dirY\":" << t.localDirection.y << ", \"maxForce\":" << t.maxForce;
     if (t.mode == DesignThruster::Mode::Impulse)
         oss << ", \"mode\":\"impulse\", \"impulse\":" << t.impulse << ", \"cooldown\":" << t.cooldown;
+    if (t.mode == DesignThruster::Mode::Gun)
+        oss << ", \"mode\":\"gun\", \"impulse\":" << t.impulse << ", \"cooldown\":" << t.cooldown
+            << ", \"gunDamage\":" << t.damage << ", \"gunRange\":" << t.range;
     if (t.gimbalRange > 0) oss << ", \"gimbal\":" << t.gimbalRange;
     oss << "}";
 }
@@ -103,6 +115,7 @@ void writeRaySensor(std::ostream& oss, const DesignRaySensor& s) {
         << ", \"offY\":" << s.localOffset.y << ", \"angle\":" << s.angle << ", \"fov\":" << s.fov
         << ", \"count\":" << s.count << ", \"range\":" << s.range << ", \"world\":" << (s.worldAligned ? 1 : 0);
     if (s.senseHitType) oss << ", \"hitType\":1";
+    if (s.senseEnemy) oss << ", \"hitEnemy\":1";
     oss << "}";
 }
 
@@ -386,6 +399,7 @@ void readBrain(const std::string& json, BrainConfig& b) {
     b.clockEvolve = toInt(json::extractValue(json, "brainClockEvolve"), 0) != 0;
     b.memoryCells = std::clamp(toInt(json::extractValue(json, "brainMemoryCells"), 0), 0, 16);
     b.goalCompass = toInt(json::extractValue(json, "brainGoalCompass"), 0) != 0;
+    b.enemyCompass = toInt(json::extractValue(json, "brainEnemyCompass"), 0) != 0;
     b.energyEnabled = toInt(json::extractValue(json, "brainEnergy"), 0) != 0;
     b.energyCapacity = std::max(1.0, toDouble(json::extractValue(json, "brainEnergyCapacity"), 200.0));
     b.energyRegen = std::max(0.0, toDouble(json::extractValue(json, "brainEnergyRegen"), 5.0));
@@ -438,6 +452,12 @@ DesignPart readPart(const std::string& obj) {
     p.mass = toDouble(json::extractValue(obj, "mass"), 1.0);
     p.friction = toDouble(json::extractValue(obj, "friction"), 0.6);
     p.restitution = toDouble(json::extractValue(obj, "restitution"), 0.1);
+    p.hp = std::clamp(toDouble(json::extractValue(obj, "hp"), 0.0), 0.0, 100000.0);
+    p.art = json::extractValue(obj, "art");
+    {
+        const std::vector<double> v = json::parseNumberArray(obj, "sockets");
+        for (size_t k = 0; k + 1 < v.size() && p.sockets.size() < 16; k += 2) p.sockets.push_back(Vec2(v[k], v[k + 1]));
+    }
     return p;
 }
 
@@ -491,8 +511,12 @@ DesignThruster readThruster(const std::string& obj) {
     t.localDirection.x = toDouble(json::extractValue(obj, "dirX"), 0);
     t.localDirection.y = toDouble(json::extractValue(obj, "dirY"), 1);
     t.maxForce = toDouble(json::extractValue(obj, "maxForce"), 12);
-    t.mode =
-        json::extractValue(obj, "mode") == "impulse" ? DesignThruster::Mode::Impulse : DesignThruster::Mode::Continuous;
+    const std::string mode = json::extractValue(obj, "mode");
+    t.mode = mode == "impulse" ? DesignThruster::Mode::Impulse
+             : mode == "gun"   ? DesignThruster::Mode::Gun
+                               : DesignThruster::Mode::Continuous;
+    t.damage = std::clamp(toDouble(json::extractValue(obj, "gunDamage"), 10.0), 0.0, 10000.0);
+    t.range = std::clamp(toDouble(json::extractValue(obj, "gunRange"), 8.0), 0.1, 200.0);
     t.impulse = std::clamp(toDouble(json::extractValue(obj, "impulse"), 4.0), 0.0, 500.0);
     t.cooldown = std::clamp(toDouble(json::extractValue(obj, "cooldown"), 1.0), 0.05, 60.0);
     t.gimbalRange = std::clamp(toDouble(json::extractValue(obj, "gimbal"), 0.0), 0.0, M_PI);
@@ -532,6 +556,7 @@ DesignRaySensor readRaySensor(const std::string& obj) {
     s.range = std::clamp(toDouble(json::extractValue(obj, "range"), 3.0), 0.1, 50.0);
     s.worldAligned = toInt(json::extractValue(obj, "world"), 1) != 0;
     s.senseHitType = toInt(json::extractValue(obj, "hitType"), 0) != 0;
+    s.senseEnemy = toInt(json::extractValue(obj, "hitEnemy"), 0) != 0;
     return s;
 }
 

@@ -138,6 +138,7 @@ public:
     // Menu
     OpenMenu getOpenMenu() const { return _openMenu; }
     void setOpenMenu(OpenMenu m) { _openMenu = m; }
+    LibraryPanel& libraryPanel() { return _libraryPanel; }
     void closeMenu() { _openMenu = OpenMenu::None; }
 
     // Event handling – return true if consumed

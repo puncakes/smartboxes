@@ -1,0 +1,25 @@
+# The part's box inside each picture of this folder, in pixels: name left top right bottom.
+# The game stretches that rectangle over the part; what is outside it overhangs the part.
+# A picture without a line here is stretched over the part as a whole.
+torso_light 6 9 121 73
+torso_heavy 7 14 161 104
+head_visor 4 8 60 52
+dome_sensor 4 4 55 55
+antenna 1 4 65 12
+arm_upper 7 10 65 28
+cannon 3 6 67 32
+gatling 3 4 62 32
+missile_pod 3 5 54 43
+claw 3 5 36 36
+blade 2 5 92 18
+leg_thigh 5 9 63 29
+leg_shin 6 10 64 27
+foot 4 12 50 27
+foot_claw 4 11 55 28
+piston_leg 6 3 21 80
+bogie 3 6 105 21
+wheel 4 4 55 55
+jump_jet 5 4 33 42
+rotor 5 4 95 22
+tail_boom 5 6 95 21
+tail_tip 3 3 39 39

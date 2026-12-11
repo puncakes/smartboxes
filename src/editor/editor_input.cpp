@@ -1,5 +1,6 @@
 // Mouse, scroll and keyboard input for the editor canvas.
 #include "editor/editor.h"
+#include "editor/commands/actions.h"
 #include <GLFW/glfw3.h>
 #include <iostream>
 #include <cmath>
@@ -15,6 +16,8 @@ void Editor::onMouseButton(int button, int action, int mods) {
     _winW = w;
     _winH = h;
     _uiManager.setWindowSize(w, h);
+
+    if (_shell.onMouseButton(button, action, mx, _winH - my)) return;  // a game screen takes all input
 
     // Preview window drag ends wherever the mouse is released (even over a panel).
     if (_preview.isDragging() && button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE) {
@@ -34,10 +37,14 @@ void Editor::onMouseButton(int button, int action, int mods) {
     _lastWorldPos = worldPos;
     bool isPress = (action == GLFW_PRESS);
 
+    // An attempt with waypoint assists: a click on the course places one (at the robots' depth).
+    if (button == GLFW_MOUSE_BUTTON_LEFT && isPress && _testDrive.canvasClick(_mainActorXf.invert(screenToCanvas(mx, my))))
+        return;
+
     if (_terrainEditor.editMode() && button == GLFW_MOUSE_BUTTON_LEFT) {
         _leftDown = isPress;
         if (isPress && !_simRunner.isRunning()) _terrainEditor.mouseDown(worldPos, mods);
-        if (!isPress) _terrainEditor.endDrag();
+        if (!isPress) _terrainEditor.mouseUp(worldPos);
         return;
     }
     if (button == GLFW_MOUSE_BUTTON_LEFT) {
@@ -238,6 +245,7 @@ void Editor::onCursorPos(double x, double y) {
     _winW = w;
     _winH = h;
     _uiManager.setWindowSize(w, h);
+    if (_shell.active()) return;
     if (_preview.isDragging()) {
         _preview.updateDrag(x, _winH - y);
         return;
@@ -262,9 +270,9 @@ void Editor::onCursorPos(double x, double y) {
         _cam.y = _panStartCamY + dy * worldPerPixelY;
         return;
     }
-    if (_terrainEditor.editMode() && _leftDown && _terrainEditor.isDragging() && !_simRunner.isRunning()) {
-        _terrainEditor.mouseDrag(worldPos);
-        return;
+    if (_terrainEditor.editMode() && !_simRunner.isRunning()) {
+        _terrainEditor.mouseMove(worldPos);  // drags, and the preview of what is being placed
+        if (_leftDown && _terrainEditor.isDragging()) return;
     }
     if (_dragSelecting && _leftDown) {
         _selectEndScreen = Vec2(x, y);
@@ -288,6 +296,7 @@ void Editor::onCursorPos(double x, double y) {
 }
 
 void Editor::onScroll(double xoff, double yoff) {
+    if (_shell.onScroll(yoff)) return;
     if (_uiManager.onScroll(xoff, yoff)) return;
     if (_uiManager.isDialogVisible()) return;
     double factor = (yoff > 0) ? 0.92 : 1.08;
@@ -303,6 +312,7 @@ void Editor::onKey(int key, int scancode, int action, int mods) {
         return;
     }
     if (action != GLFW_PRESS && action != GLFW_REPEAT) return;
+    if (_shell.onKey(key, action)) return;  // a game screen takes all input
     if (_testDrive.onKeyCapture(key, action)) return;  // binding a test key: the next key is it
     if (_uiManager.onKey(key, scancode, action, mods)) return;
     if (_testDrive.onKey(key, action)) return;  // test drive: bound keys drive the robot
@@ -323,6 +333,10 @@ void Editor::onKey(int key, int scancode, int action, int mods) {
         if (auto* p = _doc.design.findPart(_sel.id)) beginEditField("partName", p->name, p->id, true);
         return;
     }
+    // Terrain edit mode has its own clipboard, selection and placing keys.
+    if (_terrainEditor.editMode() && !_uiManager.isEditingAny() && _uiManager.getOpenMenu() == OpenMenu::None &&
+        _terrainEditor.onKey(key, mods))
+        return;
     // Clipboard / selection shortcuts (Cmd on macOS too); handled before the
     // single-letter tool keys so Ctrl+C doesn't also pick the circle tool.
     if (cmd && key == GLFW_KEY_C) {
@@ -363,6 +377,10 @@ void Editor::onKey(int key, int scancode, int action, int mods) {
     }
     if (key == GLFW_KEY_SPACE) {
         toggleSimulation();
+        return;
+    }
+    if (key == GLFW_KEY_F5 && action == GLFW_PRESS) {  // playtest the terrain's level / stop
+        runAction(*this, "act:testAttempt");
         return;
     }
     if (key == GLFW_KEY_R) {
@@ -432,6 +450,7 @@ void Editor::onKey(int key, int scancode, int action, int mods) {
 }
 
 void Editor::onChar(unsigned int cp) {
+    if (_shell.active()) return;
     if (_uiManager.onChar(cp)) return;
 }
 

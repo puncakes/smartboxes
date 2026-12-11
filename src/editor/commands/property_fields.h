@@ -26,6 +26,11 @@ struct GeneratorParams;
 struct TerrainDesign;
 struct TerrainObstacle;
 struct TerrainSurface;
+struct LevelData;
+struct LevelZone;
+struct LevelItem;
+struct LevelEnemy;
+struct LevelProp;
 
 template <typename T>
 struct ItemField {
@@ -52,9 +57,19 @@ struct FieldTable {
 
 // The table for an object type: DesignPart, DesignJoint, DesignThruster, DesignSensor,
 // DesignRaySensor, DesignScanner, BrainConfig, RobotDesign (gravity), EvolutionConfig (Train tab),
-// GeneratorParams, TerrainDesign, TerrainObstacle, TerrainSurface.
+// GeneratorParams, TerrainDesign, TerrainObstacle, TerrainSurface, LevelData, LevelZone, LevelItem.
 template <typename T>
 const FieldTable<T>& fieldTable();
+template <>
+const FieldTable<LevelData>& fieldTable();
+template <>
+const FieldTable<LevelZone>& fieldTable();
+template <>
+const FieldTable<LevelItem>& fieldTable();
+template <>
+const FieldTable<LevelEnemy>& fieldTable();
+template <>
+const FieldTable<LevelProp>& fieldTable();
 template <>
 const FieldTable<DesignPart>& fieldTable();
 template <>

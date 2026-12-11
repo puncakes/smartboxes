@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "name": "Heavy Core",
+  "catCategory": "Cores",
+  "catAbout": "Armoured chassis, 10 sockets",
+  "parts": [
+    {"id":0, "name":"HeavyCore", "shape":"box", "x":0, "y":0, "angle":0, "w":1.2, "h":0.7, "mass":3.5, "friction":0.6, "restitution":0.1, "hp":160, "art":"torso_heavy", "sockets": [0, 0.35, -0.4, 0.35, 0.4, 0.35, -0.5, 0.2, 0.5, 0.2, -0.4, -0.35, 0, -0.35, 0.4, -0.35, -0.6, 0, 0.6, 0]}
+  ],
+  "joints": [],
+  "thrusters": [],
+  "sensors": []
+}

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mech_math.h"
+#include "terrain/level_data.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -29,6 +30,11 @@ struct GeneratorParams {
     double length = 40.0;  // m of features after the start pad
     double difficulty = 0.3;  // >= 0, unbounded (1 = former max)
     bool mirror = false;  // course runs to the left (finish at -x); spec key dir=left
+    // Level elements for training courses that change with the seed (both off = a plain terrain):
+    int items = 0;  // collectibles scattered along the features, with a "collect all" objective
+    bool goalZone = false;  // goal zone at the end of the features, with a "reach it" objective
+    int enemies = 0;  // practice targets (harmless) along the features, with a "destroy all" objective
+    int crates = 0;  // crates along the features, with a drop zone at the end and a "deliver all" objective
 };
 
 // Ground polyline, left to right; solid below the line.
@@ -57,6 +63,9 @@ struct TerrainDesign {
     // tileset gives the 2.5D view; files without the key get it, flat saves as "none".
     static constexpr const char* kDefaultTileset = "underground";
     std::string tileset = kDefaultTileset;
+    // Zones, items and objectives: what makes this terrain a level, or a training course with
+    // level elements. Empty on a plain terrain (nothing is tracked, nothing is written).
+    LevelData level;
 
     // Legacy 40 m flat ground (top at kLegacyGroundTop): behaviour matches the
     // old hard-coded box.
@@ -68,14 +77,21 @@ struct TerrainDesign {
     double maxHeightOver(double x0, double x1) const;
     // Horizontal extent of all geometry.
     void extentX(double& minX, double& maxX) const;
-    // Mirror everything (surfaces, obstacles, spawn, finish) about x = about:
+    // Mirror everything (surfaces, obstacles, spawn, finish, level elements) about x = about:
     // turns a rightward course into a leftward one.
     void mirrorX(double about);
     bool hasFinish() const { return finishX == finishX; }
 
     // Offset to apply to a design so it starts at spawnX resting above the
     // terrain (keeps the authored drop height; never intersects the ground).
-    Vec2 spawnOffset(const RobotDesign& design) const;
+    Vec2 spawnOffset(const RobotDesign& design) const { return spawnOffsetAt(design, spawnX); }
+    Vec2 spawnOffsetAt(const RobotDesign& design, double x) const;  // the same for any x (checkpoints)
+
+    // Per-attempt variation of a level (LevelData::variation metres; nothing at 0): the same seed
+    // gives the same layout. Items move sideways by up to that much and keep their height above
+    // the ground; the spawn point moves by up to half of it. Neither lands over a gap, and the
+    // ground, obstacles and zones stay where they are.
+    void varyLevel(uint64_t seed);
 
     // Replace a world's static geometry with this terrain.
     void instantiate(PhysicsWorld& world) const;

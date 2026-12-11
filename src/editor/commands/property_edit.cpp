@@ -92,6 +92,10 @@ void Editor::commitPropertyEdit(const std::string& fieldName, const std::string&
         if (auto* p = design.findPart(itemId); p && !name.empty()) p->name = name;
         return;
     }
+    if (fieldName == "tLevelName" || fieldName == "tLevelBrief") {
+        _terrainEditor.setLevelText(fieldName, trimmed(value));
+        return;
+    }
     // Selected controller (subsystem) page: name, skill names, hold time, signals.
     if (fieldName == "subName" || fieldName == "subHold" || fieldName == "subSignals" ||
         fieldName.rfind("skillName:", 0) == 0) {

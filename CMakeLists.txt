@@ -30,10 +30,14 @@ set(SOURCES
   src/app/check_design.cpp
   src/app/bench_sessions.cpp
   src/app/run_headless.cpp
+  src/app/run_attempt.cpp
   src/app/run_editor.cpp
   src/mech_math.cpp
   src/util/mini_json.cpp
   src/util/key_names.cpp
+  src/util/profile.cpp
+  src/game/level_catalog.cpp
+  src/game/progress.cpp
   src/util/thread_pool.cpp
   src/util/png_writer.cpp
   src/util/png_decode.cpp
@@ -44,15 +48,20 @@ set(SOURCES
   src/evolution/neat/kmeans_speciation.cpp
   src/evolution/neat/genetic_algorithm.cpp
   src/robot/robot.cpp
+  src/robot/part_catalog.cpp
   src/robot/robot_brain.cpp
   src/robot/controller_layout.cpp
   src/robot/input_layout.cpp
   src/terrain/terrain.cpp
   src/terrain/terrain_generator.cpp
+  src/terrain/level_data.cpp
+  src/terrain/level_check.cpp
+  src/terrain/level_progress.cpp
   src/render/renderer.cpp
   src/render/terrain_renderer.cpp
   src/render/robot_painter.cpp
   src/render/tileset.cpp
+  src/render/sprite.cpp
   src/render/render_settings.cpp
   src/sim/simulation_runner.cpp
   src/sim/champion_replay.cpp
@@ -69,6 +78,7 @@ set(SOURCES
   src/editor/commands/property_fields.cpp
   src/editor/commands/actions.cpp
   src/editor/debug/screenshot_driver.cpp
+  src/editor/shell/game_shell.cpp
   src/editor/canvas/canvas_tools.cpp
   src/editor/training/slot_controller.cpp
   src/editor/training/test_drive.cpp
@@ -79,6 +89,7 @@ set(SOURCES
   src/editor/editor_render.cpp
   src/editor/training/preview_window.cpp
   src/editor/terrain/terrain_editor.cpp
+  src/editor/terrain/terrain_edit_tools.cpp
   src/editor/document/design_history.cpp
   src/editor/ui/ui_widgets.cpp
   src/editor/ui/text_edit.cpp
@@ -153,4 +164,24 @@ add_custom_command(TARGET neuralmech POST_BUILD
           -DDST=$<TARGET_FILE_DIR:neuralmech>/examples -P ${CMAKE_SOURCE_DIR}/cmake/copy_newer.cmake
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           "${CMAKE_SOURCE_DIR}/gfx" "$<TARGET_FILE_DIR:neuralmech>/gfx"
-  COMMENT "Copying examples/ and gfx/ to binary dir")
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+          "${CMAKE_SOURCE_DIR}/levels" "$<TARGET_FILE_DIR:neuralmech>/levels"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+          "${CMAKE_SOURCE_DIR}/parts" "$<TARGET_FILE_DIR:neuralmech>/parts"
+  COMMENT "Copying examples/, gfx/, levels/ and parts/ to binary dir")
+
+# Art tool, not part of the game: draws the placeholder part sprites into gfx/parts (see tools/gen_part_sprites.cpp).
+#   cmake --build --preset windows-debug --target gen_part_sprites && <build dir>/gen_part_sprites gfx/parts
+add_executable(gen_part_sprites EXCLUDE_FROM_ALL tools/gen_part_sprites.cpp src/util/png_writer.cpp)
+target_include_directories(gen_part_sprites PRIVATE src)
+if(WIN32)
+  target_compile_definitions(gen_part_sprites PRIVATE _USE_MATH_DEFINES NOMINMAX)
+endif()
+
+# Art tool, not part of the game: draws the biome atlases and their descriptors into gfx (see tools/gen_biome_tilesets.cpp).
+#   cmake --build --preset windows-debug --target gen_biome_tilesets && <build dir>/gen_biome_tilesets gfx
+add_executable(gen_biome_tilesets EXCLUDE_FROM_ALL tools/gen_biome_tilesets.cpp src/util/png_writer.cpp)
+target_include_directories(gen_biome_tilesets PRIVATE src)
+if(WIN32)
+  target_compile_definitions(gen_biome_tilesets PRIVATE _USE_MATH_DEFINES NOMINMAX)
+endif()

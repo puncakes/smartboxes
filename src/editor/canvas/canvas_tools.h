@@ -22,7 +22,10 @@ public:
     // ---- Active tool ----
     Tool tool = Tool::Select;
     int jointFirstBody = -1;  // AddJoint: the first part clicked (-1 = none yet)
-    std::string presetId;  // library preset placed by Tool::PlacePreset ("preset_tail", ...)
+    std::string presetId;  // catalog entry placed by Tool::PlacePreset (robot/part_catalog.h; its file stem)
+    // Places catalog entry `id` as a click at worldPos would: mounted on the part there (the click snaps
+    // to a socket nearby), a root freely or onto the part under it. False (with a toast) if refused.
+    bool placeCatalog(const std::string& id, Vec2 worldPos);
     void setTool(Tool t) {
         tool = t;
         jointFirstBody = -1;

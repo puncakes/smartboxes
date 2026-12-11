@@ -24,6 +24,8 @@ PartMaterial partMaterialFromName(const std::string& s);
 // Friction, restitution and density (kg/m^2) of a preset (Custom returns false).
 bool partMaterialValues(PartMaterial m, double& friction, double& restitution, double& density);
 
+constexpr double kPartHpBase = 20.0, kPartHpPerKg = 20.0;  // automatic part hit points
+
 struct DesignPart {
     int id = -1;
     // Capsule: width = full length (caps included), height = diameter.
@@ -40,8 +42,19 @@ struct DesignPart {
     std::string name;
     PartMaterial material = PartMaterial::Custom;
     std::vector<Vec2> verts;  // Polygon only
+    // Hit points on levels with enemies; 0 = automatic from the mass (see hitPoints()). A part at 0
+    // falls off (its joints break); the chest (parts[0]) at 0 loses the level.
+    double hp = 0.0;
+    double hitPoints() const { return hp > 0.0 ? hp : kPartHpBase + kPartHpPerKg * mass; }
+    // Looks only (never physics, layouts or hashes). `art`: sprite gfx/parts/<art>.png stretched over the
+    // shape's box (artSize()); "" = the flat shape. `sockets`: part-local points where catalog parts
+    // snap on (see robot/part_catalog.h). Both are written to the design JSON only when set.
+    std::string art;
+    std::vector<Vec2> sockets;
+    Vec2 artSize() const { return shape == Circle ? Vec2(2.0 * radius, 2.0 * radius) : Vec2(width, height); }
 
     bool contains(Vec2 worldPoint) const;
+
     double area() const;
     // Radius of the smallest circle around pos containing the shape.
     double boundRadius() const;
@@ -115,10 +128,15 @@ struct DesignThruster {
     double maxForce = 12.0;
     // Continuous: output = throttle. Impulse: output > 0 fires `impulse` (N*s)
     // once, then waits `cooldown` seconds (a jump actuator).
-    enum class Mode { Continuous, Impulse };
+    // Gun: output > 0 fires one shot along the nozzle (a ray: the first enemy on it within `range`
+    // takes `damage`, terrain stops it), kicks the part back with `impulse`, then waits `cooldown`.
+    enum class Mode { Continuous, Impulse, Gun };
     Mode mode = Mode::Continuous;
     double impulse = 4.0;
     double cooldown = 1.0;
+    double damage = 10.0;  // Gun: hit points per shot
+    double range = 8.0;  // Gun: metres
+    bool fires() const { return mode != Mode::Continuous; }  // impulse or gun: fire + cooldown
     // Gimbal: extra output steers the nozzle +-gimbalRange (rad). 0 = fixed.
     double gimbalRange = 0.0;
 };
@@ -161,6 +179,8 @@ struct DesignRaySensor {
     bool worldAligned = true;  // true: gimballed (angle is in world frame); false: rotates with host
     // Two extra inputs per ray: hit is an obstacle / hit is past the finish line.
     bool senseHitType = false;
+    // The rays also stop at enemies, plus one extra input per ray: the hit is an enemy.
+    bool senseEnemy = false;
 
     // World direction angle of ray i given the host's world angle.
     double rayAngle(int i, double hostAngle) const {
@@ -190,6 +210,7 @@ struct BrainConfig {
     bool clockEvolve = false;  // extra output scales the clock rate in [0.5, 2]
     int memoryCells = 0;  // outputs fed back as inputs next step
     bool goalCompass = false;  // sin/cos to the finish line + distance
+    bool enemyCompass = false;  // sin/cos to the nearest enemy alive + distance (0, 0, 1 without one)
     bool energyEnabled = false;
     double energyCapacity = 200.0;  // J
     double energyRegen = 5.0;  // J/s
@@ -391,7 +412,7 @@ public:
 
     // Copy/paste: a fragment holding `partIds`, the joints between them and the
     // attachments hosted on them. pasteFragment() adds a fragment with fresh ids,
-    // moved by `offset`; returns the new part ids in fragment order.
+    // moved by `offset` (names get a "_copy" suffix); returns the new part ids in fragment order.
     RobotDesign copyParts(const std::vector<int>& partIds) const;
     std::vector<int> pasteFragment(const RobotDesign& frag, Vec2 offset);
 
@@ -402,10 +423,12 @@ public:
     bool setJointBody(int jointId, bool bodyA, int newBody);  // refuses the other body's id
     bool swapJointBodies(int jointId);
 
-    // Insert a ready-made fragment attached to part `hostId` at world point `at`.
-    // Returns the id of the first new part (or -1).
-    enum class Preset { Tail, WheelPair, PistonLeg, SpringFoot };
-    int insertPreset(Preset p, int hostId, Vec2 at);
+    // Adds a fragment whose part `fragHostId` stands for an existing part: that part is not copied,
+    // and the fragment's joints and attachments on it go to `hostId` instead (a catalog part with its
+    // mount, see robot/part_catalog.h). The fragment is turned by `turn` (rad) about `pivot` (fragment
+    // coordinates) and then moved by `offset`. Names are kept. Returns the new part ids.
+    std::vector<int> attachFragment(const RobotDesign& frag, int fragHostId, int hostId, Vec2 offset,
+                                    Vec2 pivot = Vec2(0, 0), double turn = 0.0);
 
     // Subsystems. Id 0 is main. subsystemOf() returns the owning subsystem id
     // (0 if unclaimed); assignToSubsystem() moves an item (0 = back to main).

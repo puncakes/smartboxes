@@ -36,16 +36,15 @@ void chunk(std::vector<uint8_t>& out, const char* type, const std::vector<uint8_
     put32(out, crc32(td.data(), td.size()) ^ 0xFFFFFFFFu);
 }
 
-}  // namespace
-
-bool writePngRgb(const std::string& path, int w, int h, const std::vector<uint8_t>& rgb) {
-    if (w <= 0 || h <= 0 || rgb.size() < (size_t)w * h * 3) return false;
+// `ch` bytes per pixel: 3 = RGB, 4 = RGBA.
+bool writePng(const std::string& path, int w, int h, const std::vector<uint8_t>& rgb, int ch) {
+    if (w <= 0 || h <= 0 || rgb.size() < (size_t)w * h * ch) return false;
     // Raw scanlines with filter byte 0.
     std::vector<uint8_t> raw;
-    raw.reserve((size_t)(w * 3 + 1) * h);
+    raw.reserve((size_t)(w * ch + 1) * h);
     for (int y = 0; y < h; ++y) {
         raw.push_back(0);
-        raw.insert(raw.end(), rgb.begin() + (size_t)y * w * 3, rgb.begin() + (size_t)(y + 1) * w * 3);
+        raw.insert(raw.end(), rgb.begin() + (size_t)y * w * ch, rgb.begin() + (size_t)(y + 1) * w * ch);
     }
     // zlib stream with stored (uncompressed) deflate blocks.
     std::vector<uint8_t> z = {0x78, 0x01};
@@ -72,7 +71,7 @@ bool writePngRgb(const std::string& path, int w, int h, const std::vector<uint8_
     std::vector<uint8_t> ihdr;
     put32(ihdr, (uint32_t)w);
     put32(ihdr, (uint32_t)h);
-    ihdr.insert(ihdr.end(), {8, 2, 0, 0, 0});  // 8-bit, RGB
+    ihdr.insert(ihdr.end(), {8, (uint8_t)(ch == 4 ? 6 : 2), 0, 0, 0});  // 8-bit, RGB / RGBA
     chunk(out, "IHDR", ihdr);
     chunk(out, "IDAT", z);
     chunk(out, "IEND", {});
@@ -81,6 +80,16 @@ bool writePngRgb(const std::string& path, int w, int h, const std::vector<uint8_
     if (!f) return false;
     f.write((const char*)out.data(), (std::streamsize)out.size());
     return f.good();
+}
+
+}  // namespace
+
+bool writePngRgb(const std::string& path, int w, int h, const std::vector<uint8_t>& rgb) {
+    return writePng(path, w, h, rgb, 3);
+}
+
+bool writePngRgba(const std::string& path, int w, int h, const std::vector<uint8_t>& rgba) {
+    return writePng(path, w, h, rgba, 4);
 }
 
 }  // namespace mech

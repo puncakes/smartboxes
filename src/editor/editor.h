@@ -22,6 +22,7 @@
 #include "editor/canvas/part_manipulator.h"
 #include "editor/canvas/selection.h"
 #include "editor/debug/screenshot_driver.h"
+#include "editor/shell/game_shell.h"
 #include "editor/document/design_document.h"
 #include "editor/terrain/terrain_editor.h"
 #include "editor/training/preview_window.h"
@@ -191,11 +192,27 @@ public:
     bool uiModalOpen() const;
     // Short status-bar message (e.g. "Copied 3 parts"), shown for a few seconds.
     void showToast(const std::string& msg);
+    const std::string& networkFile() const { return _networkFile; }  // last network saved / loaded ("" = none)
     std::string toast() const;
+
+    // UI pass: objectives checklist + attempt result banner of the watched robot, inside `area`
+    // (UI px). `hint` is the banner's last line (what the keys do on this screen).
+    void drawLevelHud(const UIRect& area, const std::string& hint);
+    int windowWidth() const { return _winW; }
+
+    // ---- Game shell ----
+    GameShell& shell() { return _shell; }
+    const GameShell& shell() const { return _shell; }
 
     // ---- Screenshot aids (--screenshot-*) ----
     void debugShowTab(RightTab t) { _uiManager.showTab(t); }
     void debugOpenMenu(OpenMenu m) { _uiManager.setOpenMenu(m); }
+    // --screenshot-camera: the canvas looks at (x, y) and shows halfH metres above and below it.
+    void debugSetView(double x, double y, double halfH) {
+        _cam.x = x;
+        _cam.y = y;
+        _cam.halfH = std::max(0.2, halfH);
+    }
     void debugOpenParentChooser() { _tools.parentChooser = _sel.type == SelType::Joint ? "A" : "host"; }
     void debugHoldLeftMouse() { _leftDown = true; }  // keep drag indicators visible
 
@@ -220,6 +237,7 @@ private:
     TestDrive _testDrive;
     PreviewWindow _preview;
     ScreenshotDriver _shot;
+    GameShell _shell;
 
     // Window and mouse
     int _winW = 1000, _winH = 700;
@@ -233,7 +251,7 @@ private:
     Vec2 _selectStartScreen, _selectEndScreen;
 
     // Files, prompts and status
-    std::string _networkFile;  // last network saved / loaded (design link)
+    std::string _networkFile;  // last network saved / loaded (design link); see networkFile()
     enum class PendingAction { None, Quit, New, Load };
     PendingAction _pending = PendingAction::None;  // waiting for the unsaved-changes prompt
     std::string _toast;

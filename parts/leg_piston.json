@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "name": "Piston Leg",
+  "catCategory": "Legs",
+  "catAbout": "Servo hip, telescoping foot",
+  "parts": [
+    {"id":0, "name":"@host", "shape":"box", "x":0, "y":0, "angle":0, "w":0.6, "h":0.6, "mass":1, "friction":0.6, "restitution":0.1},
+    {"id":1, "name":"PistonLeg", "shape":"box", "x":0, "y":-0.28, "angle":0, "w":0.12, "h":0.6, "mass":0.5, "friction":0.6, "restitution":0.1, "art":"piston_leg"},
+    {"id":2, "name":"Foot", "shape":"capsule", "x":0, "y":-0.64, "angle":0, "w":0.36, "h":0.12, "mass":0.3, "friction":1.2, "restitution":0.2, "art":"foot"}
+  ],
+  "joints": [
+    {"id":0, "bodyA":0, "bodyB":1, "ax":0, "ay":0, "maxForce":60, "maxSpeed":8, "enabled":1, "limit":1, "lower":-0.8, "upper":0.8, "control":"Servo", "servoGain":10},
+    {"id":1, "bodyA":1, "bodyB":2, "ax":0, "ay":-0.6, "maxForce":80, "maxSpeed":3, "enabled":1, "limit":1, "lower":-1.2, "upper":1.2, "type":"Piston", "axis":1.5708, "lowerT":-0.15, "upperT":0.15}
+  ],
+  "thrusters": [],
+  "sensors": [
+    {"type":"contact", "id":0, "body":2, "offX":0, "offY":-0.03, "r":0.1}
+  ]
+}

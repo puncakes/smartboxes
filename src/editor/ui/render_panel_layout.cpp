@@ -91,6 +91,8 @@ RenderPanelLayout RenderPanelLayout::build(const LayoutMetrics& lm, const Render
     }
     if (header(Bodies, "Bodies")) {
         cycle("colorMode", "Color", RenderSettings::colorModeName(s.colorMode));
+        checkbox("partArt", "Part art", s.partArt);
+        checkbox("partArt", "Part art", s.partArt);
         checkbox("outlines", "Outlines", s.outlines);
         if (s.outlines) slider("outlineThk", "Outline width", s.outlineThickness, 0.5, 4.0, 1);
         y -= lm.gapXS();

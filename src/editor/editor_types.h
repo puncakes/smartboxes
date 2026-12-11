@@ -20,6 +20,7 @@ enum class Tool {
     AddWheel,
     AddScanner,
     AddJumpPad,
+    AddGun,
     PlacePreset
 };
 

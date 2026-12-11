@@ -25,7 +25,7 @@ void ChampionReplay::rebuild(const SimulationRunner& runner) {
     _robot->setNetwork(runner.champion()->clone());
     _robot->setBrain(runner.brainTemplate());
     _robot->buildFromDesignOffset(_world, runner.design(), runner.terrain().spawnOffset(runner.design()), 0, 0,
-                                  runner.terrain().finishX);
+                                  &runner.terrain());
     _robot->setEpisode(runner.config().fitness, runner.config().duration);  // hands-off delays, as trained
     _seenVersion = runner.championVersion();
     _t = 0.0;

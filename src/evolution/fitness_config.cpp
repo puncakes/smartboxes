@@ -87,6 +87,30 @@ const std::vector<FitnessTermInfo>& fitnessTermCatalog() {
          "Robot dies (score freezes) once its chest stays within param m of one spot for param 2 seconds. "
          "1 once dead; use a negative weight, or 0 to just stop idle robots.",
          "Survival", true, "min move (m)", -2.0, 0.05, "window (s)", 2.0},
+        {FitnessTermType::ObjectiveProgress, "objective_progress", "Objective Progress", "[0,1]",
+         "How far through the course's objectives the robot got: completed objectives plus progress on the current "
+         "one (closeness to its zone or to the nearest item, items so far, time served). Items collected / total on "
+         "a course without objectives. 0 on a plain terrain.",
+         "Level", false, "", 10.0, 0.0},
+        {FitnessTermType::ItemsCollected, "items_collected", "Items Collected", "count",
+         "Collectible items picked up (any part of the robot touching one collects it).", "Level", false, "", 1.0,
+         0.0},
+        {FitnessTermType::LevelComplete, "level_complete", "Level Complete", "[0,2]",
+         "1 for completing every required objective, plus the fraction of the episode left when it happened.",
+         "Level", false, "", 5.0, 0.0},
+        {FitnessTermType::LevelFailed, "level_failed", "Level Failed", "0/1",
+         "1 if the robot lost: fell off the course, entered a hazard zone or ran out of the level's time limit. Use "
+         "a negative weight.",
+         "Level", false, "", -3.0, 0.0},
+        {FitnessTermType::DamageDealt, "damage_dealt", "Damage Dealt", "[0,1]",
+         "Share of the course's enemy hit points the robot shot off (guns only: assists never count in training). "
+         "The dense reward for learning to aim and fire.",
+         "Level", false, "", 5.0, 0.0},
+        {FitnessTermType::EnemiesDestroyed, "enemies_destroyed", "Enemies Destroyed", "count",
+         "Enemies the robot destroyed.", "Level", false, "", 2.0, 0.0},
+        {FitnessTermType::DamageTaken, "damage_taken", "Damage Taken", "[0,1]",
+         "Share of the robot's own hit points (all parts) lost to enemy fire. Use a negative weight.", "Level",
+         false, "", -3.0, 0.0},
     };
     return cat;
 }
@@ -196,12 +220,27 @@ void FitnessConfig::accumulate(FitnessStats& s, const FitnessSample& in) const {
     // Chest height relative to the ground under it (legacy absolute y on flat ground).
     const double relY = in.chestPos.y - s.groundOffset;
 
+    const bool wasDead = isDead(s);
     if (!s.fallen && (relY < fallHeight() || in.belowKill)) {
         s.fallen = true;
         s.fallTime = s.time;
     }
 
     updateIdleDeath(s, in);
+
+    // Level: progress counts up to the step that kills the robot; an outcome freezes the score.
+    if (!wasDead) {
+        s.levelProgress = std::max(s.levelProgress, in.levelProgress);
+        s.itemsCollected = std::max(s.itemsCollected, in.itemsCollected);
+        s.damageDealt = std::max(s.damageDealt, in.damageDealt);
+        s.damageTaken = std::max(s.damageTaken, in.damageTaken);
+        s.enemiesDestroyed = std::max(s.enemiesDestroyed, in.enemiesDestroyed);
+        if (in.levelWon || in.levelLost) {
+            s.levelWon = in.levelWon;
+            s.levelLost = in.levelLost;
+            s.levelEndTime = s.time;
+        }
+    }
 
     const double target = targetSpeed();
     if (isDead(s)) {
@@ -290,6 +329,14 @@ double FitnessConfig::termValue(const FitnessTerm& t, const FitnessStats& s) {
         case FitnessTermType::GripTime: return s.gripSteps / n;
         case FitnessTermType::GoalProximity: return s.sumGoalProx / n;
         case FitnessTermType::Drift: return s.sumDrift / n;
+        case FitnessTermType::ObjectiveProgress: return s.levelProgress;
+        case FitnessTermType::ItemsCollected: return (double)s.itemsCollected;
+        case FitnessTermType::LevelComplete:
+            return s.levelWon ? 1.0 + std::max(0.0, s.time - s.levelEndTime) / time : 0.0;
+        case FitnessTermType::LevelFailed: return s.levelLost ? 1.0 : 0.0;
+        case FitnessTermType::DamageDealt: return s.damageDealt;
+        case FitnessTermType::EnemiesDestroyed: return (double)s.enemiesDestroyed;
+        case FitnessTermType::DamageTaken: return s.damageTaken;
     }
     return 0.0;
 }
@@ -427,7 +474,8 @@ bool FitnessConfig::loadFromFile(const std::string& path) {
 }
 
 const std::vector<std::string>& FitnessConfig::presetNames() {
-    static const std::vector<std::string> names = {"Walk 1m/s", "Efficient", "Jump", "Terrain", "Go To", "Default"};
+    static const std::vector<std::string> names = {"Walk 1m/s", "Efficient",  "Jump",   "Terrain",
+                                                   "Go To",     "Objectives", "Combat", "Default"};
     return names;
 }
 
@@ -473,6 +521,26 @@ FitnessConfig FitnessConfig::preset(const std::string& name) {
             {T::GoalProximity, true, 10.0, 0.0}, {T::Upright, true, 1.0, 0.0},
             {T::FallPenalty, true, -3.0, 0.3},   {T::ChestContact, true, -2.0, 0.0},
             {T::JointEffort, true, -0.1, 0.0},
+        };
+    } else if (name == "Objectives") {
+        // For courses with zones / items / objectives (hand-made, or generated with items / a goal
+        // zone): give the robot a goal compass so it can sense where the current objective is.
+        c.stopScoringOnFall = true;
+        c.terms = {
+            {T::ObjectiveProgress, true, 10.0, 0.0}, {T::LevelComplete, true, 5.0, 0.0},
+            {T::LevelFailed, true, -3.0, 0.0},       {T::Upright, true, 1.0, 0.0},
+            {T::FallPenalty, true, -3.0, 0.3},       {T::ChestContact, true, -2.0, 0.0},
+            {T::JointEffort, true, -0.1, 0.0},
+        };
+    } else if (name == "Combat") {
+        // For courses with enemies (generated with enemies=N, or hand-made): give the robot a gun, the
+        // enemy compass and / or rays that sense enemies. Objective Progress already follows a
+        // Destroy objective; Damage Dealt pays for every hit on the way there.
+        c.terms = {
+            {T::ObjectiveProgress, true, 10.0, 0.0}, {T::DamageDealt, true, 5.0, 0.0},
+            {T::EnemiesDestroyed, true, 2.0, 0.0},   {T::DamageTaken, true, -3.0, 0.0},
+            {T::LevelComplete, true, 5.0, 0.0},      {T::LevelFailed, true, -3.0, 0.0},
+            {T::Upright, true, 1.0, 0.0},            {T::JointEffort, true, -0.1, 0.0},
         };
     }
     return c;  // "Default": legacy Max Height x10

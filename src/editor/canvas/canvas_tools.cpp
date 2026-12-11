@@ -2,6 +2,7 @@
 // selected joint or attachment.
 #include "editor/canvas/canvas_tools.h"
 #include "editor/editor.h"
+#include "robot/part_catalog.h"
 #include <GLFW/glfw3.h>
 #include <cmath>
 #include <iostream>
@@ -153,7 +154,8 @@ void CanvasTools::applyTool(Vec2 worldPos) {
         case Tool::AddPiston:
         case Tool::AddWheel: jointToolClick(worldPos); break;
         case Tool::AddThruster:
-        case Tool::AddJumpPad: addThrusterAt(worldPos); break;
+        case Tool::AddJumpPad:
+        case Tool::AddGun: addThrusterAt(worldPos); break;
         case Tool::AddSensor: addSensorAt(worldPos); break;
         case Tool::AddRaySensor: addRaySensorAt(worldPos); break;
         case Tool::AddScanner: addScannerAt(worldPos); break;
@@ -239,6 +241,14 @@ void CanvasTools::addThrusterAt(Vec2 worldPos) {
             t->localDirection = Vec2(0, -1).rotated(-part->angle);
             t->mode = DesignThruster::Mode::Impulse;
         }
+    if (tool == Tool::AddGun)
+        if (auto* t = _design.findThruster(tid)) {
+            // Barrel points to the right in world space; a little recoil, a shot every 0.4 s.
+            t->localDirection = Vec2(1, 0).rotated(-part->angle);
+            t->mode = DesignThruster::Mode::Gun;
+            t->impulse = 0.3;
+            t->cooldown = 0.4;
+        }
     if (tid != -1) {
         _ed.select(SelType::Thruster, tid);
         std::cout << "Added thruster " << tid << " to body " << pid << "\n";
@@ -284,19 +294,42 @@ void CanvasTools::addScannerAt(Vec2 worldPos) {
     tool = Tool::Select;
 }
 
+// A catalog part needs a part under the click (or a socket near it); a miss keeps the tool active.
 void CanvasTools::placePresetAt(Vec2 worldPos) {
-    int pid = _design.pickPart(worldPos, 0.12);
-    if (pid == -1) return;
-    RobotDesign::Preset kind = RobotDesign::Preset::Tail;
-    if (presetId == "preset_wheels")
-        kind = RobotDesign::Preset::WheelPair;
-    else if (presetId == "preset_piston_leg")
-        kind = RobotDesign::Preset::PistonLeg;
-    else if (presetId == "preset_spring_foot")
-        kind = RobotDesign::Preset::SpringFoot;
-    int first = _design.insertPreset(kind, pid, worldPos);
-    if (first != -1) _ed.select(SelType::Part, first);
-    tool = Tool::Select;
+    if (placeCatalog(presetId, worldPos)) tool = Tool::Select;
+}
+
+bool CanvasTools::placeCatalog(const std::string& id, Vec2 worldPos) {
+    const CatalogEntry* e = findCatalogEntry(id);
+    if (!e || !e->problem.empty()) {
+        _ed.showToast("Catalog part '" + id + "': " + (e ? e->problem : std::string("not found")));
+        return false;
+    }
+    int host = _design.pickPart(worldPos, 0.12);
+    if (e->root()) {
+        // Onto a part: it becomes this core (joints and attachments stay). Elsewhere: a new, free part.
+        if (host != -1 && applyCatalogRoot(_design, *e, host)) {
+            _ed.select(SelType::Part, host);
+            _ed.showToast(e->label + ": replaced the part under the click");
+            return true;
+        }
+        const std::vector<int> ids = placeCatalogEntry(_design, *e, -1, worldPos);
+        if (ids.empty()) return false;
+        _ed.select(SelType::Part, ids.front());
+        return true;
+    }
+    Vec2 at = worldPos;
+    int socketPart = -1;
+    Vec2 socket;
+    if (nearestSocket(_design, worldPos, kSocketSnap, socketPart, socket)) {
+        host = socketPart;
+        at = socket;
+    }
+    if (host == -1) return false;
+    const std::vector<int> ids = placeCatalogEntry(_design, *e, host, at);
+    if (ids.empty()) return false;
+    _ed.select(SelType::Part, ids.front());
+    return true;
 }
 
 }  // namespace mech

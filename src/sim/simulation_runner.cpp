@@ -7,6 +7,7 @@
 #include <iostream>
 #include <algorithm>
 #include <cmath>
+#include <sstream>
 
 namespace mech {
 
@@ -165,7 +166,7 @@ double SimulationRunner::evaluateOn(PhysicsWorld& world, const INetwork& net, co
     Robot r(_inputCount, _outputCount);
     r.setNetwork(net.clone());
     r.setBrain(_brainTpl);
-    r.buildFromDesignOffset(world, _design, terrain.spawnOffset(_design), 0, 0, terrain.finishX);
+    r.buildFromDesignOffset(world, _design, terrain.spawnOffset(_design), 0, 0, &terrain);
     r.setEpisode(_config.fitness, _config.duration);
     const int steps = FitnessConfig::episodeSteps(_config.duration, _config.timeStep);
     for (int i = 0; i < steps; ++i) {
@@ -196,27 +197,27 @@ void SimulationRunner::rebuildFromGa() {
             Robot r(_inputCount, _outputCount);
             r.setNetwork(_strategy->networkAt(i).clone());
             r.setBrain(_brainTpl);
-            r.buildFromDesignOffset(*_worlds[s], _design, spawn, (int)i, (int)(i - _worldBegin[s]), _terrain.finishX);
+            r.buildFromDesignOffset(*_worlds[s], _design, spawn, (int)i, (int)(i - _worldBegin[s]), &_terrain);
             r.setEpisode(_config.fitness, _config.duration);
             _population.push_back(std::move(r));
         }
     }
 }
 
-void SimulationRunner::rebuildPlayback() {
+void SimulationRunner::rebuildPlayback(const Vec2* spawn) {
     resetWorlds(1);
     _worldBegin = {0, 1};
     _population.clear();
     Robot r(_inputCount, _outputCount);
     if (_playbackNet) r.setNetwork(_playbackNet->clone());  // test drive: no trainee
     r.setBrain(_brainTpl);
-    r.buildFromDesignOffset(*_worlds[0], _design, _terrain.spawnOffset(_design), 0, 0, _terrain.finishX);
+    r.buildFromDesignOffset(*_worlds[0], _design, spawn ? *spawn : _terrain.spawnOffset(_design), 0, 0, &_terrain);
     if (!_test) r.setEpisode(_config.fitness, _config.duration);  // a test drive has no episodes
     _population.push_back(std::move(r));
     if (_test) _population[0].controller().setOverrides(_overrides);
 }
 
-void SimulationRunner::startTest(const RobotDesign& design, const EvolutionConfig& cfg) {
+void SimulationRunner::startFrozen(const RobotDesign& design, const EvolutionConfig& cfg, bool attempt) {
     if (_running) stop();
     _config = cfg;
     _config.generations = 0;
@@ -225,6 +226,8 @@ void SimulationRunner::startTest(const RobotDesign& design, const EvolutionConfi
     _playbackNet.reset();
     _playback = true;
     _test = true;
+    _attempt = attempt;
+    _attemptResult = AttemptResult{};
     _overrides.clear();
     _running = true;
     _totalTime = 0.0;
@@ -232,8 +235,162 @@ void SimulationRunner::startTest(const RobotDesign& design, const EvolutionConfi
     _genTime = 0.0;
     _generation = 0;
     _history.clear();
+    if (attempt) beginAttemptRun();
     rebuildPlayback();
-    log() << "Test drive started (hotkeys pick the networks).\n";
+}
+
+// The level as this try plays it. Only items and the spawn point vary, never the ground, so the
+// worlds keep their terrain (no terrain version bump).
+void SimulationRunner::beginAttemptRun() {
+    _attemptResult = AttemptResult{};
+    std::fill(std::begin(_assistsUsed), std::end(_assistsUsed), 0);
+    _attemptHelp = AttemptHelp::None;
+    _attemptExtraTime = 0.0;
+    _assistLog.clear();
+    if (_pendingTerrain) {  // edited while the last try ran: this try plays the new level
+        _terrain = std::move(*_pendingTerrain);
+        _pendingTerrain.reset();
+        ++_terrainVersion;
+        _attemptBase.reset();
+    }
+    if (_attemptBase) _terrain = *_attemptBase;
+    if (_terrain.level.variation > 0.0) {
+        if (!_attemptBase) _attemptBase = std::make_unique<TerrainDesign>(_terrain);
+        _terrain.varyLevel(_attemptSeed);
+    }
+}
+
+void SimulationRunner::startTest(const RobotDesign& design, const EvolutionConfig& cfg) {
+    startFrozen(design, cfg, false);
+    if (_running) log() << "Test drive started (hotkeys pick the networks).\n";
+}
+
+void SimulationRunner::startAttempt(const RobotDesign& design, const EvolutionConfig& cfg, uint64_t seed) {
+    if (_running) stop();  // also applies a terrain that was waiting for the next generation
+    if (_terrain.level.requiredCount() == 0) {
+        _lastError = "Nothing to attempt: the terrain has no required objective";
+        std::cerr << "Cannot start: " << _lastError << "\n";
+        return;
+    }
+    _attemptSeed = seed;
+    startFrozen(design, cfg, true);
+    if (_running) log() << "Attempt started on " << _terrain.name << ".\n";
+}
+
+double SimulationRunner::attemptTimeLimit() const {
+    const double limit = _terrain.level.timeLimit > 0.0 ? _terrain.level.timeLimit : _config.duration;
+    return limit + _attemptExtraTime;
+}
+
+int SimulationRunner::assistsLeft(LevelAssist::Type type) const {
+    if (!_attempt || _terrain.level.control == LevelControl::Autonomous) return 0;
+    return std::max(0, _terrain.level.assistUses(type) - _assistsUsed[(int)type]);
+}
+
+bool SimulationRunner::useAssist(LevelAssist::Type type, Vec2 pos) {
+    _lastError.clear();
+    if (!_running || !_attempt || _attemptResult.finished || _population.empty())
+        _lastError = "No attempt is running";
+    else if (_terrain.level.control == LevelControl::Autonomous)
+        _lastError = "This level is autonomous: no assists";
+    else if (assistsLeft(type) <= 0)
+        _lastError = std::string("No '") + levelAssistLabel(type) + "' assist left";
+    if (!_lastError.empty()) return false;
+
+    LevelProgress& lp = _population[0].level();
+    switch (type) {
+        case LevelAssist::Type::Waypoint: lp.setWaypoint(pos); break;
+        case LevelAssist::Type::AirStrike: lp.airStrike(pos); break;
+        case LevelAssist::Type::ExtraTime:
+            lp.addTime(kAssistExtraSeconds);  // levels with a time limit
+            _attemptExtraTime += kAssistExtraSeconds;  // and those that end with the run duration
+            break;
+        case LevelAssist::Type::Recover: {
+            // A new robot at the last checkpoint (the spawn until one was reached, or when the
+            // checkpoint has no ground under it); what it achieved so far carries over.
+            const LevelProgress saved = lp;
+            const auto& zones = saved.level().zones;
+            const int cp = saved.lastCheckpoint();
+            double x = _terrain.spawnX;
+            if (cp >= 0 && cp < (int)zones.size() && _terrain.heightAt(zones[cp].pos.x) > _terrain.killY)
+                x = zones[cp].pos.x;
+            const Vec2 at = _terrain.spawnOffsetAt(_design, x);
+            rebuildPlayback(&at);
+            _population[0].level() = saved;
+            _population[0].restoreProps();  // crates stay where they were
+            break;
+        }
+    }
+    ++_assistsUsed[(int)type];
+    _attemptHelp = std::max(_attemptHelp, AttemptHelp::Assisted);
+    _assistLog.push_back(AssistEvent{_genTime, type, pos});
+    return true;
+}
+
+void SimulationRunner::noteAttemptPiloted() {
+    if (_attempt && !_attemptResult.finished) _attemptHelp = AttemptHelp::Piloted;
+}
+
+// One step of a judged attempt; records the result on the step that decides it.
+void SimulationRunner::stepAttempt() {
+    stepWorlds();
+    if (_population.empty()) return;
+    LevelProgress& lp = _population[0].level();
+    const bool running = lp.outcome() == LevelProgress::Outcome::Running;
+    // A level without a time limit of its own ends with the run duration.
+    if (running && lp.level().timeLimit <= 0.0 && _genTime >= _config.duration + _attemptExtraTime - 1e-9)
+        lp.timeOut();
+    if (lp.outcome() == LevelProgress::Outcome::Running) return;
+    AttemptResult& r = _attemptResult;
+    r.finished = true;
+    r.outcome = lp.outcome();
+    r.reason = lp.loseReason();
+    r.time = lp.time();
+    r.objectivesDone = lp.requiredDone();
+    r.objectivesRequired = lp.requiredTotal();
+    r.items = lp.itemsCollected();
+    r.itemsTotal = lp.itemsTotal();
+    r.enemies = lp.enemiesDestroyed();
+    r.enemiesTotal = lp.enemyCount();
+    r.crates = lp.cratesAlive();
+    r.cratesTotal = lp.level().crateCount();
+    r.hull = _population[0].hull();
+    const LevelData& lv = lp.level();
+    for (size_t i = 0; i < lv.objectives.size(); ++i)
+        if (lv.objectives[i].optional) {
+            ++r.bonusTotal;
+            if (lp.objectiveDone(i)) ++r.bonusDone;
+        }
+    r.help = _attemptHelp;
+    for (int n : _assistsUsed) r.assistsUsed += n;
+    r.parTime = lv.parTime;
+    r.seed = _attemptSeed;
+    r.stars = r.won() ? 1 + (r.unaided() ? 1 : 0) + (r.mastery() ? 1 : 0) : 0;
+    log() << "Attempt: " << r.summary() << "\n";
+}
+
+const char* attemptHelpName(AttemptHelp h) {
+    switch (h) {
+        case AttemptHelp::Assisted: return "assisted";
+        case AttemptHelp::Piloted: return "piloted";
+        case AttemptHelp::None: break;
+    }
+    return "none";
+}
+
+std::string AttemptResult::summary() const {
+    if (!finished) return "running";
+    std::ostringstream o;
+    o.precision(4);
+    if (outcome == LevelProgress::Outcome::Won)
+        o << "WON";
+    else
+        o << "LOST(" << loseReasonName(reason) << ")";
+    o << " time=" << time << " objectives=" << objectivesDone << "/" << objectivesRequired << " items=" << items
+      << "/" << itemsTotal << " stars=" << stars << " help=" << attemptHelpName(help);
+    if (enemiesTotal > 0) o << " enemies=" << enemies << "/" << enemiesTotal << " hull=" << hull;
+    if (cratesTotal > 0) o << " crates=" << crates << "/" << cratesTotal;
+    return o.str();
 }
 
 bool SimulationRunner::refreshTest(const RobotDesign& design) {
@@ -450,6 +607,10 @@ void SimulationRunner::stop() {
     _validationWorlds.clear();
     _worldTerrainVer.clear();
     _worldBegin.clear();
+    if (_attemptBase) {  // back to the level as authored
+        _terrain = std::move(*_attemptBase);
+        _attemptBase.reset();
+    }
     if (_pendingTerrain) {
         _terrain = std::move(*_pendingTerrain);
         _pendingTerrain.reset();
@@ -458,6 +619,8 @@ void SimulationRunner::stop() {
     _strategy.reset();
     _playback = false;
     _test = false;
+    _attempt = false;
+    _attemptResult = AttemptResult{};
     _overrides.clear();
     _playbackNet.reset();
     ++_championVersion;
@@ -472,6 +635,10 @@ void SimulationRunner::reset() {
     if (_test) {
         // Respawn only: the template (and its loaded files) and the keys stay.
         _totalTime = _genTime = 0.0;
+        if (_attempt) {  // an attempt starts over, on the next variation of the level
+            ++_attemptSeed;
+            beginAttemptRun();
+        }
         rebuildPlayback();
         return;
     }
@@ -525,9 +692,14 @@ bool SimulationRunner::stepBatch(int maxSteps) {
 
 bool SimulationRunner::step(double dt) {
     if (!_running) return false;
+    if (_attempt && _attemptResult.finished) return true;  // decided: the world stands still
 
     _totalTime += dt;
     _genTime += dt;
+    if (_attempt) {
+        stepAttempt();
+        return true;
+    }
     if (_test) {
         stepWorlds();
         return true;

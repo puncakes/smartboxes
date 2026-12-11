@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "name": "Sensor Dome",
+  "catCategory": "Heads",
+  "catAbout": "Scans the ground ahead",
+  "parts": [
+    {"id":0, "name":"@host", "shape":"box", "x":0, "y":0, "angle":0, "w":0.6, "h":0.6, "mass":1, "friction":0.6, "restitution":0.1},
+    {"id":1, "name":"SensorDome", "shape":"circle", "x":0, "y":0.17, "angle":0, "r":0.2, "mass":0.3, "friction":0.6, "restitution":0.1, "art":"dome_sensor"}
+  ],
+  "joints": [
+    {"id":0, "bodyA":0, "bodyB":1, "ax":0, "ay":0, "maxForce":60, "maxSpeed":8, "enabled":0, "limit":1, "lower":0, "upper":0, "control":"Passive", "springHz":0, "springDamping":0.7}
+  ],
+  "thrusters": [],
+  "sensors": [
+    {"type":"scanner", "id":0, "body":1, "offX":0, "offY":0, "count":5, "spacing":0.4, "ahead":0.3, "range":2}
+  ]
+}

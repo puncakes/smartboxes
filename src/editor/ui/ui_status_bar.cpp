@@ -1,4 +1,5 @@
 #include "editor/ui/ui_status_bar.h"
+#include "robot/part_catalog.h"
 #include "editor/ui/ui_widgets.h"
 #include "editor/ui/ui_text.h"
 #include "render/renderer.h"
@@ -16,7 +17,7 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
     if (editor.testDrive().capturingKey())
         mode = "PRESS A KEY - Esc cancels, Del removes";
     else if (editor.isSimRunning())
-        mode = runner->isTest() ? "TEST DRIVE" : runner->isPlayback() ? "PLAYBACK" : "SIMULATING";
+        mode = runner->isAttempt() ? "ATTEMPT" : runner->isTest() ? "TEST DRIVE" : runner->isPlayback() ? "PLAYBACK" : "SIMULATING";
     else if (editor.terrainEditor().editMode())
         mode = "TERRAIN";
     else if (!editor.tools().pickParentSlot.empty()) {
@@ -52,8 +53,12 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
             mode = "ADD THRUSTER";
         else if (t == Tool::AddJumpPad)
             mode = "ADD JUMP PAD";
-        else if (t == Tool::PlacePreset)
-            mode = "PLACE PRESET - click a part";
+        else if (t == Tool::AddGun)
+            mode = "ADD GUN";
+        else if (t == Tool::PlacePreset) {
+            const CatalogEntry* e = findCatalogEntry(editor.tools().presetId);
+            mode = e && e->root() ? "PLACE CORE" : "PLACE PART";
+        }
         else
             mode = "?";
     }
@@ -66,7 +71,11 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
     px += layout.wPct(150);
     SelType st = editor.selection().type;
     int sid = editor.selection().id;
-    if (st != SelType::None && st != SelType::MultiPart) {
+    if (editor.terrainEditor().editMode()) {  // terrain edit mode has its own selection
+        const std::string text = editor.terrainEditor().statusText();
+        ui::drawLabel(renderer, px, y, layout.fontTiny(), text,
+                      text == "No selection" ? Theme::MutedText : Color{0.95, 0.92, 0.55});
+    } else if (st != SelType::None && st != SelType::MultiPart) {
         std::string selStr;
         if (st == SelType::Part)
             selStr = "Selected Part #" + std::to_string(sid);

@@ -99,6 +99,10 @@ void RenderPanel::toggle(RenderSettings& s, const std::string& id) {
         if (i >= 0 && i < kRenderLayerCount) s.layers[i].visible = !s.layers[i].visible;
     } else if (id == "outlines")
         s.outlines = !s.outlines;
+    else if (id == "partArt")
+        s.partArt = !s.partArt;
+    else if (id == "partArt")
+        s.partArt = !s.partArt;
     else if (id == "trail")
         s.leaderTrail = !s.leaderTrail;
     else if (id == "vel")

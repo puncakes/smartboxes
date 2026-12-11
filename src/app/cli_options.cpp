@@ -21,8 +21,18 @@ CliAction parseCliOptions(int argc, char** argv, CliOptions& o) {
 
         // Flags without a value.
         if (arg == "--help" || arg == "-h") return CliAction::Help;
-        if (arg == "--editor" || arg == "-e") continue;  // the default mode
+        if (arg == "--editor" || arg == "-e") {  // straight to the workshop, past the main menu
+            o.startInWorkshop = true;
+            continue;
+        }
         if (arg == "--headless") {
+            o.headless = true;
+            continue;
+        }
+        if (arg == "--check-catalog") return CliAction::CheckCatalog;
+        if (arg == "--check-biomes") return CliAction::CheckBiomes;
+        if (arg == "--attempt") {
+            o.attempt = true;
             o.headless = true;
             continue;
         }
@@ -43,6 +53,10 @@ CliAction parseCliOptions(int argc, char** argv, CliOptions& o) {
             o.shot.run = true;
             continue;
         }
+        if (arg == "--screenshot-attempt") {
+            o.shot.attempt = true;
+            continue;
+        }
 
         // Flags with a value: is() consumes it, so at most one line below matches.
         if (i + 1 >= argc) continue;
@@ -55,6 +69,10 @@ CliAction parseCliOptions(int argc, char** argv, CliOptions& o) {
         if (is("--check-design")) {
             o.checkDesignPath = value;
             return CliAction::CheckDesign;
+        }
+        if (is("--check-level")) {
+            o.checkDesignPath = value;
+            return CliAction::CheckLevel;
         }
         // Mode and window
         if (is("--generations")) o.generations = std::stoi(value);
@@ -71,11 +89,19 @@ CliAction parseCliOptions(int argc, char** argv, CliOptions& o) {
         if (is("--load-network")) o.loadNetworkPath = value;
         if (is("--save-network")) o.saveNetworkPath = value;
         if (is("--train-target")) o.trainTargetSpec = value;
+        if (is("--attempt-seed")) {
+            o.attemptSeed = std::strtoull(value, nullptr, 10);
+            o.attemptSeedGiven = true;
+        }
+        if (is("--attempt-assists")) o.attemptAssists = value;
+        if (is("--profile")) o.profileDir = value;
+        if (is("--screenshot-screen")) o.shot.screen = value;
         if (is("--fitness")) o.fitnessPath = value;
         // Terrain
         if (is("--terrain")) o.terrainPath = value;
         if (is("--terrain-gen")) o.terrainGenSpec = value;
         if (is("--save-terrain")) o.saveTerrainPath = value;
+        if (is("--biome")) o.biome = value;
         if (is("--curriculum")) o.curriculumSpec = value;
         if (is("--validate-every")) cfg.env.validateEvery = std::max(1, std::stoi(value));
         // Training parameters
@@ -92,6 +118,9 @@ CliAction parseCliOptions(int argc, char** argv, CliOptions& o) {
         if (is("--screenshot")) o.shot.path = value;
         if (is("--screenshot-frames")) o.shot.frames = std::max(1, std::stoi(value));
         if (is("--screenshot-select")) o.shot.select = value;
+        if (is("--screenshot-edit")) o.shot.edit = value;
+        if (is("--screenshot-place")) o.shot.place = value;
+        if (is("--screenshot-camera")) o.shot.camera = value;
         if (is("--screenshot-tooltip")) o.shot.tooltip = value;
         if (is("--screenshot-tab")) o.shot.tab = value;
         if (is("--screenshot-menu")) o.shot.menu = value;
@@ -108,7 +137,9 @@ void printUsage() {
     std::cout << "NeuralMech CPP - NEAT Robot Evolution (OpenGL)\n"
               << "Usage: neuralmech [options]\n"
               << "  --headless       Run without a window (fast CPU training)\n"
-              << "  --editor, -e     Start in Robot Editor mode\n"
+              << "  (no mode flag)   The game: main menu, levels (levels/ and the profile's), workshop\n"
+              << "  --editor, -e     Start in the workshop (robot editor), past the main menu\n"
+              << "  --profile DIR    The player's folder: progress.json, levels/ (default: per-user app data)\n"
               << "  --generations N  Number of generations to train\n"
               << "  --strategy S     Evolution strategy: es/openai_es (default) or neat\n"
               << "  --lr V           ES learning rate (default 0.02)\n"
@@ -127,6 +158,19 @@ void printUsage() {
               << "  --terrain FILE   Terrain JSON (neuralmech-terrain); default: flat 40 m ground\n"
               << "  --terrain-gen S  Generate terrain, e.g. hills,seed=3,difficulty=0.4,length=40\n"
               << "                   types: flat hills stairs gaps rubble slope mixed\n"
+              << "  --biome NAME     Look of the terrain, whatever built it: a gfx/NAME_tileset.png (underground,\n"
+              << "                   desert, ...) or none (flat colours)\n"
+              << "                   items=N scatters N collectibles, goal=1 adds a goal zone, enemies=N scatters N\n"
+              << "                   practice targets, crates=N drops N crates to deliver to the end (each with its\n"
+              << "                   objective)\n"
+              << "  --attempt        Judged run, no training: the design's saved networks (--load-network F =\n"
+              << "                   the main / --train-target network) try the terrain's objectives once;\n"
+              << "                   prints WON or LOST(reason), exit code 0 = won, 1 = lost, 2 = could not start\n"
+              << "  --attempt-seed N Seed of the level's per-attempt variation (default 1; also the editor's\n"
+              << "                   first attempt, which otherwise picks one by the clock)\n"
+              << "  --attempt-assists LIST  Assists to spend in --attempt, e.g. \"1.5:waypoint:6:1,4:recover,5:extra_time\"\n"
+              << "                   (TIME:waypoint:X:Y | TIME:air_strike:X:Y | TIME:recover | TIME:extra_time,\n"
+              << "                   times in attempt seconds)\n"
               << "  --terrain-random New procedural terrain every generation (type/length from\n"
               << "                   --terrain-gen, default hills); champion picked on fixed\n"
               << "                   validation terrains\n"
@@ -137,6 +181,9 @@ void printUsage() {
               << "  --screenshot F   Editor: save a PNG of the window after N frames, then quit\n"
               << "  --screenshot-frames N  Frames before the screenshot (default 60)\n"
               << "  --screenshot-run Start a run before taking the screenshot\n"
+              << "  --screenshot-edit OPS  Terrain edit mode gestures, ';'-separated: select:REF add:REF\n"
+              << "                   grab:HANDLE:DX:DY place:WHAT:X:Y click:X:Y drag:X0:Y0:X1:Y1 move:X:Y key:NAME\n"
+              << "                   snap:STEP save:FILE (see AGENTS.md)\n"
               << "  --screenshot-select ID[:H:DX:DY]  Select part ID (and drag handle H by DX,DY); tID[:DX:DY] = "
                  "thruster;\n"
               << "                   jID[:DX:DY] = piston/wheel joint (drags its axis handle);\n"
@@ -151,9 +198,18 @@ void printUsage() {
                  "(session K) or -\n"
               << "  --screenshot-fitness P  Open the fitness editor; P = a preset to load first (Jump) or -\n"
               << "  --screenshot-menu M  Open top menu M: file | edit | simulate | view | terrain\n"
+              << "  --screenshot-screen S    Open a game screen: menu, levels, brief:L or play:L (L = level id or number)\n"
+              << "  --screenshot-attempt     Attempt the terrain's level (Simulate > Attempt Level) before the screenshot\n"
               << "  --screenshot-test K1,K2  Start a test drive and press those test keys at evenly spaced frames\n"
               << "  --check-design F Print the design's network inputs/outputs (stderr) and its\n"
               << "                   re-saved JSON (stdout), then exit\n"
+              << "  --screenshot-place OPS  Place catalog parts first, ';'-separated: ID:X:Y (a click at X,Y with\n"
+              << "                   that part armed), clear (empty design), save:FILE, find:TEXT (library filter), arm:ID\n"
+              << "  --screenshot-camera X:Y:H  Canvas looks at X,Y and shows H metres above and below it\n"
+              << "  --check-catalog  List the part catalog (parts/*.json): cost, parts, art files; exit 1 on a problem\n"
+              << "  --check-biomes   List the biomes (gfx/*_tileset.png + *_biome.json): sky, layers, decor; exit 1 on a problem\n"
+              << "  --check-level F  Print what is wrong with a terrain file's level and whether its author\n"
+              << "                   has won it (verified), then exit (0 fine, 1 a problem)\n"
               << "  --fitness FILE   Fitness config JSON for --headless (default: max height x10)\n"
               << "  --duration S     Episode length in seconds (default 7)\n"
               << "  --population N   Population size for --headless (default 150)\n"

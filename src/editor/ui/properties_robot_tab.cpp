@@ -1,5 +1,6 @@
 // Robot tab: the overview when nothing is selected, and the page of the selected item.
 #include "editor/ui/properties_builder.h"
+#include "robot/part_catalog.h"
 
 namespace mech {
 namespace props {
@@ -39,6 +40,14 @@ void Builder::robotOverview() {
     label("File: " + editor.displayFilename() + (editor.isDirty() ? " *" : ""), lm.fontSmall(), Theme::CaptionText);
     curY -= lm.gapL();
     if (!design) return;
+    // What the robot costs to build (robot/part_catalog.h: designCost), against the course's budget if it has one.
+    {
+        const int cost = (int)designCost(*design), budget = editor.activeTerrain().level.budget;
+        const bool over = budget > 0 && cost > budget;
+        label("Cost: " + std::to_string(cost) + (budget > 0 ? " / budget " + std::to_string(budget) : std::string()),
+              lm.fontSmall(), over ? Color{1.0, 0.45, 0.35} : Color{0.86, 0.74, 0.38});
+        curY -= lm.gapL();
+    }
     structureTree();
     curY -= lm.gapXS();
     brainSection();
@@ -72,7 +81,9 @@ void Builder::structureTree() {
         for (auto& t : design->thrusters)
             if (t.body == pid)
                 addTreeRow(depth + 1, t.id, SelType::Thruster,
-                           t.mode == DesignThruster::Mode::Impulse ? "Jump pad" : "Thruster");
+                           t.mode == DesignThruster::Mode::Gun       ? "Gun"
+                           : t.mode == DesignThruster::Mode::Impulse ? "Jump pad"
+                                                                     : "Thruster");
         for (auto& s : design->sensors)
             if (s.body == pid)
                 addTreeRow(depth + 1, s.id, SelType::Sensor,
@@ -106,6 +117,7 @@ void Builder::brainSection() {
     }
     fieldRow(b, "brainMemory");
     actButton("goalCompass", b.goalCompass ? "Goal compass: On" : "Goal compass: Off");
+    actButton("enemyCompass", b.enemyCompass ? "Enemy compass: On" : "Enemy compass: Off");
     actButton("energy", b.energyEnabled ? "Energy budget: On" : "Energy budget: Off");
     if (b.energyEnabled) {
         fieldRow(b, "brainEnergyCap");
@@ -113,7 +125,8 @@ void Builder::brainSection() {
         fieldRow(b, "brainThrustEnergy");
         note("Empty battery stops motors/thrust.");
     }
-    ioNote(2 * b.clockCount + b.memoryCells + (b.goalCompass ? 3 : 0) + (b.energyEnabled ? 1 : 0),
+    ioNote(2 * b.clockCount + b.memoryCells + (b.goalCompass ? 3 : 0) + (b.enemyCompass ? 3 : 0) +
+               (b.energyEnabled ? 1 : 0),
            b.memoryCells + (b.clockCount > 0 && b.clockEvolve ? 1 : 0));
 }
 
@@ -132,6 +145,7 @@ void Builder::partProps() {
         StaticText{kShapeName[p->shape], out.px + lm.wPct(100), curY, lm.fontBody(), Color{0.9, 0.92, 0.95}});
     sideButton("act:shapeCycle", "Next");
     curY -= lm.gapL();
+    actButton("artCycle", "Art: " + (p->art.empty() ? std::string("none") : p->art));
 
     subheadRule("Transform");
     fieldRow(*p, "partPosX", p->id);
@@ -145,7 +159,8 @@ void Builder::partProps() {
     sideButton("act:autoMass", "Auto");
     curY -= lm.gapL();
     fieldRow(*p, "partFriction", p->id);
-    field(*p, "partRestitution", p->id);
+    fieldRow(*p, "partRestitution", p->id);
+    field(*p, "partHp", p->id);
     curY -= lm.gapXL();
 
     subheadRule("Size");
@@ -257,8 +272,9 @@ void Builder::jointProps() {
 void Builder::thrusterProps() {
     auto* t = design ? design->findThruster(editor.selection().id) : nullptr;
     if (!t) return;
-    crumb("Robot > Thruster");
-    title("Thruster #" + std::to_string(t->id));
+    const bool gun = t->mode == DesignThruster::Mode::Gun;
+    crumb(gun ? "Robot > Gun" : "Robot > Thruster");
+    title(std::string(gun ? "Gun #" : "Thruster #") + std::to_string(t->id));
     divider();
     controllerRow();
     parentRow("host", "Parent:", t->body, -1);
@@ -272,18 +288,22 @@ void Builder::thrusterProps() {
     fieldRow(*t, "thrusterDirX", t->id);
     field(*t, "thrusterDirY", t->id);
     curY -= lm.gapXL();
-    fieldRow(*t, "thrusterMaxForce", t->id);
+    if (!gun) fieldRow(*t, "thrusterMaxForce", t->id);
     const bool impulse = t->mode == DesignThruster::Mode::Impulse;
-    actButton("thrusterMode", impulse ? "Mode: Jump (impulse)" : "Mode: Continuous");
-    if (impulse) {
+    actButton("thrusterMode", gun ? "Mode: Gun" : impulse ? "Mode: Jump (impulse)" : "Mode: Continuous");
+    if (gun) {
+        fieldRow(*t, "gunDamage", t->id);
+        fieldRow(*t, "gunRange", t->id);
+    }
+    if (t->fires()) {
         fieldRow(*t, "thrusterImpulse", t->id);
         fieldRow(*t, "thrusterCooldown", t->id);
-        note("Fires when output > 0 and ready.");
+        note(gun ? "Shoots along the arrow when output > 0." : "Fires when output > 0 and ready.");
         curY -= lm.gapS();
     }
     fieldRow(*t, "thrusterGimbalDeg", t->id);
-    note("> 0 adds a steering output.");
-    ioNote(1, 1 + (t->gimbalRange > 0 ? 1 : 0));
+    note(gun ? "> 0 adds an aiming output." : "> 0 adds a steering output.");
+    ioNote(gun ? 2 : 1, 1 + (t->gimbalRange > 0 ? 1 : 0));
     curY -= lm.gapS();
     label("Drag thruster point to move", lm.fontTiny(), Theme::MutedText);
     curY -= lm.gapL();
@@ -347,7 +367,8 @@ void Builder::raySensorProps() {
     fieldRow(*s, "rayRange", s->id);
     fullButton("rayWorldToggle", s->worldAligned ? "Mount: Gimballed (level)" : "Mount: Body (rotates)");
     actButton("rayHitType", s->senseHitType ? "Hit types: On (+2/ray)" : "Hit types: Off");
-    ioNote(s->count * (s->senseHitType ? 3 : 1), 0);
+    actButton("rayEnemy", s->senseEnemy ? "Enemies: On (+1/ray)" : "Enemies: Off");
+    ioNote(s->count * (1 + (s->senseHitType ? 2 : 0) + (s->senseEnemy ? 1 : 0)), 0);
     label("0 deg = forward, -90 = down. Each ray is", lm.fontTiny(), Theme::MutedText);
     curY -= lm.gapM();
     label("one network input (1 = touching).", lm.fontTiny(), Theme::MutedText);

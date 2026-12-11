@@ -28,7 +28,23 @@ const char* buttonHelp(const std::string& id) {
         return "Drive the robot by hand: every saved network runs frozen and hotkeys pick which skill or network file "
                "drives each controller. The keys, and what drives a controller when no key is active, are set in the "
                "test panel while driving. Esc releases latched keys, then stops; R respawns.";
-    if (id == "act:testRespawn") return "Put the robot back at the spawn point. Keys and defaults are kept.";
+    if (id == "act:testAttempt")
+        return "Try the level for real: one robot with its saved networks (nothing is trained) runs until it "
+               "completes every required objective, loses (fall, hazard zone, time limit) or the run duration ends. "
+               "Test keys only work when the level's control is 'piloted'. R tries again, Esc stops. "
+               "Stars: one for completing it, one for doing so unaided (no assist, no test key), one for mastery "
+               "(every bonus objective, within the par time).";
+    if (id == "act:testAssist:recover")
+        return "Assist: put the robot back on its feet at the last checkpoint zone it reached (the spawn point "
+               "until then). Items, objectives and the clock are kept. Costs the 'unaided' star.";
+    if (id == "act:testAssist:extra_time")
+        return "Assist: 10 more seconds on the clock. Costs the 'unaided' star.";
+    if (id == "act:testAssist:air_strike")
+        return "Assist: arm an air strike, then click the course: every enemy within 1.5 m of the click takes 40 "
+               "damage. Click the button again to disarm. Costs the 'unaided' star.";
+    if (id == "act:testRespawn")
+        return "Put the robot back at the spawn point. Keys and defaults are kept. In a level attempt: try again "
+               "from the start, on a new variation of the level if it has one.";
     if (id.rfind("act:testKeySet:", 0) == 0)
         return "Hotkey of this skill / network. Click, then press a letter, digit, arrow, F-key or keypad digit; Esc "
                "cancels, Del removes the key. Lit while its key drives the controller.";
@@ -99,6 +115,8 @@ const char* renderWidgetHelp(const std::string& id) {
         {"deadDetails", "Don't draw joints, thrusters, sensors and overlays of dead robots."},
         {"fallenDead", "Also treat robots that have fallen as dead for drawing, even when scoring continues."},
         {"colorMode", "Body colours: default, by fitness (heatmap, hot = better) or a distinct colour per robot."},
+        {"partArt", "Draw parts that have art (catalog parts) as their sprite. Off: every part as its plain "
+                    "collision shape."},
         {"outlines", "Draw an outline around every body."},
         {"trail", "Draw the path of the leading robot's chest."},
         {"vel", "Draw the chest velocity as an arrow."},

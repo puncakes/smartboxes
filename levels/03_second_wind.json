@@ -1,0 +1,40 @@
+{
+  "format": "neuralmech-terrain",
+  "version": 1,
+  "name": "Second Wind",
+  "spawnX": 0,
+  "tileset": "desert",
+  "killY": -5,
+  "genEnabled": 0,
+  "genType": "flat",
+  "genSeed": 1,
+  "genLength": 40,
+  "genDifficulty": 0.3,
+  "surfaces": [
+    {"friction": 0.95, "points": [-6, -2.1, -6, -0.1, 4, -0.1, 4, 0.2, 8, 0.2, 8, -0.1, 19, -0.1, 19, -2.1]}
+  ],
+  "obstacles": [
+  ],
+  "lvTimeLimit": 25,
+  "lvControl": "assisted",
+  "lvParTime": 14,
+  "lvBrief": "Up the step, past the checkpoint and under the red zone to the goal: a robot that jumps there is lost. You may help without driving: click the course to drop a waypoint for the goal compass, recover the robot at the last checkpoint, or buy ten more seconds. Any help costs the unaided star. Bonus: grab the scrap on the way.",
+  "lvAttemptOnly": 1,
+  "lvZones": [
+    {"id": 1, "kind": "goal", "x": 16, "y": 1.4, "w": 2, "h": 3},
+    {"id": 2, "kind": "checkpoint", "x": 6, "y": 1.7, "w": 1.5, "h": 3},
+    {"id": 3, "kind": "hazard", "x": 10.5, "y": 2.9, "w": 2, "h": 1.2}
+  ],
+  "lvItems": [
+    {"id": 1, "x": 13, "y": 0.4, "r": 0.25}
+  ],
+  "lvObjectives": [
+    {"type": "reach_zone", "zone": 1},
+    {"type": "collect", "count": 0, "optional": 1}
+  ],
+  "lvAssists": [
+    {"type": "waypoint", "uses": 2},
+    {"type": "recover", "uses": 1},
+    {"type": "extra_time", "uses": 1}
+  ]
+}

@@ -162,6 +162,30 @@ void addOptionalChannels(const RobotDesign& d, InputLayoutBuilder& add) {
         add(K::CompassDist, 0, "goal dist");
     }
     if (b.energyEnabled) add(K::Energy, 0, "energy");
+    // Combat channels come after everything older.
+    if (b.enemyCompass) {
+        add(K::EnemySin, 0, "enemy sin");
+        add(K::EnemyCos, 0, "enemy cos");
+        add(K::EnemyDist, 0, "enemy dist");
+    }
+    {
+        int ti = 0;
+        for (auto& t : d.thrusters) {
+            if (!d.findPart(t.body)) continue;
+            if (t.mode == DesignThruster::Mode::Gun) add(K::GunAim, ti, "gun" + std::to_string(t.id) + " aim", 0, t.id);
+            ++ti;
+        }
+    }
+    {
+        int ri = 0;
+        for (auto& s : d.raySensors) {
+            if (!d.findPart(s.body)) continue;
+            if (s.senseEnemy)
+                for (int k = 0; k < s.count; ++k)
+                    add(K::RayHitEnemy, ri, "ray" + std::to_string(s.id) + "[" + std::to_string(k) + "] enemy", k, s.id);
+            ++ri;
+        }
+    }
 }
 
 }  // namespace
@@ -195,7 +219,7 @@ std::vector<OutputChannel> buildOutputLayout(const RobotDesign& d) {
             if (!d.findPart(t.body)) continue;
             L.push_back(
                 {K::ThrusterThrottle, ti,
-                 "thruster" + std::to_string(t.id) + (t.mode == DesignThruster::Mode::Impulse ? " fire" : " throttle"),
+                 (t.mode == DesignThruster::Mode::Gun ? "gun" : "thruster") + std::to_string(t.id) + (t.fires() ? " fire" : " throttle"),
                  t.id});
             ++ti;
         }

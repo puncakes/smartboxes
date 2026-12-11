@@ -16,7 +16,7 @@ Editor::Editor()
       _tools(*this, _doc.design, _renderer, _uiManager, _sel), _painter(_renderer, _render, _doc.design),
       _manip(*this, _doc.design, _renderer, _uiManager, _sel, _cam),
       _testDrive(*this, _doc.design, _simRunner, _uiManager),
-      _preview(*this, _renderer, _simRunner, _uiManager, _render) {}
+      _preview(*this, _renderer, _simRunner, _uiManager, _render), _shell(*this, _renderer, _simRunner, _uiManager) {}
 Editor::~Editor() {
     shutdown();
 }
@@ -51,6 +51,7 @@ void Editor::glfwWindowCloseCb(GLFWwindow* w) {
     self->_doc.refreshDirty();
     if (self->_doc.dirty) {
         glfwSetWindowShouldClose(w, GLFW_FALSE);
+        self->_shell.open(GameShell::Screen::Workshop);  // the unsaved-changes prompt is the workshop's
         self->requestQuit();
     }
 }

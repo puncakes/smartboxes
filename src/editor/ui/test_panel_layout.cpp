@@ -8,10 +8,36 @@ namespace props {
 // drives it now, what drives it when no key is active, and the hotkey of every
 // skill / network file. Click a key box, then press the key.
 void Builder::testPanel() {
-    title("Test drive");
+    const bool attempt = editor.testDrive().isAttempt();
+    title(attempt ? "Level attempt" : "Test drive");
     divider();
-    buttonPair("act:testDrive", "Stop  (Esc)", "act:testRespawn", "Respawn  (R)");
-    if (editor.testDrive().capturingKey()) {
+    buttonPair("act:testDrive", "Stop  (Esc)", "act:testRespawn", attempt ? "Try again  (R)" : "Respawn  (R)");
+    if (attempt) {
+        // Assists the level offers, with what is left of each.
+        const SimulationRunner& run = editor.runner();
+        const LevelData& lv = run.terrain().level;
+        auto offered = [&](LevelAssist::Type t) {
+            return lv.control != LevelControl::Autonomous && lv.assistUses(t) > 0;
+        };
+        auto left = [&](LevelAssist::Type t) { return " (" + std::to_string(run.assistsLeft(t)) + ")"; };
+        const bool recover = offered(LevelAssist::Type::Recover), time = offered(LevelAssist::Type::ExtraTime);
+        if (offered(LevelAssist::Type::Waypoint))
+            note("Click the course: waypoint" + left(LevelAssist::Type::Waypoint));
+        const std::string timeLabel = "+10 s" + left(LevelAssist::Type::ExtraTime);
+        if (recover)
+            buttonPair("act:testAssist:recover", "Recover" + left(LevelAssist::Type::Recover),
+                       time ? "act:testAssist:extra_time" : "", timeLabel);
+        else if (time)
+            buttonPair("act:testAssist:extra_time", timeLabel, "", "");
+        if (offered(LevelAssist::Type::AirStrike))
+            actButton("testAssist:air_strike", editor.testDrive().strikeArmed()
+                                                   ? "Air strike: click the target"
+                                                   : "Air strike" + left(LevelAssist::Type::AirStrike));
+    }
+    if (!editor.testDrive().keysAllowed()) {
+        note("Not a piloted level: the keys");
+        note("below are off, networks drive.");
+    } else if (editor.testDrive().capturingKey()) {
         label("Press a key...", lm.fontTiny(), Theme::ActiveText);
         curY -= lm.gapM();
     } else

@@ -34,6 +34,7 @@ void Robot::clearParts() {
     jointIndices.clear();
     thrusterIndices.clear();
     _bodies.clear();
+    _props.clear();
     _sensors.clear();
     _chest = nullptr;
     _raySensors.clear();
@@ -84,12 +85,31 @@ static Joint::Type physicsJointType(DesignJoint::Type t) {
     }
 }
 
+// Radius of a circle around the part's centre that roughly covers it (item pickups).
+static double partRadius(const Body& b) {
+    switch (b.shape) {
+        case Body::Circle: return b.radius;
+        case Body::Polygon: {
+            double r = 0.0;
+            for (const Vec2& v : b.verts) r = std::max(r, v.length());
+            return r;
+        }
+        default: return 0.5 * std::max(b.width, b.height);  // box, capsule
+    }
+}
+
 void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& design, Vec2 offset, int ownerId,
-                                  int collisionSlot, double finishX) {
+                                  int collisionSlot, const TerrainDesign* terrain) {
+    const double finishX = terrain ? terrain->finishX : NAN;
     const int slot =
         (design.selfCollision && collisionSlot >= 0 && collisionSlot < kMaxCollisionSlots) ? collisionSlot : -1;
+    // A level with props: the robot and its own copies of them form a private collision group.
+    const int priv = !(terrain && !terrain->level.props.empty())                    ? -1
+                     : (collisionSlot >= 0 && collisionSlot < kMaxCollisionSlots) ? collisionSlot
+                                                                                  : kMaxCollisionSlots;
     world = &world_;
     clearParts();
+    _rayMask = PhysicsWorld::privateRayMask(priv);
 
     std::unordered_map<int, Body*> idMap;
     idMap.reserve(design.parts.size() * 2);
@@ -109,6 +129,7 @@ void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& desig
         body->restitution = dp.restitution;
         body->ownerId = ownerId;
         body->collisionSlot = slot;
+        body->privateSlot = priv;
         Body* raw = world->addBody(std::move(body));
         idMap[dp.id] = raw;
         addPart(raw);
@@ -151,7 +172,7 @@ void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& desig
         auto it = idMap.find(dt.body);
         if (it == idMap.end()) continue;
         Thruster t{it->second, dt.localOffset, dt.localDirection, 0.0, dt.maxForce};
-        t.impulseMode = dt.mode == DesignThruster::Mode::Impulse;
+        t.impulseMode = dt.fires();  // jump pads and guns apply their own impulses
         world->addThruster(t);
         thrusterIndices.push_back(static_cast<uint32_t>(world->thrusters.size() - 1));
         _thrusterRt.push_back(ThrusterRt{dt});
@@ -170,6 +191,7 @@ void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& desig
         body->friction = 0.0;
         body->restitution = 0.0;
         body->ownerId = ownerId;
+        body->privateSlot = priv;
         body->isSensor = true;
         Body* raw = world->addBody(std::move(body));
         Joint j;
@@ -212,6 +234,7 @@ void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& desig
     _rayVis.assign(visCount, RayVis{});
     _rayHitObstacle.assign(visCount, 0);
     _rayHitFinish.assign(visCount, 0);
+    _rayHitEnemy.assign(visCount, 0);
     int scanCount = 0;
     for (auto& sc : design.scanners) {
         auto it = idMap.find(sc.body);
@@ -234,6 +257,29 @@ void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& desig
     _finishX = finishX;
     _finishDir = (std::isfinite(finishX) && finishX < offset.x) ? -1.0 : 1.0;  // finish left of spawn: leftward course
     _jointsBroken = 0;
+
+    _partRadius.clear();
+    for (const Body* b : _bodies) _partRadius.push_back(partRadius(*b));
+    // Hit points, in the order the parts were added (missing ids cannot happen: parts are the id map).
+    _partHp.clear();
+    for (const auto& dp : design.parts) _partHp.push_back(dp.hitPoints());
+    _partHp.resize(_bodies.size(), kPartHpBase);
+    _partHpMax = _partHp;
+    _partArt.clear();
+    if (std::any_of(design.parts.begin(), design.parts.end(), [](const DesignPart& p) { return !p.art.empty(); }))
+        for (const auto& dp : design.parts) _partArt.push_back(dp.art);
+    _hpTotal = 0.0;
+    for (double h : _partHp) _hpTotal += h;
+    _chestIndex = 0;
+    for (size_t k = 0; k < _bodies.size(); ++k)
+        if (_bodies[k] == _chest) _chestIndex = k;
+    _damageTaken = 0.0;
+    _partsLost = 0;
+    _shots.clear();
+    _levelProbes.clear();
+    _level.begin(terrain ? terrain->level : LevelData{}, terrain ? terrain->killY : 0.0,
+                 _chest ? _chest->position : offset);
+    buildProps(ownerId, priv);
 
     _layout = buildInputLayout(design);
     _outLayout = buildOutputLayout(design);
@@ -287,7 +333,7 @@ const Robot::SensorRt* Robot::sensorAt(int i) const {
 // Distance to the ground straight below `from`, as a fraction of kGroundProbeRange (1 = none in range).
 double Robot::groundProbe(Vec2 from) const {
     if (!world) return 1.0;
-    RayHit hit = world->rayCast(from, Vec2(0.0, -kGroundProbeRange));
+    RayHit hit = world->rayCast(from, Vec2(0.0, -kGroundProbeRange), _rayMask);
     return hit.hit ? hit.fraction : 1.0;
 }
 
@@ -323,8 +369,8 @@ double Robot::thrusterInput(const InputChannel& ch) const {
     double v = 0.0;
     if (ch.index < (int)thrusterIndices.size()) {
         const ThrusterRt& rt = _thrusterRt[ch.index];
-        if (rt.cfg.mode == DesignThruster::Mode::Impulse) {
-            // Impulse thrusters report their remaining cooldown (0 = ready).
+        if (rt.cfg.fires()) {
+            // Impulse thrusters and guns report their remaining cooldown (0 = ready).
             v = rt.cfg.cooldown > 1e-9 ? std::clamp(rt.cooldown / rt.cfg.cooldown, 0.0, 1.0) : 0.0;
         } else if (const Thruster* t = thrusterByIndex(thrusterIndices[ch.index]); t && t->maxForce > 1e-9) {
             v = t->force / t->maxForce;
@@ -342,17 +388,30 @@ double Robot::rayProximityInput(const InputChannel& ch) const {
         const Vec2 origin = rs.host->getWorldPoint(rs.cfg.localOffset);
         const double a = rs.cfg.rayAngle(ch.sub, rs.host->angle);
         const Vec2 delta = Vec2(std::cos(a), std::sin(a)) * rs.cfg.range;
-        const RayHit hit = world->rayCast(origin, delta);
+        const RayHit hit = world->rayCast(origin, delta, _rayMask);
         v = hit.hit ? 1.0 - hit.fraction : 0.0;
         const int vi = rs.visBase + ch.sub;
         RayVis& vis = _rayVis[vi];
         vis.from = origin;
         vis.to = hit.hit ? hit.point : origin + delta;
         vis.hit = hit.hit;
+        // Sensors that sense enemies stop at the first one in front of the terrain.
+        _rayHitEnemy[vi] = 0;
+        if (rs.cfg.senseEnemy && _level.enemyCount() > 0 && rs.cfg.range > 1e-9) {
+            const Vec2 dir(std::cos(a), std::sin(a));
+            const double d = _level.enemyOnRay(origin, dir, rs.cfg.range * (hit.hit ? hit.fraction : 1.0));
+            if (d >= 0.0) {
+                v = 1.0 - d / rs.cfg.range;
+                vis.to = origin + dir * d;
+                vis.hit = true;
+                _rayHitEnemy[vi] = 1;
+            }
+        }
         vis.proximity = v;
         // Hit types reuse this cast (their channels come later in the layout).
-        _rayHitObstacle[vi] = hit.hit && hit.obstacle;
-        _rayHitFinish[vi] = hit.hit && std::isfinite(_finishX) && _finishDir * (hit.point.x - _finishX) >= 0.0;
+        const bool ground = hit.hit && !_rayHitEnemy[vi];
+        _rayHitObstacle[vi] = ground && hit.obstacle;
+        _rayHitFinish[vi] = ground && std::isfinite(_finishX) && _finishDir * (hit.point.x - _finishX) >= 0.0;
     }
     return v;
 }
@@ -406,7 +465,7 @@ double Robot::scannerInput(const InputChannel& ch) const {
         const double x = hostPt.x + sc.cfg.startAhead + ch.sub * sc.cfg.spacing;
         const Vec2 from(x, hostPt.y + sc.cfg.range);
         const Vec2 delta(0.0, -2.0 * sc.cfg.range);
-        const RayHit hit = world->rayCast(from, delta);
+        const RayHit hit = world->rayCast(from, delta, _rayMask);
         if (hit.hit) v = std::clamp((hit.point.y - hostPt.y) / sc.cfg.range, -1.0, 1.0);
         ScanVis& vis = _scanVis[sc.visBase + ch.sub];
         vis.from = from;
@@ -416,20 +475,62 @@ double Robot::scannerInput(const InputChannel& ch) const {
     return v;
 }
 
-// CompassSin / CompassCos / CompassDist: direction and distance to the finish line in the chest frame.
+// CompassSin / CompassCos / CompassDist: direction and distance in the chest frame to where the
+// robot should go: the current objective's target on a course that has one (a zone's centre, the
+// nearest item left), otherwise the finish line.
 double Robot::compassInput(const InputChannel& ch, Vec2 chestPos, double chestAngle) const {
     using K = InputChannel::Kind;
     double v = 0.0;
-    const Vec2 to = std::isfinite(_finishX) ? Vec2(_finishX - chestPos.x, 0.0) : Vec2(1.0, 0.0);
+    const bool toObjective = _level.hasTarget();
+    const Vec2 to = toObjective               ? _level.target() - chestPos
+                    : std::isfinite(_finishX) ? Vec2(_finishX - chestPos.x, 0.0)
+                                              : Vec2(1.0, 0.0);
     const Vec2 local = to.unrotated(chestAngle);
     const double len = local.length();
     if (ch.kind == K::CompassDist)
-        v = std::isfinite(_finishX) ? std::clamp(std::fabs(to.x) / kCompassRange, 0.0, 1.0) : 1.0;
+        v = toObjective               ? std::clamp(to.length() / kCompassRange, 0.0, 1.0)
+            : std::isfinite(_finishX) ? std::clamp(std::fabs(to.x) / kCompassRange, 0.0, 1.0)
+                                      : 1.0;
     else if (len > 1e-9)
         v = (ch.kind == K::CompassSin ? local.y : local.x) / len;
     else
         v = ch.kind == K::CompassCos ? 1.0 : 0.0;
     return v;
+}
+
+// EnemySin / EnemyCos / EnemyDist: the nearest enemy alive, as the goal compass does it. Without
+// one: no direction (0, 0) and the far end of the range (1).
+double Robot::enemyCompassInput(const InputChannel& ch, Vec2 chestPos, double chestAngle) const {
+    using K = InputChannel::Kind;
+    const int foe = _level.nearestEnemy(chestPos);
+    if (foe < 0) return ch.kind == K::EnemyDist ? 1.0 : 0.0;
+    const Vec2 to = _level.enemyPos(foe) - chestPos;
+    if (ch.kind == K::EnemyDist) return std::clamp(to.length() / kEnemyCompassRange, 0.0, 1.0);
+    const Vec2 local = to.unrotated(chestAngle);
+    const double len = local.length();
+    if (len <= 1e-9) return ch.kind == K::EnemyCos ? 1.0 : 0.0;
+    return (ch.kind == K::EnemySin ? local.y : local.x) / len;
+}
+
+bool Robot::gunRay(int index, Vec2& from, Vec2& dir, double& reach) const {
+    if (index < 0 || index >= (int)thrusterIndices.size() || !world) return false;
+    const Thruster* t = thrusterByIndex(thrusterIndices[index]);
+    if (!t || !t->body) return false;
+    const double range = _thrusterRt[index].cfg.range;
+    from = t->body->getWorldPoint(t->localOffset);
+    dir = t->worldDirection();
+    const RayHit hit = world->rayCast(from, dir * range, _rayMask);
+    reach = range * (hit.hit ? hit.fraction : 1.0);
+    return true;
+}
+
+// GunAim: how close the first enemy in the gun's line of fire is (0 = none: do not waste the shot).
+double Robot::gunAimInput(const InputChannel& ch) const {
+    Vec2 from, dir;
+    double reach = 0.0;
+    if (_level.enemyCount() == 0 || !gunRay(ch.index, from, dir, reach)) return 0.0;
+    const double d = _level.enemyOnRay(from, dir, reach);
+    return d >= 0.0 ? 1.0 - d / std::max(1e-9, _thrusterRt[ch.index].cfg.range) : 0.0;
 }
 
 std::vector<double> Robot::sensorInputs() const {
@@ -510,6 +611,16 @@ std::vector<double> Robot::sensorInputs() const {
             case K::Energy:
                 v = _brain.energyCapacity > 0 ? std::clamp(_energy / _brain.energyCapacity, 0.0, 1.0) : 0.0;
                 break;
+            case K::EnemySin:
+            case K::EnemyCos:
+            case K::EnemyDist: v = enemyCompassInput(ch, chestPos, chestAngle); break;
+            case K::GunAim: v = gunAimInput(ch); break;
+            case K::RayHitEnemy:
+                if (ch.index < (int)_raySensors.size()) {
+                    const int vi = _raySensors[ch.index].visBase + ch.sub;
+                    if (vi < (int)_rayHitEnemy.size()) v = _rayHitEnemy[vi] ? 1.0 : 0.0;
+                }
+                break;
             default: break;  // controller-only kinds (peers, skill state) are filled by RobotBrain
         }
         inputs.push_back(v);
@@ -527,6 +638,8 @@ std::vector<double> Robot::getInputs() const {
 static constexpr double kMotorGain = 1.0;
 static constexpr double kThrusterGain = 1.0;
 static constexpr double kImpulseFlash = 0.1;  // s the flame shows after an impulse
+static constexpr double kShotFlash = 0.12;  // s a shot's tracer stays on screen
+static constexpr double kGunEnergyPerDamage = 0.2;  // energy (in thruster N*s) per hit point of a shot
 
 // The trainee is idle during the score delay of each round (FitnessConfig::handsOffDelay).
 bool Robot::handsOff() const {
@@ -602,7 +715,10 @@ void Robot::driveThruster(int index, double o, bool outOfEnergy) {
     Thruster* t = thrusterByIndex(thrusterIndices[index]);
     if (!t) return;
     ThrusterRt& rt = _thrusterRt[index];
-    if (rt.cfg.mode == DesignThruster::Mode::Impulse) {
+    if (rt.cfg.mode == DesignThruster::Mode::Gun) {
+        if (o > 0.0 && rt.cooldown <= 0.0 && !outOfEnergy && t->body) fireGun(index, *t);
+        t->force = rt.flash > 0.0 ? t->maxForce : 0.0;  // display only
+    } else if (rt.cfg.mode == DesignThruster::Mode::Impulse) {
         if (o > 0.0 && rt.cooldown <= 0.0 && !outOfEnergy && t->body) {
             const Vec2 dir = t->worldDirection();
             t->body->applyImpulse(dir * -rt.cfg.impulse, t->body->getWorldPoint(t->localOffset));
@@ -618,6 +734,127 @@ void Robot::driveThruster(int index, double o, bool outOfEnergy) {
         double f = (o * 0.5 + 0.5) * t->maxForce;
         f = std::clamp(f, 0.0, t->maxForce);
         t->force = outOfEnergy ? 0.0 : f * kThrusterGain;
+    }
+}
+
+// One shot: the first enemy on the gun's line takes the damage, the gun's part takes the recoil.
+// Off a level with enemies it still fires (and costs cooldown, energy and recoil), at nothing.
+void Robot::fireGun(int index, Thruster& t) {
+    ThrusterRt& rt = _thrusterRt[index];
+    Vec2 from, dir;
+    double reach = 0.0;
+    if (!gunRay(index, from, dir, reach)) return;
+    int foe = -1;
+    const double d = _level.enemyOnRay(from, dir, reach, &foe);
+    if (d >= 0.0) _level.damageEnemy(foe, rt.cfg.damage);
+    _shots.push_back(ShotVis{from, from + dir * (d >= 0.0 ? d : reach), kShotFlash, false, d >= 0.0});
+    if (rt.cfg.impulse > 0.0) t.body->applyImpulse(dir * -rt.cfg.impulse, from);
+    rt.cooldown = rt.cfg.cooldown;
+    rt.flash = kImpulseFlash;
+    _energyUsedStep += (rt.cfg.impulse + rt.cfg.damage * kGunEnergyPerDamage) * _brain.thrusterEnergy;
+}
+
+void Robot::damagePart(size_t k, double damage) {
+    if (k >= _partHp.size() || _partHp[k] <= 0.0 || damage <= 0.0 || !world) return;
+    const double taken = std::min(damage, _partHp[k]);
+    _partHp[k] -= taken;
+    _damageTaken += taken;
+    if (_partHp[k] > 1e-9) return;
+    _partHp[k] = 0.0;
+    if (k == _chestIndex) {
+        _level.robotDestroyed();
+        return;
+    }
+    // The part falls off: every joint holding it lets go.
+    ++_partsLost;
+    const Body* body = _bodies[k];
+    for (uint32_t idx : jointIndices) {
+        if (idx >= world->joints.size()) continue;
+        const Joint& j = world->joints[idx];
+        if ((j.a == body || j.b == body) && j.active()) world->breakJoint(idx);
+    }
+}
+
+// The level's props as bodies of this robot's private collision group. Without a slot of its own
+// the robot gets none: its LevelProgress keeps the props where the level put them.
+void Robot::buildProps(int ownerId, int privateSlot) {
+    _props.clear();
+    if (privateSlot < 0 || privateSlot >= kMaxCollisionSlots) return;
+    for (const LevelProp& p : _level.level().props) {
+        auto body = std::make_unique<Body>(p.mass);
+        body->shape = Body::Box;
+        body->width = p.w;
+        body->height = p.h;
+        body->setMass(p.mass);
+        body->position = p.pos;
+        body->friction = kPropFriction;
+        body->restitution = 0.0;
+        body->ownerId = ownerId;
+        body->privateSlot = privateSlot;
+        body->isProp = true;
+        body->isKinematic = p.moves();
+        _props.push_back(world->addBody(std::move(body)));
+    }
+}
+
+void Robot::restoreProps() {
+    for (size_t i = 0; i < _props.size(); ++i) _props[i]->setTransform(_level.propPos(i), _level.propAngle(i));
+}
+
+// Platforms and doors are kinematic: each step they get the velocity that takes them to where
+// the level's clock (or the door's switch) says they belong.
+void Robot::moveProps(double dt) {
+    const auto& props = _level.level().props;
+    for (size_t i = 0; i < _props.size(); ++i) {
+        const LevelProp& p = props[i];
+        if (!p.moves()) continue;
+        const Vec2 delta = _level.propGoal(i) - _props[i]->position;
+        const double len = delta.length(), stride = p.speed * dt;
+        // A door closes in on its goal at its speed; a platform's goal already moves at its own.
+        const bool whole = p.kind == LevelProp::Kind::Platform || len <= stride;
+        _props[i]->setLinearVelocity(len < 1e-9 ? Vec2(0, 0) : whole ? delta / dt : delta * (p.speed / len));
+    }
+}
+
+// Every enemy that is ready shoots the nearest part (or crate with hit points) it can see within its range.
+void Robot::enemiesFire() {
+    for (int i = 0; i < _level.enemyCount(); ++i) {
+        if (!_level.enemyReady(i)) continue;
+        const LevelEnemy& e = _level.level().enemies[i];
+        const Vec2 from = _level.enemyPos(i);
+        int best = -1;
+        double bestD = e.range;
+        for (size_t k = 0; k < _bodies.size(); ++k) {
+            if (_partHp[k] <= 0.0) continue;  // wreckage is no target
+            const double d = (_bodies[k]->position - from).length() - _partRadius[k];
+            if (d < bestD && !world->rayCast(from, _bodies[k]->position - from, _rayMask).hit) {
+                best = (int)k;
+                bestD = d;
+            }
+        }
+        // Crates that can be destroyed are targets too (the ray stops at the crate itself).
+        int crate = -1;
+        for (size_t k = 0; k < _props.size(); ++k) {
+            if (!_level.propAlive(k) || _level.propHp(k) <= 0.0) continue;
+            const LevelProp& p = _level.level().props[k];
+            const Vec2 at = _props[k]->position;
+            const double d = (at - from).length() - 0.5 * std::min(p.w, p.h);
+            if (d >= bestD) continue;
+            const RayHit hit = world->rayCast(from, at - from, _rayMask);
+            if (hit.hit && hit.body != _props[k]) continue;
+            crate = (int)k;
+            bestD = d;
+        }
+        if (crate >= 0) {
+            _level.enemyFired(i);
+            _shots.push_back(ShotVis{from, _props[crate]->position, kShotFlash, true, true});
+            _level.damageProp(crate, e.damage);
+            continue;
+        }
+        if (best < 0) continue;  // nothing in sight: it keeps waiting, loaded
+        _level.enemyFired(i);
+        _shots.push_back(ShotVis{from, _bodies[best]->position, kShotFlash, true, true});
+        damagePart(best, e.damage);
     }
 }
 
@@ -721,8 +958,32 @@ void Robot::applyOutputs(const std::vector<double>& outputs) {
         rt.cooldown = std::max(0.0, rt.cooldown - dt);
         rt.flash = std::max(0.0, rt.flash - dt);
     }
+    if (!_shots.empty()) {
+        for (ShotVis& s : _shots) s.ttl -= dt;
+        _shots.erase(std::remove_if(_shots.begin(), _shots.end(), [](const ShotVis& s) { return s.ttl <= 0.0; }),
+                     _shots.end());
+    }
     breakOverloadedJoints();
     spendEnergy(dt);
+    stepLevel(dt);
+}
+
+// Level elements of the terrain: item pickups, zones, objectives (the robot's own LevelProgress).
+void Robot::stepLevel(double dt) {
+    if (!_level.active() || !_chest) return;
+    _levelProbes.resize(_bodies.size());
+    for (size_t i = 0; i < _bodies.size(); ++i) _levelProbes[i] = LevelProbe{_bodies[i]->position, _partRadius[i]};
+    // Props: a lost crate leaves the simulation, the others report where they are.
+    for (size_t i = 0; i < _props.size(); ++i) {
+        if (!_level.propAlive(i)) {
+            if (_props[i]->enabled()) _props[i]->setEnabled(false);
+            continue;
+        }
+        _level.setPropPose(i, _props[i]->position, _props[i]->angle);
+    }
+    _level.step(dt, _chest->position, _levelProbes);
+    if (_level.enemyCount() > 0 && _level.outcome() == LevelProgress::Outcome::Running) enemiesFire();
+    if (!_props.empty()) moveProps(dt);
 }
 
 // ---------------------------------------------------------------------------
@@ -774,6 +1035,15 @@ void Robot::updateScore(const FitnessConfig& cfg, const TerrainDesign* terrain) 
         in.belowKill = chest->position.y < terrain->killY;
         in.startX = terrain->spawnX;
         in.finishX = terrain->finishX;
+    }
+    if (_level.active()) {
+        in.levelProgress = _level.progress();
+        in.itemsCollected = _level.itemsCollected();
+        in.damageDealt = _level.enemyHpTotal() > 0.0 ? _level.damageDealt() / _level.enemyHpTotal() : 0.0;
+        in.damageTaken = _hpTotal > 0.0 ? _damageTaken / _hpTotal : 0.0;
+        in.enemiesDestroyed = _level.enemiesDestroyed();
+        in.levelWon = _level.outcome() == LevelProgress::Outcome::Won;
+        in.levelLost = _level.outcome() == LevelProgress::Outcome::Lost;
     }
 
     cfg.accumulate(_stats, in);

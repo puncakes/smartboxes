@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "name": "Claw Arm",
+  "catCategory": "Arms",
+  "catAbout": "Servo arm, gripping claw",
+  "parts": [
+    {"id":0, "name":"@host", "shape":"box", "x":0, "y":0, "angle":0, "w":0.6, "h":0.6, "mass":1, "friction":0.6, "restitution":0.1},
+    {"id":1, "name":"UpperArm", "shape":"capsule", "x":0.155, "y":0, "angle":0, "w":0.45, "h":0.14, "mass":0.4, "friction":0.6, "restitution":0.1, "art":"arm_upper"},
+    {"id":2, "name":"Claw", "shape":"box", "x":0.41, "y":0, "angle":0, "w":0.26, "h":0.24, "mass":0.3, "friction":1.2, "restitution":0.1, "art":"claw"}
+  ],
+  "joints": [
+    {"id":0, "bodyA":0, "bodyB":1, "ax":0, "ay":0, "maxForce":40, "maxSpeed":6, "enabled":1, "limit":1, "lower":-1.2, "upper":1.2, "control":"Servo", "servoGain":10},
+    {"id":1, "bodyA":1, "bodyB":2, "ax":0.31, "ay":0, "maxForce":30, "maxSpeed":6, "enabled":1, "limit":1, "lower":-0.8, "upper":0.8, "control":"Servo", "servoGain":10}
+  ],
+  "thrusters": [],
+  "sensors": [
+    {"type":"contact", "id":0, "body":2, "offX":0.06, "offY":0, "r":0.13, "grip":"sticky", "gripMinF":0.05, "gripMaxF":1.5, "gripMaxForce":120}
+  ]
+}

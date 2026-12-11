@@ -14,6 +14,8 @@ namespace mech {
 
 struct TerrainDesign;
 struct Tileset;
+struct Sprite;
+class LevelProgress;
 
 class Renderer {
 public:
@@ -51,6 +53,9 @@ public:
     void drawCapsuleOutline(const Vec2& position, double angle, double length, double diameter, const Color& color,
                             double thickness = 1.0);
 
+    // Part art (render/sprite.h) stretched over a w x h box at position / angle; tint multiplies its colours.
+    void drawSprite(const Sprite& sprite, const Vec2& position, double angle, double w, double h, const Color& tint);
+
     // Connected line strip whose alpha fades linearly from aStart to aEnd
     void drawPolyline(const std::vector<Vec2>& pts, const Color& color, double aStart, double aEnd,
                       double thickness = 1.0);
@@ -65,6 +70,11 @@ public:
     void drawGroundMarkers(double groundTopY, double fromX, double toX, double alpha = 1.0);
     // Same, following the terrain surface (no ticks over gaps).
     void drawGroundMarkers(const TerrainDesign& terrain, double fromX, double toX, double alpha = 1.0);
+    // Level elements of a terrain: zones (goal green, hazard red, checkpoint blue) and collectible
+    // items. With `progress` (the watched robot's), items it collected fade to a ring and
+    // zones of objectives it completed dim. selZone / selItem: index highlighted by the terrain editor.
+    void drawLevelElements(const TerrainDesign& terrain, double alpha, const LevelProgress* progress = nullptr,
+                           int selZone = -1, int selItem = -1, int selEnemy = -1, int selProp = -1);
 
     // Filled terrain (surfaces down to viewBottom, obstacles) plus spawn/finish
     // markers. Colour is the fill; the surface edge is drawn lighter.
@@ -141,6 +151,7 @@ private:
     void drawQueuedShadows(const Tileset& ts, bool onObstacles, bool nearHalf);
     void drawTerrainDepth(const TerrainDesign& t, const Tileset& ts, double alpha, bool nearHalf);
     void drawObstacleExtrusions(const TerrainDesign& t, const Tileset& ts, double alpha, bool nearHalf);
+    void drawTerrainDecor(const TerrainDesign& t, const Tileset& ts, double alpha, bool front);
 
     struct QueuedShadow {
         Vec2 pos;

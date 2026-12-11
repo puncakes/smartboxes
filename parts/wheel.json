@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "name": "Wheel",
+  "catCategory": "Mobility",
+  "catAbout": "One driven, sprung wheel",
+  "parts": [
+    {"id":0, "name":"@host", "shape":"box", "x":0, "y":0, "angle":0, "w":0.6, "h":0.6, "mass":1, "friction":0.6, "restitution":0.1},
+    {"id":1, "name":"Wheel", "shape":"circle", "x":0, "y":0, "angle":0, "r":0.22, "mass":0.5, "friction":1.2, "restitution":0.2, "art":"wheel"}
+  ],
+  "joints": [
+    {"id":0, "bodyA":0, "bodyB":1, "ax":0, "ay":0, "maxForce":20, "maxSpeed":15, "enabled":1, "type":"Wheel", "axis":1.5708, "lowerT":-0.1, "upperT":0.1, "springHz":5, "springDamping":0.7}
+  ],
+  "thrusters": [],
+  "sensors": []
+}

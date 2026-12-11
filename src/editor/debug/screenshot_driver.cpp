@@ -32,7 +32,9 @@ void saveFramebuffer(GLFWwindow* window, const std::string& path) {
 void ScreenshotDriver::start(Editor& editor) {
     // The preset first: a run started below uses it.
     if (!fitness.empty() && fitness != "-") editor.training().fitness = FitnessConfig::preset(fitness);
-    if (!testKeys.empty())
+    if (attempt)
+        editor.testDrive().start(true);
+    else if (!testKeys.empty())
         editor.testDrive().start();
     else if (!path.empty() && autoRun)
         editor.startSimulation();
@@ -59,6 +61,9 @@ void ScreenshotDriver::beforeFrame(Editor& editor) {
         editor.slots().viewSession(viewSession);
         _viewPending = false;
     }
+    // Planned assists of the attempt, when their time comes.
+    for (; _assistNext < assists.size() && assists[_assistNext].time <= editor.runner().genTime() + 1e-9; ++_assistNext)
+        editor.runner().useAssist(assists[_assistNext].type, assists[_assistNext].pos);
     // Test-drive key presses, evenly spaced over the screenshot frames.
     if (_keyNext < testKeys.size() && _frame >= (int)((_keyNext + 1) * frames / (testKeys.size() + 1))) {
         const int key = testKeys[_keyNext++];

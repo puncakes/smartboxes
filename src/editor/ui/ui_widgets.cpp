@@ -3,6 +3,7 @@
 #include "editor/ui/ui_text.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace mech {
@@ -263,6 +264,49 @@ void drawTooltip(Renderer& renderer, double mx, double uiY, double winW, double 
     drawUIRectOutline(renderer, x, y0, boxW, boxH, Color{0.45, 0.75, 0.95, 0.9});
     for (size_t i = 0; i < lines.size(); ++i)
         drawText(renderer, x + pad, top - pad - (i + 1) * lineH + 3.0 * fs, fs, lines[i], Color{0.9, 0.92, 0.96});
+}
+
+void drawStar(Renderer& renderer, Vec2 c, double radius, bool earned, const Color& color) {
+    std::vector<Vec2> rim;  // tip, notch, tip, ... counter-clockwise from the top
+    for (int i = 0; i < 10; ++i) {
+        const double a = M_PI * 0.5 + i * M_PI / 5.0, d = i % 2 == 0 ? radius : radius * 0.42;
+        rim.push_back(Vec2(std::cos(a) * d, std::sin(a) * d));
+    }
+    if (!earned) {
+        renderer.drawPolygonOutline(c, 0.0, rim, color.withAlpha(0.55), 1.5);
+        return;
+    }
+    // One convex kite per tip: centre, notch, tip, notch.
+    for (int i = 0; i < 10; i += 2)
+        renderer.drawPolygon(c, 0.0, {Vec2(0, 0), rim[(i + 9) % 10], rim[i], rim[i + 1]}, color);
+}
+
+std::vector<std::string> wrapText(const std::string& text, double scale, double maxW) {
+    std::vector<std::string> lines;
+    std::string line, word;
+    auto flushWord = [&]() {
+        if (word.empty()) return;
+        const std::string cand = line.empty() ? word : line + " " + word;
+        if (!line.empty() && measureText(cand, scale) > maxW) {
+            lines.push_back(line);
+            line = word;
+        } else
+            line = cand;
+        word.clear();
+    };
+    for (char c : text) {
+        if (c == ' ') {
+            flushWord();
+        } else if (c == '\n') {
+            flushWord();
+            lines.push_back(line);
+            line.clear();
+        } else
+            word += c;
+    }
+    flushWord();
+    if (!line.empty()) lines.push_back(line);
+    return lines;
 }
 
 }  // namespace ui

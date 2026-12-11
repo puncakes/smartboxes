@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "name": "Wheel Bogie",
+  "catCategory": "Mobility",
+  "catAbout": "Two driven, sprung wheels",
+  "parts": [
+    {"id":0, "name":"@host", "shape":"box", "x":0, "y":0, "angle":0, "w":0.6, "h":0.6, "mass":1, "friction":0.6, "restitution":0.1},
+    {"id":1, "name":"Bogie", "shape":"box", "x":0, "y":-0.06, "angle":0, "w":0.8, "h":0.12, "mass":0.5, "friction":0.6, "restitution":0.1, "art":"bogie"},
+    {"id":2, "name":"WheelRear", "shape":"circle", "x":-0.3, "y":-0.16, "angle":0, "r":0.2, "mass":0.5, "friction":1.2, "restitution":0.2, "art":"wheel"},
+    {"id":3, "name":"WheelFront", "shape":"circle", "x":0.3, "y":-0.16, "angle":0, "r":0.2, "mass":0.5, "friction":1.2, "restitution":0.2, "art":"wheel"}
+  ],
+  "joints": [
+    {"id":0, "bodyA":0, "bodyB":1, "ax":0, "ay":0, "maxForce":60, "maxSpeed":8, "enabled":0, "limit":1, "lower":0, "upper":0, "control":"Passive", "springHz":0, "springDamping":0.7},
+    {"id":1, "bodyA":1, "bodyB":2, "ax":-0.3, "ay":-0.16, "maxForce":20, "maxSpeed":15, "enabled":1, "type":"Wheel", "axis":1.5708, "lowerT":-0.08, "upperT":0.08, "springHz":5, "springDamping":0.7},
+    {"id":2, "bodyA":1, "bodyB":3, "ax":0.3, "ay":-0.16, "maxForce":20, "maxSpeed":15, "enabled":1, "type":"Wheel", "axis":1.5708, "lowerT":-0.08, "upperT":0.08, "springHz":5, "springDamping":0.7}
+  ],
+  "thrusters": [],
+  "sensors": []
+}

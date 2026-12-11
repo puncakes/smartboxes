@@ -51,6 +51,7 @@ struct RenderSettings {
     // Bodies
     BodyColorMode colorMode = BodyColorMode::Default;
     bool outlines = false;
+    bool partArt = true;  // parts with art are drawn as their sprite (off: every part as its flat shape)
     double outlineThickness = 1.5;
 
     // Overlays

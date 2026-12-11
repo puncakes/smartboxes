@@ -41,8 +41,12 @@ double LibraryLayout::contentHeight(const LayoutMetrics& lm, const std::vector<L
     double h = 0;
     for (auto& cat : categories) {
         int visible = 0;
+        double rowsH = 0;
         for (auto& it : cat.items)
-            if (matchesSearch(it, qLower)) visible++;
+            if (matchesSearch(it, qLower)) {
+                visible++;
+                rowsH += rowH(lm, it) + lm.gapS();
+            }
         if (visible == 0) continue;
         h += lm.headerH() + lm.gapXS();
         bool isSearching = !searchQuery.empty();
@@ -50,7 +54,7 @@ double LibraryLayout::contentHeight(const LayoutMetrics& lm, const std::vector<L
         auto itc = collapsedMap.find(cat.name);
         if (itc != collapsedMap.end()) collapsed = itc->second;
         if (!collapsed || isSearching) {
-            h += visible * (lm.itemH() + lm.gapS());
+            h += rowsH;
         }
         h += lm.gapXS();
     }
@@ -123,11 +127,12 @@ LibraryLayout::Layout LibraryLayout::build(const LayoutMetrics& lm, const std::v
             continue;
         }
         for (size_t i = 0; i < visibleItems.size(); ++i) {
-            UIRect row{out.panelX + lm.wPct(8), curY - lm.itemH(), out.panelW - lm.wPct(16), lm.itemH()};
+            const double h = rowH(lm, *visibleItems[i]);
+            UIRect row{out.panelX + lm.wPct(8), curY - h, out.panelW - lm.wPct(16), h};
             bool rowVisible = (row.y >= out.contentBottomY && row.y + row.h <= out.contentTopY);
             cl.rowRects.push_back(row);
             cl.rowVisible.push_back(rowVisible);
-            curY -= lm.itemH() + lm.gapS();
+            curY -= h + lm.gapS();
         }
         curY -= lm.gapXS();
         if (curY < out.contentBottomY - lm.gapXL()) {

@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "name": "Clawed Foot",
+  "catCategory": "Legs",
+  "catAbout": "Sprung foot, grip on demand",
+  "parts": [
+    {"id":0, "name":"@host", "shape":"box", "x":0, "y":0, "angle":0, "w":0.6, "h":0.6, "mass":1, "friction":0.6, "restitution":0.1},
+    {"id":1, "name":"ClawFoot", "shape":"capsule", "x":0.04, "y":-0.08, "angle":0, "w":0.4, "h":0.13, "mass":0.3, "friction":1.2, "restitution":0.2, "art":"foot_claw"}
+  ],
+  "joints": [
+    {"id":0, "bodyA":0, "bodyB":1, "ax":0, "ay":0, "maxForce":60, "maxSpeed":8, "enabled":0, "limit":1, "lower":-0.6, "upper":0.6, "control":"Passive", "springHz":4, "springDamping":0.5}
+  ],
+  "thrusters": [],
+  "sensors": [
+    {"type":"contact", "id":0, "body":1, "offX":0, "offY":-0.03, "r":0.1, "grip":"friction", "gripMinF":0.05, "gripMaxF":1.5, "gripMaxForce":80}
+  ]
+}

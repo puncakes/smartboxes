@@ -175,7 +175,7 @@ void UIManager::applyEditBuffer() {
 void UIManager::updateFieldValidity() {
     double d;
     if (isTextPropertyField(_editFieldName))
-        _edit.invalid = trimmed(_edit.text).empty();
+        _edit.invalid = _editFieldName != "tLevelBrief" && trimmed(_edit.text).empty();
     else
         _edit.invalid = !evalNumber(_edit.text, d);
 }
@@ -527,8 +527,9 @@ void UIManager::render() {
     _menuBar.render(*_renderer, lm, _openMenu);
     {
         bool sim = _editor->isSimRunning();
-        std::string title = _editor->isTestDriving() ? "TEST DRIVE  -  [Esc] to stop  |  [R] respawn"
-                            : sim                    ? "SIMULATING  -  [Space] to stop  |  [R] reset"
+        std::string title = _editor->testDrive().isAttempt() ? "LEVEL ATTEMPT  -  [Esc] to stop  |  [R] try again"
+                            : _editor->isTestDriving()       ? "TEST DRIVE  -  [Esc] to stop  |  [R] respawn"
+                            : sim                            ? "SIMULATING  -  [Space] to stop  |  [R] reset"
                                                      : "EDITOR  -  Click & drag to design";
         double fs = lm.fontTiny();
         double tw = measureText(title, fs);
@@ -538,7 +539,8 @@ void UIManager::render() {
 
     // Left panel – parts library
     if (!lm.leftCollapsed)
-        _libraryPanel.render(*_renderer, lm, _editor->tools().tool, _editor->isSimRunning(), _editor->tools().presetId);
+        _libraryPanel.render(*_renderer, lm, _editor->tools().tool, _editor->isSimRunning(), _editor->tools().presetId,
+                             _editor->terrainEditor().editMode(), _editor->terrainEditor().placing());
     else {
         drawUIRect(*_renderer, 0, lm.statusH(), lm.leftPanelW(), lm.winH - lm.topBarH() - lm.statusH(), Theme::PanelBg);
         drawUIRectOutline(*_renderer, 0, lm.statusH(), lm.leftPanelW(), lm.winH - lm.topBarH() - lm.statusH(),

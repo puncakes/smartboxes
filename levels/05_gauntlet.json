@@ -1,0 +1,40 @@
+{
+  "format": "neuralmech-terrain",
+  "version": 1,
+  "name": "Gauntlet",
+  "spawnX": 0,
+  "tileset": "lava",
+  "killY": -5,
+  "genEnabled": 0,
+  "genType": "flat",
+  "genSeed": 1,
+  "genLength": 40,
+  "genDifficulty": 0.3,
+  "surfaces": [
+    {"friction": 0.95, "points": [-6, -2.1, -6, -0.1, 6, -0.1, 6, 0.7, 7, 0.7, 7, -0.1, 22, -0.1, 22, -2.1]}
+  ],
+  "obstacles": [
+  ],
+  "lvTimeLimit": 40,
+  "lvControl": "assisted",
+  "lvParTime": 20,
+  "lvBrief": "A turret guards the way to the goal and a drone patrols above it. Both shoot the nearest part of the robot they can see: the low wall is cover, their rings show how far they reach. Take one of them out and reach the green zone. You have one air strike (arm it, then click the target) and one recover. Bonus: destroy both.",
+  "lvAttemptOnly": 1,
+  "lvZones": [
+    {"id": 1, "kind": "goal", "x": 19, "y": 1.4, "w": 2, "h": 3},
+    {"id": 2, "kind": "checkpoint", "x": 4.5, "y": 1.4, "w": 1.5, "h": 3}
+  ],
+  "lvObjectives": [
+    {"type": "destroy", "count": 1},
+    {"type": "reach_zone", "zone": 1},
+    {"type": "destroy", "count": 0, "optional": 1}
+  ],
+  "lvAssists": [
+    {"type": "recover", "uses": 1},
+    {"type": "air_strike", "uses": 1}
+  ],
+  "lvEnemies": [
+    {"id": 1, "kind": "turret", "x": 13, "y": 0.4, "r": 0.4, "hp": 40, "range": 6, "damage": 4, "cooldown": 1.2},
+    {"id": 2, "kind": "drone", "x": 11, "y": 3.2, "r": 0.3, "hp": 20, "range": 5, "damage": 2, "cooldown": 1.5, "patrol": 2.5, "speed": 1.5}
+  ]
+}

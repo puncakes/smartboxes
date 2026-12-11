@@ -2,15 +2,54 @@
 #include "editor/ui/ui_widgets.h"
 #include "editor/ui/ui_text.h"
 #include "render/renderer.h"
+#include "render/robot_painter.h"
+#include "robot/part_catalog.h"
 #include "editor/editor.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cctype>
+#include <initializer_list>
 
 namespace mech {
 
 LibraryPanel::LibraryPanel() {
     buildDefaultCategories();
+    buildLevelCategories();
+}
+
+// The Level Library: everything a terrain can hold. An item's id is what TerrainEditor::armPlace
+// takes ("level_select" = no placing tool).
+void LibraryPanel::buildLevelCategories() {
+    _levelCategories.clear();
+    struct Row {
+        const char* id;
+        const char* label;
+        const char* description;
+    };
+    const auto cat = [&](const char* name, std::initializer_list<Row> items) {
+        LibraryCategory c;
+        c.name = name;
+        for (const Row& it : items)
+            c.items.push_back(LibraryItem{it.id, it.label, it.description, name, Tool::Select, ""});
+        _collapsed[c.name] = false;
+        _levelCategories.push_back(std::move(c));
+    };
+    // Descriptions are one short line: the panel is narrow.
+    cat("Level Tools", {{"level_select", "Select / Move", "Drag, resize, turn"}});
+    cat("Ground", {{"surface", "Surface", "Click point by point"},
+                   {"obstacle", "Obstacle", "Solid box"},
+                   {"finish", "Finish Line", "End of a plain course"}});
+    cat("Zones", {{"zone_goal", "Goal Zone", "Reach it / stay in it"},
+                  {"zone_hazard", "Hazard Zone", "Touch it and lose"},
+                  {"zone_checkpoint", "Checkpoint", "Recover returns here"},
+                  {"zone_switch", "Switch Zone", "Opens its doors"}});
+    cat("Pickups", {{"item", "Collectible", "Picked up on touch"}});
+    cat("Enemies", {{"enemy_target", "Target", "Harmless, to shoot"},
+                    {"enemy_turret", "Turret", "Shoots what it sees"},
+                    {"enemy_drone", "Drone", "A turret that patrols"}});
+    cat("Objects", {{"crate", "Crate", "Push, deliver, protect"},
+                    {"platform", "Moving Platform", "Goes there and back"},
+                    {"door", "Door", "Opened by a switch"}});
 }
 
 void LibraryPanel::buildDefaultCategories() {
@@ -37,6 +76,8 @@ void LibraryPanel::buildDefaultCategories() {
         LibraryItem{"thruster", "Thruster", "Directional force emitter", "Actuators", Tool::AddThruster, "T"});
     actuators.items.push_back(
         LibraryItem{"jump_pad", "Jump Pad", "Impulse kick with a cooldown", "Actuators", Tool::AddJumpPad, ""});
+    actuators.items.push_back(
+        LibraryItem{"gun", "Gun", "Shoots enemies in its line of fire", "Actuators", Tool::AddGun, ""});
     LibraryCategory tools;
     tools.name = "Tools";
     tools.items.push_back(LibraryItem{"select", "Select / Move", "Click & drag to select", "Tools", Tool::Select, "V"});
@@ -48,22 +89,23 @@ void LibraryPanel::buildDefaultCategories() {
         LibraryItem{"ray_sensor", "Ray Sensor", "Ray-cast terrain vision", "Sensors", Tool::AddRaySensor, "Y"});
     sensors.items.push_back(
         LibraryItem{"scanner", "Terrain Scanner", "Ground heights ahead", "Sensors", Tool::AddScanner, ""});
-    LibraryCategory presets;
-    presets.name = "Presets";
-    presets.items.push_back(LibraryItem{"preset_tail", "Tail", "Servo boom + spring weight; click a part", "Presets",
-                                        Tool::PlacePreset, ""});
-    presets.items.push_back(
-        LibraryItem{"preset_wheels", "Wheel Pair", "Two sprung wheels under a part", "Presets", Tool::PlacePreset, ""});
-    presets.items.push_back(LibraryItem{"preset_piston_leg", "Piston Leg", "Servo hip + telescoping foot", "Presets",
-                                        Tool::PlacePreset, ""});
-    presets.items.push_back(LibraryItem{"preset_spring_foot", "Spring Foot", "Passive sprung foot + sensor", "Presets",
-                                        Tool::PlacePreset, ""});
     _categories.push_back(std::move(bodies));
     _categories.push_back(std::move(joints));
     _categories.push_back(std::move(actuators));
     _categories.push_back(std::move(tools));
     _categories.push_back(std::move(sensors));
-    _categories.push_back(std::move(presets));
+    // The part catalog (parts/*.json): one category per catCategory, in catalog order.
+    for (const CatalogEntry& e : partCatalog()) {
+        if (!e.problem.empty()) continue;
+        if (_categories.empty() || _categories.back().name != e.category) {
+            LibraryCategory c;
+            c.name = e.category;
+            _categories.push_back(std::move(c));
+        }
+        LibraryItem it{e.id, e.label, e.about, e.category, Tool::PlacePreset, ""};
+        it.entry = &e;
+        _categories.back().items.push_back(std::move(it));
+    }
     for (auto& c : _categories) _collapsed[c.name] = false;
 }
 
@@ -87,11 +129,13 @@ UIRect LibraryPanel::searchFieldRect(const LayoutMetrics& layout) const {
 }
 
 double LibraryPanel::contentHeight(const LayoutMetrics& layout) const {
-    return LibraryLayout::contentHeight(layout, _categories, _collapsed, _searchQuery);
+    return LibraryLayout::contentHeight(layout, cats(), _collapsed, _searchQuery);
 }
 
 void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool currentTool, bool isSimRunning,
-                          const std::string& activePreset) {
+                          const std::string& activePreset, bool levelMode, const std::string& placing) {
+    if (levelMode != _levelMode) _scrollOffset = 0.0;
+    _levelMode = levelMode;
     double px = layout.leftPanelX0();
     double pw = layout.leftPanelW();
     double pyTop = layout.topBarY0();
@@ -102,7 +146,8 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
     drawUIRectOutline(renderer, px, panelY0, pw, panelH, Theme::PanelBorder);
 
     double curY = pyTop - layout.gapL() - layout.gapS();
-    drawText(renderer, px + layout.wPct(10), curY, layout.fontTitle(), "Parts Library", Theme::TitleText);
+    drawText(renderer, px + layout.wPct(10), curY, layout.fontTitle(), _levelMode ? "Level Library" : "Parts Library",
+             Theme::TitleText);
     curY -= layout.gapXS();
     drawUILine(renderer, px + layout.wPct(8), curY, px + pw - layout.wPct(8), curY, Color{0.22, 0.23, 0.27});
     curY -= layout.gapM();
@@ -110,14 +155,14 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
     curY -= layout.gapM() + layout.gapS();
 
     // Use single source layout for everything below
-    auto lyt = LibraryLayout::build(layout, _categories, _collapsed, _searchQuery, _scrollOffset);
+    auto lyt = LibraryLayout::build(layout, cats(), _collapsed, _searchQuery, _scrollOffset);
     // update clamped scroll
     _scrollOffset = lyt.scroll;
 
     UIRect field = lyt.searchField;
     {
         ui::drawTextField(renderer, field, _searchQuery, _search.active ? &_search : nullptr, layout.winH,
-                          layout.uiScale, "Filter parts...");
+                          layout.uiScale, _levelMode ? "Filter elements..." : "Filter parts...");
         if (!_searchQuery.empty()) {
             UIRect clearBtn = lyt.clearButton;
             drawText(renderer, clearBtn.x + layout.wPct(2), clearBtn.y + layout.hPct(2), layout.fontSmall(), "x",
@@ -155,6 +200,7 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
             bool hover = row.contains(mx, uiY) && mx < px + pw && uiY < lyt.contentTopY && uiY > lyt.contentBottomY;
             bool isActive =
                 (!isSimRunning && it.tool == currentTool && (it.tool != Tool::PlacePreset || it.id == activePreset));
+            if (_levelMode) isActive = !isSimRunning && (it.id == "level_select" ? placing.empty() : it.id == placing);
             if (isActive) {
                 drawUIRect(renderer, row, Theme::BtnActive);
             } else if (hover) {
@@ -163,10 +209,20 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
                 drawUIRect(renderer, row, Theme::PanelBg2);
             }
             drawUIRectOutline(renderer, row, Theme::BtnBorder.withAlpha(0.9));
-            drawUIRect(renderer, row.x + layout.wPct(4), row.y + (row.h - layout.hPct(10)) * 0.5, layout.wPct(9),
-                       layout.hPct(9), libraryItemColor(it.id));
+            // A catalog part shows what it looks like; everything else its colour.
+            double textX = row.x + layout.wPct(18);
+            if (it.entry) {
+                const double box = row.h - layout.hPct(6);
+                const UIRect thumb{row.x + layout.wPct(3), row.y + (row.h - box) * 0.5, box, box};
+                drawUIRect(renderer, thumb, Color{0.10, 0.11, 0.14});
+                RobotPainter::drawThumbnail(renderer, it.entry->fragment, it.entry->hostId, thumb.x + box * 0.5,
+                                            thumb.y + box * 0.5, box - layout.hPct(6));
+                textX = thumb.x + box + layout.wPct(5);
+            } else {
+                drawUIRect(renderer, row.x + layout.wPct(4), row.y + (row.h - layout.hPct(10)) * 0.5, layout.wPct(9),
+                           layout.hPct(9), libraryItemColor(it.id));
+            }
             // Text is truncated to the row so it never spills into the canvas.
-            const double textX = row.x + layout.wPct(18);
             double scW = 0;
             if (!it.shortcut.empty()) {
                 std::string sc = "[" + it.shortcut + "]";
@@ -178,15 +234,22 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
             drawText(renderer, textX, row.y + row.h - 7 * layout.fontSmall() - layout.hPct(2), layout.fontSmall(),
                      ui::fitText(it.label, layout.fontSmall(), row.x + row.w - scW - textX - layout.wPct(2)),
                      Color{0.92, 0.93, 0.96});
-            drawText(renderer, textX, row.y + layout.gapXS(), layout.fontTiny(),
+            const double tinyH = 7 * layout.fontTiny();
+            // Catalog rows have a third line: what the part adds to the robot's cost.
+            const double aboutY = it.entry ? row.y + (row.h - tinyH) * 0.5 - layout.hPct(1) : row.y + layout.gapXS();
+            drawText(renderer, textX, aboutY, layout.fontTiny(),
                      ui::fitText(it.description, layout.fontTiny(), row.x + row.w - textX - layout.wPct(4)),
                      Color{0.53, 0.55, 0.60});
+            if (it.entry)
+                drawText(renderer, textX, row.y + layout.gapXS(), layout.fontTiny(),
+                         "Cost " + std::to_string((int)it.entry->cost),
+                         Color{0.86, 0.74, 0.38});
         }
     }
 
     if (lyt.contentTopY - lyt.finalY < lyt.visibleH) {
-        drawText(renderer, px + layout.wPct(8), panelY0 + layout.gapS(), layout.fontTiny(), "Click to select tool",
-                 Color{0.44, 0.45, 0.51});
+        drawText(renderer, px + layout.wPct(8), panelY0 + layout.gapS(), layout.fontTiny(),
+                 _levelMode ? "Click, then click the terrain" : "Click to select tool", Color{0.44, 0.45, 0.51});
     }
     if (lyt.hasScrollbar) {
         drawUIRect(renderer, lyt.scrollbarThumb, Color{0.32, 0.33, 0.38});
@@ -205,7 +268,8 @@ bool LibraryPanel::handleMouseButton(Editor& editor, int button, int action, int
     double pyTop = layout.topBarY0();
     if (uiY < panelY0 || uiY > pyTop) return false;
 
-    auto lyt = LibraryLayout::build(layout, _categories, _collapsed, _searchQuery, _scrollOffset);
+    _levelMode = editor.terrainEditor().editMode();
+    auto lyt = LibraryLayout::build(layout, cats(), _collapsed, _searchQuery, _scrollOffset);
     _scrollOffset = lyt.scroll;
 
     if (lyt.hasClear && lyt.clearButton.contains(mx, uiY)) {
@@ -239,7 +303,9 @@ bool LibraryPanel::handleMouseButton(Editor& editor, int button, int action, int
             UIRect row = cat.rowRects[i];
             if (row.contains(mx, uiY)) {
                 const LibraryItem* itPtr = cat.items[i];
-                if (!itPtr->isAction) {
+                if (_levelMode) {
+                    editor.terrainEditor().armPlace(itPtr->id == "level_select" ? "" : itPtr->id);
+                } else if (!itPtr->isAction) {
                     editor.tools().setTool(itPtr->tool);
                     if (itPtr->tool == Tool::PlacePreset) editor.tools().presetId = itPtr->id;
                 }
@@ -287,7 +353,7 @@ bool LibraryPanel::handleScroll(double xoff, double yoff, double mx, double my, 
     double pyTop = layout.topBarY0();
     double uiY = layout.winH - my;
     if (mx < px || mx > px + pw || uiY < panelY0 || uiY > pyTop) return false;
-    auto lyt = LibraryLayout::build(layout, _categories, _collapsed, _searchQuery, _scrollOffset);
+    auto lyt = LibraryLayout::build(layout, cats(), _collapsed, _searchQuery, _scrollOffset);
     _scrollOffset -= yoff * layout.gapXL();
     if (_scrollOffset < 0) _scrollOffset = 0;
     if (_scrollOffset > lyt.maxScroll) _scrollOffset = lyt.maxScroll;

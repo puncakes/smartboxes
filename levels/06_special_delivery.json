@@ -1,0 +1,37 @@
+{
+  "format": "neuralmech-terrain",
+  "version": 1,
+  "name": "Special Delivery",
+  "spawnX": 0,
+  "tileset": "underground",
+  "killY": -5,
+  "genEnabled": 0,
+  "genType": "flat",
+  "genSeed": 1,
+  "genLength": 40,
+  "genDifficulty": 0.3,
+  "surfaces": [
+    {"friction": 0.95, "points": [-6, -2.1, -6, -0.1, 22, -0.1, 22, -2.1]}
+  ],
+  "obstacles": [
+  ],
+  "lvTimeLimit": 30,
+  "lvControl": "assisted",
+  "lvParTime": 12,
+  "lvBrief": "Push the crate into the green zone. A door is in the way: it opens for good once the robot (or the crate) crosses the orange switch zone. Crates, doors and platforms are solid: ray sensors and the terrain scanner see them, and a sticky grip can hold a crate. Train on generated courses with crates (Terrain tab > Generator > Crates). You have one recover if the robot ends up on its back.",
+  "lvAttemptOnly": 1,
+  "lvZones": [
+    {"id": 1, "kind": "goal", "x": 10, "y": 1.4, "w": 3, "h": 3},
+    {"id": 2, "kind": "switch", "x": 1.5, "y": 1.15, "w": 1.5, "h": 2.5}
+  ],
+  "lvObjectives": [
+    {"type": "deliver", "zone": 1, "count": 0}
+  ],
+  "lvAssists": [
+    {"type": "recover", "uses": 1}
+  ],
+  "lvProps": [
+    {"id": 1, "kind": "crate", "x": 3.5, "y": 0.2, "w": 0.6, "h": 0.6, "mass": 1},
+    {"id": 2, "kind": "door", "x": 7, "y": 1.4, "w": 0.3, "h": 3, "dx": 0, "dy": 3.2, "speed": 3, "zone": 2, "latch": 1}
+  ]
+}

@@ -162,7 +162,8 @@ int channelOwner(const RobotDesign& d, const InputChannel& ch) {
             // The chest (parts[0]) is the robot's reference frame: everyone sees it.
             if (!d.parts.empty() && ch.itemId == d.parts[0].id) return -1;
             return d.subsystemOf(DesignItemKind::Part, ch.itemId);
-        case K::ThrusterForce: return d.subsystemOf(DesignItemKind::Thruster, ch.itemId);
+        case K::ThrusterForce:
+        case K::GunAim: return d.subsystemOf(DesignItemKind::Thruster, ch.itemId);
         case K::Contact:
         case K::ContactForce:
         case K::ContactSlope:
@@ -171,7 +172,8 @@ int channelOwner(const RobotDesign& d, const InputChannel& ch) {
         case K::AccelY: return d.subsystemOf(DesignItemKind::Sensor, ch.itemId);
         case K::RayProximity:
         case K::RayHitObstacle:
-        case K::RayHitFinish: return d.subsystemOf(DesignItemKind::RaySensor, ch.itemId);
+        case K::RayHitFinish:
+        case K::RayHitEnemy: return d.subsystemOf(DesignItemKind::RaySensor, ch.itemId);
         case K::ScannerHeight: return d.subsystemOf(DesignItemKind::Scanner, ch.itemId);
         case K::Memory: return 0;  // memory cells are written by main
         default: return -1;  // chest orientation/height, clocks, compass, energy

@@ -136,7 +136,7 @@ void PreviewWindow::render() {
 // at `r` (UI px), with a smoothly following camera. Used by the floating
 // preview and the Skills & Sessions window. Leaves the world projection set.
 void PreviewWindow::drawRunView(const SimulationRunner& run, const Robot* robot, bool replay, const UIRect& r,
-                                Vec2& cam, bool& camValid) {
+                                Vec2& cam, bool& camValid, double halfH, WorldView* viewOut) {
     if (r.w < 20 || r.h < 20) return;
     // Smooth follow camera so leader switches glide instead of snapping.
     if (robot) {
@@ -148,26 +148,32 @@ void PreviewWindow::drawRunView(const SimulationRunner& run, const Robot* robot,
                 cam = cam + (chest->position - cam) * 0.15;
         }
     }
-    const double halfH = 2.5;
     const double halfW = halfH * (r.w / r.h);
     const TerrainDesign& terrain = run.isRunning() || run.champion() ? run.terrain() : _ed.activeTerrain();
-    // Keep the ground in view: bottom edge at most ~0.9 m below the surface.
+    // Keep the ground in view: bottom edge at most ~0.9 m below the surface (a third of a tall view).
     const double cx = cam.x;
-    const double cy = std::max(cam.y, terrain.heightAt(cx) + halfH - 0.9);
-    const double left = cx - halfW, right = cx + halfW;
-    const double bottom = cy - halfH, top = cy + halfH;
+    const double cy = std::max(cam.y, terrain.heightAt(cx) + halfH - std::max(0.9, halfH * 0.36));
+    // Index only matters for the per-robot colour mode; the replay has none.
+    const auto& pop = run.population();
+    const int index = (robot && !replay && !pop.empty()) ? (int)(robot - pop.data()) : 0;
+    drawWorldView(terrain, robot, index, replay, r, cx - halfW, cx + halfW, cy - halfH, cy + halfH, viewOut);
+}
 
+// A terrain (with its level elements) and optionally one robot on it, over the given world rect.
+void PreviewWindow::drawWorldView(const TerrainDesign& terrain, const Robot* robot, int index, bool replay,
+                                  const UIRect& r, double left, double right, double bottom, double top,
+                                  WorldView* viewOut) {
+    if (r.w < 20 || r.h < 20) return;
     _renderer.pushSubViewport((int)r.x, (int)r.y, (int)r.w, (int)r.h, left, right, bottom, top);
-    _renderer.drawBox(Vec2(cx, cy), 0.0, halfW * 2.0, halfH * 2.0, Color{0.07, 0.08, 0.10, 1.0});
+    _renderer.drawBox(Vec2(0.5 * (left + right), 0.5 * (bottom + top)), 0.0, right - left, top - bottom,
+                      Color{0.07, 0.08, 0.10, 1.0});
     _renderer.setDepthView(left, right, bottom, top, _render.depthEffects);
     _renderer.drawTerrainBackground(terrain, left, right, bottom, top, _render.alpha(RenderLayer::Ground));
     if (robot) _ed.painter().queueRobotShadow(*robot, 1.0);  // drawn by drawTerrain at floor depth
     _renderer.drawTerrainBack(terrain, bottom, Color{0.22, 0.25, 0.30, _render.alpha(RenderLayer::Ground)});
+    if (viewOut) *viewOut = WorldView{left, right, bottom, top, _renderer.actorTransform()};
 
     if (robot) {
-        // Index only matters for the per-robot colour mode; the replay has none.
-        const auto& pop = run.population();
-        int index = (!replay && !pop.empty()) ? (int)(robot - pop.data()) : 0;
         bool isDead = _ed.painter().isRobotDead(*robot);
         _renderer.beginActors();  // mid-walkway in the 2.5D look
         _ed.painter().drawRobotBodies(*robot, true, 1.0, 1.0, index, replay, isDead);
@@ -180,6 +186,9 @@ void PreviewWindow::drawRunView(const SimulationRunner& run, const Robot* robot,
     }
     _renderer.drawTerrainFront(terrain, bottom, _render.alpha(RenderLayer::Ground));
     _renderer.drawGroundMarkers(terrain, left, right, _render.alpha(RenderLayer::GroundMarkers));
+    _renderer.beginActors();  // level elements share the robot's depth
+    _renderer.drawLevelElements(terrain, 1.0, robot ? &robot->level() : nullptr);
+    _renderer.endActors();
     if (_render.foregroundProps)
         _renderer.drawTerrainForeground(terrain, left, right, bottom, top, _render.alpha(RenderLayer::Ground));
     _renderer.popSubViewport();

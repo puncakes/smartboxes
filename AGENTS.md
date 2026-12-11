@@ -33,7 +33,7 @@ cmake --preset windows-debug && cmake --build --preset windows-debug
 # macOS
 brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
 
-./build/neuralmech                       # robot editor (the default mode; --editor is accepted too)
+./build/neuralmech                       # the game: main menu → levels / workshop (`--editor` = straight to the workshop)
 ./build/neuralmech --headless --generations 100 [--save-network n.json | --load-network n.json]
 ```
 
@@ -43,6 +43,27 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
 - `--check-design F`: prints input/output channels, every controller's layout + file status, and the
   re-saved JSON (round-trip check).
 - `--train-target SUB[:master|:skill:NAME]`: which network headless training evolves.
+- `--attempt` (with `--design`, `--terrain F` and `--load-network F` or the design's slot files): one judged run at
+  the terrain's objectives, nothing trained. Prints `Attempt: WON|LOST(fell|hazard|timeout|destroyed|cargo) time=…
+  objectives=k/n items=a/b stars=0..3 help=none|assisted|piloted` (+ ` enemies=k/n hull=0..1` on a level with enemies,
+  ` crates=intact/n` on one with crates); exit code 0 won / 1 lost / 2 could not start (e.g. no required
+  objective, or `Attempt: REFUSED(budget) cost=… budget=…` when the robot costs more than the level's budget).
+  `--attempt-seed N` picks the level's variation (same seed = same run);
+  `--attempt-assists "1.5:waypoint:6:1,2:air_strike:9:1,4:recover,5:extra_time"` spends assists at those attempt times
+  (refusals are printed). Both also apply to `--screenshot-attempt`.
+- `--terrain-gen "TYPE,items=N,goal=1,enemies=N,crates=N"`: generated course with N collectibles, a goal zone, N
+  practice targets and N crates to deliver to the end (+ their objectives). The ground is the same as without them,
+  and each kind has its own RNG stream.
+- `--check-level F`: what is wrong with a terrain file's level (`problem: …` = cannot be won like this, `remark: …`)
+  and `verified: yes|no|stale` (the author's winning playtest, see Level designer); exit code 0 fine / 1 a problem.
+- `--check-catalog`: one line per part-catalog entry (`id | category | label | root|mounted | cost | parts …`) plus
+  `problem: …` (entry cannot be placed, art without a file) / `remark: …`; exit code 0 fine / 1 a problem.
+  `--check-design F` also prints the design's `cost` (stderr).
+- `--check-biomes`: one line per tileset of `gfx/` (`name | label | atlas WxH | descriptor … | sky | sun | back wall |
+  layers n | decor n`) plus `problem: …` (unreadable atlas, a picture outside it, a bad descriptor entry); exit code
+  0 fine / 1 a problem.
+- `--biome NAME`: the look of the terrain, whatever built it (`--terrain`, `--terrain-gen`; kept by `--save-terrain`):
+  a tileset name, or `none` for flat colours. Never changes a run's result.
 - `--bench-sessions N --population P [--bench-seconds S]`: N sessions of P vs one runner of N×P, in
   robot-steps/s (use a release build).
 - Run smoke tests and screenshots from a throwaway copy (binary + `examples/` + `gfx/`), not from `build/`: session
@@ -53,43 +74,81 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
   - `--screenshot-select SEL[:open]` — `ID[:HANDLE:DX:DY]` part (optionally dragging a handle; ids in
     `canvas/part_manipulator.h`), `[t|j|x|y|s]ID:m:DX:DY` snapped move drag of a part / thruster / joint anchor / sensor
     (`canvas/part_snap.cpp`), `tID[:DX:DY]` thruster rotate, `jID[:DX:DY]` piston/wheel axis,
-    `xID`/`yID`/`sID` contact sensor / ray sensor / scanner, `cID` controller (0 = main).
+    `xID`/`yID`/`sID` contact sensor / ray sensor / scanner, `cID` controller (0 = main),
+    `zN` / `iN` / `eN` / `pN` level zone / item / enemy / prop by index (enters terrain edit mode).
     `:open` opens the parent chooser.
+  - `--screenshot-edit "OP;OP;…"` — terrain edit mode gestures, in order (`TerrainEditor::debugScript`; positions are
+    raw world): `select:REF` / `add:REF` (`zN iN eN pN oN` = zone / item / enemy / prop / obstacle index, `vS.V` =
+    vertex, `spawn`, `finish`), `grab:HANDLE:DX:DY` (`move`, or a handle of the single selection: `ne nw sw se rot
+    travel radius patrol`), `place:WHAT:X:Y[:shift]` (a Level Library id), `arm:WHAT`, `click:X:Y[:shift]`,
+    `drag:X0:Y0:X1:Y1[:shift]`, `move:X:Y`, `key:copy|paste|dup|all|del|enter|esc|left|right|up|down|undo|redo|mark`
+    (`mark` = an undo step here), `do:ACTION` (a Terrain tab button id, e.g. `do:addObjective`), `snap:STEP`,
+    `save:FILE`. Check an edit by grepping the saved file rather than by a screenshot.
+  - `--screenshot-place "OP;OP;…"` — catalog parts, in order (`CanvasTools::placeCatalog`; design coordinates):
+    `ID:X:Y` (a click at X,Y with entry ID armed: mounts on the part there, snaps to a socket), `clear` (an empty
+    design to build on), `arm:ID` (ID armed: its row lit, sockets shown), `find:TEXT` (the library filter),
+    `save:FILE`. Check what was built by grepping the saved file or `--check-design` on it.
+  - `--screenshot-camera X:Y:H` — the canvas looks at X,Y and shows H metres above and below (frame a robot: `0:1:1.3`)
   - `--screenshot-tab robot|train|terrain|render`, `--screenshot-menu file|edit|simulate|view|terrain`
   - `--screenshot-tooltip NAME` — tooltip of a properties field / button id (or the Skills window help strip)
   - `--screenshot-sessions N` (train first N skills in background sessions, auto-save on),
     `--screenshot-view K` (show session K), `--screenshot-skills SEL` (Skills & Sessions window with
     slot `main:skill:walk` or session `s1` selected; `-` = default)
   - `--screenshot-test K1,K2` (start a test drive, press those test keys at evenly spaced frames)
+  - `--screenshot-attempt` (attempt the terrain's level; `--load-network F` stands in for an empty slot. Give it
+    enough `--screenshot-frames` to see the result banner: 60 frames = 1 s)
   - `--screenshot-fitness P` (open the fitness editor; `P` = a preset to load first, e.g. `Jump`, or `-`)
+  - `--screenshot-screen menu|levels|brief:L|play:L` (a game screen; `L` = level id such as `campaign/01_first_steps`
+    or its number in the list; `play` attempts it, so give it frames and usually `--attempt-seed`). Every other
+    `--screenshot*` flag starts in the workshop.
+- **Always pass `--profile DIR`** (a scratch folder) when a windowed run could reach the game screens: attempts made
+  there write `progress.json` into the profile, which otherwise is the real per-user folder.
 
 ## Layout (`src/`)
 | Path | Purpose |
 |------|---------|
 | `main.cpp` | Mode selection only: parse options, build the terrain, call one mode from `app/` |
-| `app/` | Command line: `cli_options` (flags → `CliOptions`, usage text), `design_setup` (a `--design`'s saved training params / links / slot course as defaults, terrain building), `modes.h` + `run_headless`, `run_editor` (also applies `--screenshot*`), `check_design`, `bench_sessions` |
+| `app/` | Command line: `cli_options` (flags → `CliOptions`, usage text), `design_setup` (a `--design`'s saved training params / links / slot course as defaults, terrain building), `modes.h` + `run_headless`, `run_attempt` (`--attempt`), `run_editor` (also applies `--screenshot*`), `check_design`, `bench_sessions` |
 | `mech_math.*` | Vec2/Mat3/Mat4/Rng |
-| `physics/` | Thin Box2D 3.x wrapper: bodies/joints/thrusters, terrain chains, ray casts, ground contacts. `ownerId != -1` robots don't collide with each other |
-| `robot/` | `robot_design` (editable blueprint; `robot_design.cpp` = add/remove/find/pick, `_parts` = part geometry, `_fragments` = copy/paste, re-parenting, presets, `_controllers` = subsystems + test-drive setup, `_json` = one read/write function per item kind) → `Robot` (sensors → network → motors/thrusters). `input_layout.*`: single source of input **and** output count/order/names. `controller_layout.*`: per-controller layouts + `TrainTarget`. `robot_brain.*`: `BrainTemplate` (frozen networks, loaded once per run) + per-robot `RobotBrain` (skill switching, signals) |
-| `terrain/` | `TerrainDesign` (polylines, obstacles, spawn/finish/killY, JSON), seeded `terrain_generator` |
-| `sim/` | `SimulationRunner` (population sim loop, evolution timing, playback, test drive), best-genome replay |
+| `physics/` | Thin Box2D 3.x wrapper: bodies/joints/thrusters, terrain chains, ray casts, ground contacts, kinematic bodies. `ownerId != -1` robots don't collide with each other; `privateSlot` = a robot's private collision group with its level props |
+| `robot/` | `robot_design` (editable blueprint; `robot_design.cpp` = add/remove/find/pick, `_parts` = part geometry, `_fragments` = copy/paste, `attachFragment` (a fragment mounted on a host part), re-parenting, `_controllers` = subsystems + test-drive setup, `_json` = one read/write function per item kind) → `Robot` (sensors → network → motors/thrusters). `part_catalog.*`: the part catalog (`parts/*.json` → `CatalogEntry`, `placeCatalogEntry`, sockets) and `designCost` (what a design costs to build). `input_layout.*`: single source of input **and** output count/order/names. `controller_layout.*`: per-controller layouts + `TrainTarget`. `robot_brain.*`: `BrainTemplate` (frozen networks, loaded once per run) + per-robot `RobotBrain` (skill switching, signals) |
+| `terrain/` | `TerrainDesign` (polylines, obstacles, spawn/finish/killY, JSON), seeded `terrain_generator`. `level_data` (`LevelData`, the `TerrainDesign::level` member: zones, items, enemies, props (crates, platforms, doors), objectives, time limit, control mode; a terrain with objectives is a level or a training course) and `level_progress` (`LevelProgress`: one robot's items / objectives / win-lose state its own copy of the enemies (hit points, cooldowns) and the mirrored state of its props), `level_check` (`checkLevel`: what is wrong with a level as authored; `levelContentHash` / `levelVerified`: the author's proof) |
+| `sim/` | `SimulationRunner` (population sim loop, evolution timing, playback, test drive, judged level attempt → `AttemptResult`), best-genome replay |
 | `training/` | `training_session` (`SessionManager`, one thread per session), `slot_setup` (controller-slot lookups in a design, course flipping, default network paths; shared by the editor and `app/`) |
 | `evolution/` | `IEvolutionStrategy` / `INetwork`, `strategy_factory`, `EvoStrategyType`, `fitness_config`, `evolution_config`, `network_io` (one network as `neuralmech-network` JSON) |
 | `evolution/neat/`, `evolution/openai_es/` | NEAT (genome, k-means speciation, GA) and OpenAI-ES (`mlp_network`) |
-| `render/` | `Renderer` in two files: `renderer` (window, frames, primitives) and `terrain_renderer` (terrain, 2.5D depth, shadows, markers); `color.h` (`Color`, taken by every draw call), `robot_painter` (`RobotPainter`: robots and design items drawn the same way in every view), `tileset` (terrain textures, 2.5D), `render_settings` (GL-free, persisted to `render_settings.json`) |
+| `render/` | `Renderer` in two files: `renderer` (window, frames, primitives) and `terrain_renderer` (terrain, 2.5D depth, shadows, markers, the biome's sky / parallax layers / ground decor); `color.h` (`Color`, taken by every draw call), `robot_painter` (`RobotPainter`: robots and design items drawn the same way in every view), `tileset` (terrain textures, 2.5D), `sprite` (`findSprite`: part art `gfx/parts/<name>.png`, `Renderer::drawSprite`), `render_settings` (GL-free, persisted to `render_settings.json`) |
 | `editor/` | `Editor` = coordinator: window, core objects, run loop and the steps that cut across components (selection changes, file I/O, undo, starting runs). `editor.cpp`, `editor_input` (event routing, canvas press / release / click), `editor_render` (the frame; `renderWorld` = the draw order below), `editor_types.h` (`SelType`, `Tool`). The Train tab's parameters, gravity and the fitness being edited are one `EvolutionConfig` (`Editor::training()`; `baseRunConfig()` = what a run uses). Components hold references to the core objects they use plus `Editor& _ed` for coordinator calls; reach one from outside via `editor.<accessor>()` |
 | `editor/document/` | `DesignDocument` (design + undo history + dirty state), `design_history` |
 | `editor/canvas/` | `EditorCamera`, `Selection`, `CanvasTools` (`tools()`: active tool, placing items, clipboard, re-parenting), `PartManipulator` (`manipulator()`: hover, handles, drags; snapping in `part_snap.cpp`) |
-| `editor/terrain/` | `TerrainEditor` (`terrainEditor()`: the terrain, generator settings, terrain edit mode, its own undo history) |
-| `editor/training/` | `SlotController` (`slots()`: train target, slot files, per-slot setup, sessions, Skills & Sessions commands; `slot_controller.cpp` + `slot_sessions.cpp`), `TestDrive` (`testDrive()`: test keys + defaults → `RobotBrain::Override`), `PreviewWindow` (`preview()`: best-robot window, session views) |
+| `editor/terrain/` | `TerrainEditor` (`terrainEditor()`): `terrain_editor.cpp` = the terrain, generator settings, the level's settings, new elements (`createElement`), its own undo history; `terrain_edit_tools.cpp` = terrain edit mode on the canvas, i.e. the level designer (picking, selection, handles, placing from the Level Library, surface drawing, snapping, clipboard, overlay, scripted gestures) |
+| `editor/training/` | `SlotController` (`slots()`: train target, slot files, per-slot setup, sessions, Skills & Sessions commands; `slot_controller.cpp` + `slot_sessions.cpp`), `TestDrive` (`testDrive()`: test keys + defaults → `RobotBrain::Override`; also starts level attempts), `PreviewWindow` (`preview()`: best-robot window, session views) |
 | `editor/commands/` | `property_fields` (one table row per numeric field: label, format, clamping setter, tooltip), `property_edit.cpp` (`Editor::commitPropertyEdit`: which object a field belongs to + after-edit steps), `actions` (one table row per button: click, shows-as-on, tooltip; plus the order in which the area dispatches are tried) |
 | `editor/debug/` | `ScreenshotDriver` (`screenshots()`: everything behind `--screenshot*`) |
+| `editor/shell/` | `GameShell` (`shell()`: main menu, level select, briefing, attempt screen). While a game screen is open it draws the whole frame (`renderWorld` + `renderUi`) and takes all input; `Screen::Workshop` = the editor |
+| `game/` | Editor-free game data: `level_catalog` (`scanLevels`: campaign `levels/` + the profile's `levels/` → `LevelEntry`), `progress` (`Progress`: per-level attempts / wins / stars / best time in the profile's `progress.json`) |
 | `editor/ui/` | Hand-rolled UI: bitmap font (`ui_text`), widgets, menu bar, panels, file dialog, fitness editor, Skills & Sessions window (`ui_skill_trainer` = drawing + input, `ui_skill_trainer_layout` = geometry; K), status bar; `*_layout` files compute geometry. Right panel: `properties_builder.h` (`props::Builder` building blocks) + one file per tab / page (`properties_robot_tab`, `properties_controllers`, `properties_train_tab`, `properties_terrain_tab`, `test_panel_layout`), clipped by `properties_layout.cpp` |
-| `util/` | `mini_json` (JSON parser/writer), `png_decode` (PNG reader), `thread_pool`, `key_names` (GLFW-free key names for test keys) |
+| `util/` | `mini_json` (JSON parser/writer), `png_decode` (PNG reader), `thread_pool`, `key_names` (GLFW-free key names for test keys), `profile` (the player's folder: `profile::path(rel)`, `--profile DIR`) |
+
+`levels/` (copied next to the binary): the campaign, one terrain file per level, listed in file-name order
+(`NN_name.json`); a file without a required objective is skipped.
+
+`parts/` (copied next to the binary): the part catalog, one design file per entry (see Part catalog below).
+`gfx/parts/`: one sprite per catalog part plus `boxes.txt` (where the part's box is inside each picture), drawn by
+`tools/gen_part_sprites.cpp` in the style of `concepts/robots/` (its own CMake target, not part of
+the game: `cmake --build --preset windows-debug --target gen_part_sprites`, then
+`build/windows-debug/gen_part_sprites gfx/parts [--sheet FILE]`; the sheet is every sprite on one enlarged picture
+with the part boxes marked: look at that one file instead of the sprites).
+
+`gfx/<name>_tileset.png` + `gfx/<name>_biome.json`: one biome each (see Biomes below). Desert, arctic, lava and
+scrapyard are drawn by `tools/gen_biome_tilesets.cpp`, which writes the atlas and its descriptor together (its own
+CMake target: `cmake --build --preset windows-debug --target gen_biome_tilesets`, then
+`build/windows-debug/gen_biome_tilesets gfx [NAME]`; write into a scratch folder and look at the one atlas instead
+of taking screenshots). `underground` has no descriptor and comes from the older `tools/gen_underground_tileset.py`.
 
 `examples/` (copied next to the binary, like `gfx/`): `example_robot.json` (the default
 walker, opened by the editor at startup) and `terrain_*.json` (`terrain_underground.json` = tileset test
-level). No example fitness files or designs with controllers/skills are shipped: build those in the editor
+level, `terrain_desert.json` = a biome with a sky). No example fitness files or designs with controllers/skills are shipped: build those in the editor
 or a scratch file when a test needs one.
 
 ## How-tos
@@ -115,6 +174,49 @@ or a scratch file when a test needs one.
   add a method to `Editor` only for a step that involves several components. A component reaches others through
   `_ed.<accessor>()`, never by including another component's internals.
 - **Top-menu item**: `{label, action}` in `MenuBar::items()` (`ui_menu_bar.cpp`).
+- **Level objective type**: enum value + name in `terrain/level_data.*` (`usesZone()` / `usesSeconds()`, `describe()`),
+  its done-test, target point and partial progress in `LevelProgress` (`level_progress.cpp`), its row controls in
+  `Builder::levelSection()` (`properties_terrain_tab.cpp`). Fitness, compass, HUD and attempts follow from those.
+  A new zone kind / item kind: `level_data.*` + `Renderer::drawLevelElements` + `TerrainEditor::addZone` / `addItem`.
+- **Enemy kind**: `LevelEnemy::Kind` + name in `level_data.*` (`shoots()`, `posAt()` = where it is at a level time),
+  its look in `Renderer::drawLevelElements`, its field rows in `Builder::levelSection()` (`kEnemyFields`), a Terrain
+  menu entry. Behaviour that needs the robot's parts or the terrain (who it shoots, line of sight) goes in
+  `Robot::enemiesFire()`; state that is the enemy's own (hit points, cooldown) in `LevelProgress`.
+- **Prop kind** (physical level object): `LevelProp::Kind` + name in `level_data.*` (`moves()`, JSON keys written only
+  for that kind), where it belongs each step in `LevelProgress::propGoal()`, its body in `Robot::buildProps()` (kinematic
+  if it moves; `Robot::moveProps()` drives it there), its look in `Renderer::drawLevelElements`, defaults in
+  `propDefaults()` (`terrain_editor.cpp`), field rows (`kPropFields`) in `Builder::levelSection()`, a Terrain menu entry.
+- **Weapon / thruster mode**: `DesignThruster::Mode` (+ its JSON `mode` name and extra keys, written only for that
+  mode), its firing in `Robot::driveThruster`, its look in `RobotPainter` (`drawGun`), a library tool
+  (`Tool::Add*` → `CanvasTools::addThrusterAt`) and its field rows in `Builder::thrusterProps()`. A mode reuses the
+  thruster's output and cooldown input, so layouts of older designs are untouched.
+- **Catalog part**: a design file `parts/<id>.json` (build it in the editor on a dummy part named `@host`, save, then
+  add the header keys by hand: `catCategory`, `catAbout`, optional `catOrient: "away"`; the design's name is the
+  label and must stay the first `name` in the file). Parts name their sprite with `art`; a core lists `sockets`.
+  No code: the library, thumbnails and costs follow from the file. Check with `--check-catalog`.
+- **Part sprite**: a recipe in `tools/gen_part_sprites.cpp` (a `Canvas` of the part's size in metres plus pixel
+  margins for what overhangs it; layered `plate()`s, then `finish()`; add it to `all[]`), regenerate `gfx/parts`,
+  name it in the part's `art`. Real art replaces a PNG without code changes: keep its line in `boxes.txt` in step
+  with the picture (or delete the line: the picture is then stretched over the part as a whole).
+- **Seeing the art in a screenshot**: the editor's joint and sensor markers cover it. Run from a folder whose
+  `render_settings.json` hides them (`"jointsVisible": 0, "sensorsVisible": 0, "thrustersVisible": 0,
+  "raysVisible": 0`) and use `--screenshot-run --screenshot-frames 3`.
+- **Cost of a new item kind / setting**: a term in `designCost` (`robot/part_catalog.cpp`).
+- **Biome**: a function in `tools/gen_biome_tilesets.cpp` (a `Theme` of colour ramps paints the standard regions via
+  `Biome::standard`; extra pictures go anywhere outside the top-left 256x256 with `place()`, and `strip()` /
+  `props()` / `stand()` write their descriptor entries; add it to `all[]`), regenerate into `gfx/`. No game code: the
+  Terrain tab's picker, `--biome` and the menu's Next Biome find it by its file. Hand-made art works the same way:
+  an atlas with the standard regions plus a descriptor. Check with `--check-biomes`.
+- **Level Library element** (what terrain edit mode can place): its id and defaults in `TerrainEditor::createElement`
+  (`terrain_editor.cpp`), a row in `LibraryPanel::buildLevelCategories` + its colour in `libraryItemColor`. An element
+  of a new kind also needs a `TerrainEditor::Sel` value with its cases in `terrain_edit_tools.cpp` (`exists`, `posOf` /
+  `setPos`, `boxOf` or `circleOf` for outline and handles, `pick`, `selectInRect`, delete, clipboard) and a check in
+  `checkLevel` (`terrain/level_check.cpp`) for whatever can make it pointless.
+- **Level assist type** (lifeline): `LevelAssist::Type` + name / label in `level_data.*`, its effect in
+  `SimulationRunner::useAssist`, a uses field (`tAssist*` row of `kLevelFields`) in `Builder::levelSection()`, its
+  button in `Builder::testPanel()` (`act:testAssist:<name>`, tooltip in `buttonHelp`) and in `GameShell::drawPlay`.
+  The HUD line, the limit of uses, the assist log and `--attempt-assists` follow from those. One that needs a point
+  (`levelAssistNeedsPoint`) is spent by a click: `TestDrive::canvasClick` (a waypoint unless a strike is armed).
 - **UI drawing**: named `Theme::` colours (`editor/ui/ui_types.h`; `Color` is in `render/color.h`) with the `Color`/`UIRect`
   overloads of `drawUIRect` / `drawUIRectOutline` / `drawUILine` / `drawText` (`ui_text.h`);
   `ui::mousePos()` is in UI space. Panel sizes come from `LayoutMetrics`: use `leftPanelW()` /
@@ -140,6 +242,29 @@ or a scratch file when a test needs one.
 - `"fitness"`, `"training"` and `link*` keys (`DesignLinks`, built by `Editor::currentLinks()`; `app/design_setup.cpp`
   uses them when no CLI flag is given) are written by `RobotDesign::saveToFile` only, never by
   `toJsonString()` (which drives undo and the dirty check). Network paths are stored relative.
+
+**Part catalog & art** (`robot/part_catalog.*`, `render/sprite.*`)
+- `DesignPart::art` (sprite name) and `sockets` (part-local snap points) are looks / editing aids only: never
+  physics, never layouts or `layoutHash`. Both are written to the design JSON after `hp` and only when set, so older
+  designs round-trip unchanged. A sprite is drawn in the part's frame with its box rectangle (`gfx/parts/boxes.txt`
+  → `Sprite::box*`) stretched over the part's box (`artSize()`): the rest of the picture overhangs the part, so
+  art is wider than the collision shape and resizing a part scales its art. Callers of `Renderer::drawSprite` pass
+  the part's size, never the picture's. Parts are drawn in design order (a limb over its parent), so a sprite
+  carries the joint housing at its own root end.
+  A missing file falls back to the flat shape (reported once). `RenderSettings::partArt` turns art off.
+- A `Robot` copies its parts' art names (`partArt(k)`, parallel to `bodyIdList()`; empty when no part has art):
+  painters must not look them up in the edited design, which a session's robots may no longer match.
+- A catalog entry is a design fragment. Its `@host` part is a placeholder: `RobotDesign::attachFragment` maps it to
+  the clicked part, so the entry's mount is an ordinary joint of the fragment (a rigid mount = a passive hinge with
+  limits 0..0). The mount point is the anchor of the first joint on `@host`. Entries without `@host` are roots
+  (cores): placed freely, or dropped on a part, which then takes their shape / physics / art / sockets
+  (`applyCatalogRoot`). `pasteFragment` is `attachFragment` without a host plus the `_copy` names.
+- The catalog is loaded once (`partCatalog()`, main thread, first use) from `parts/` next to the binary (or the
+  source tree when run from a build folder). `LibraryItem::entry` points into it.
+- Cost is computed from the design itself (`designCost`: parts by mass and extra hit points, motors, thrusters,
+  guns, sensors), never stored: hand-built and catalog parts are priced alike and tweaking a part re-prices it.
+  A level's `budget` (`lvBudget`, written after `lvProof*` only when set, so existing proofs stay valid) refuses
+  attempts by costlier robots: `TestDrive::start` (toast), `--attempt` (`REFUSED(budget)`, exit 2).
 
 **Threads** (each training session steps its own `SimulationRunner` on its own thread)
 - Touch a session's runner only under `TrainingSession::lockForUi()` (or while swapped into the
@@ -175,9 +300,135 @@ or a scratch file when a test needs one.
   course terms follow `FitnessStats::courseDir` (towards the finish). Mirror terrains with
   `TerrainDesign::mirrorX` / generator `dir=left`.
 
+**Levels** (game direction: robots are trained on training courses, then *attempted* on levels they never saw)
+- Level state is per robot, never per world: a population shares the world, so each `Robot` owns a `LevelProgress`
+  and a copy of the `LevelData` (the runner is movable and swaps terrains: robots must not point into it). Zones and
+  items are geometric tests against the robot's own bodies, not physics bodies.
+- `Robot::buildFromDesignOffset` takes the terrain (`nullptr` = no finish line, no level). Progress is stepped at the
+  end of `Robot::applyOutputs()`, so test drives and `ChampionReplay` track it too; it must stay batch-step safe.
+- A won / lost level ends the robot's scoring (`isDead()`); fitness terms `objective_progress`, `items_collected`,
+  `level_complete`, `level_failed` (preset "Objectives"). The goal compass points at `LevelProgress::target()` when
+  there is one; without objectives or items it is the unchanged finish-line formula (old runs stay bit-identical).
+- Terrain JSON: `lvZones` / `lvItems` / `lvObjectives` / `lvTimeLimit` / `lvSequential` / `lvControl` /
+  `lvVariation` / `lvParTime` / `lvBudget` / `lvAssists` / `lvEnemies` / `lvProps`, written after
+  every older key and only when set (plain terrains round-trip unchanged); generator `genItems` / `genGoal` /
+  `genEnemies` / `genCrates`.
+- Attempts (`SimulationRunner::startAttempt`) are test drives that are judged: frozen networks, one robot, ends on
+  win / loss / the run duration (`AttemptResult`). Test keys act only when `LevelData::control` is piloted.
+- Per-attempt variation (`LevelData::variation`, `TerrainDesign::varyLevel(seed)`): during an attempt the runner's
+  `terrain()` is the varied copy (items and spawn only, never the ground, so no terrain version bump); the authored
+  level comes back on `stop()`. `reset()` tries again on the next seed. Draw level elements from the watched robot's
+  own `LevelProgress::level()` (as `drawLevelElements` does), not from the editor's terrain.
+- Assists (`LevelData::assists`, usable unless control is autonomous) go through `SimulationRunner::useAssist` only:
+  it counts uses, logs an `AssistEvent` and marks the attempt as helped. A waypoint overrides
+  `LevelProgress::target()` (the compass) but never `progress()`; training never sets one, so fitness is unaffected.
+  Recover rebuilds the robot (last checkpoint zone, else spawn) and copies its `LevelProgress` over.
+- Stars (`AttemptResult`): 1 won + 1 unaided (no assist spent, no test key pressed: `noteAttemptPiloted`) + 1 mastery
+  (every bonus objective and the par time, where the level has them). A level's own time limit rules an attempt;
+  the run duration only ends levels without one.
+- Zones and items are drawn at the robots' depth (`beginActors`), so terrain-edit picking maps the mouse through
+  `Editor::designXf()` for them (unlike vertices and obstacles, which are raw world).
+
+**Combat** (enemies, guns, hit points)
+- Enemies are per robot and not physics bodies, like items: each robot's `LevelProgress` holds its own copy (hit
+  points, cooldowns; drones move by `LevelEnemy::posAt(level time)`), so a population in one world never shares a
+  kill and batched stepping gives the same result. Shots are ray tests: against enemy circles
+  (`LevelProgress::enemyOnRay`) for guns, against the terrain (`PhysicsWorld::rayCast`) for cover both ways.
+- The split: `LevelProgress` owns what the enemies are; `Robot` owns its parts' hit points and resolves every shot
+  (`fireGun` from `driveThruster`, `enemiesFire` from `stepLevel`), because only it has the bodies and the world.
+- Enemy fire never misses: it hits the nearest live part in range that terrain does not hide. A part at 0 hit points
+  falls off (`PhysicsWorld::breakJoint` on its joints); the chest at 0 loses the level (`LoseReason::Destroyed`).
+  `DesignPart::hp` 0 = automatic from the mass; written to the design JSON only when set.
+- A gun is a thruster (`DesignThruster::Mode::Gun`): it shoots along the nozzle direction (the arrow), the recoil
+  pushes the other way, a gimbal aims it. It fires on any terrain (cooldown, recoil, energy), at nothing without enemies.
+- New input kinds (`EnemySin/Cos/Dist` = `BrainConfig::enemyCompass`, `GunAim` per gun, `RayHitEnemy` =
+  `DesignRaySensor::senseEnemy`) are **appended to the end of `InputChannel::Kind`** and emitted after every older
+  channel: `ControllerLayout::hash()` uses the kind numbers, so inserting one in the middle would orphan saved
+  networks. Rays stop at enemies only for sensors with `senseEnemy`, so older designs see the same world.
+- Fitness terms `damage_dealt`, `enemies_destroyed`, `damage_taken` (preset "Combat"); `objective_progress` follows a
+  Destroy objective (enemies down + closeness to the nearest one + how worn it is). The air strike is an assist: it
+  goes through `SimulationRunner::useAssist` and is never part of training.
+- `LevelEnemy::robot` is reserved (an enemy driven by a robot design + network): read and written, not used yet.
+
+**Props** (crates, moving platforms, doors: the only level elements that are physics bodies)
+- One copy per robot, in that robot's **private collision group**: `Body::privateSlot` (the robot's slot in its world)
+  gives the robot's parts, its sensors and its props (`Body::isProp`) one filter bit, so props collide with static
+  geometry, their own robot and each other, and with nothing of any other robot. The group is used only when the
+  terrain has props (`Robot::buildFromDesignOffset`), so every other run keeps its old filters and stays bit-identical.
+  A world has `kMaxCollisionSlots` (60) slots: a robot beyond that gets no bodies (its crates never move) and touches
+  static geometry only. Sessions put ~10 robots in a world, headless runs fewer.
+- To the robot a prop is ground: contact sensors, `groundContact()` (so a sticky grip can weld to a crate), foot
+  contacts and its rays (`_rayMask` = `PhysicsWorld::privateRayMask`: ray sensors report it as an obstacle, the scanner
+  and gun rays stop at it, and it is cover from enemy fire).
+- The split, as for combat: the `Robot` owns the bodies; each step `stepLevel` mirrors their poses into its
+  `LevelProgress` (`setPropPose`), which owns what they mean (crate hit points / lost, switch → door, deliveries) and
+  says where movers belong (`propGoal`); `moveProps` then sets the kinematic velocities. Everything is drawn from the
+  `LevelProgress`, never from the bodies. A lost crate's body is disabled, not removed (robots hold `Body*`).
+- Platforms follow the level clock (`LevelProp::posAt`), doors their switch zone (`LevelZone::Kind::Switch`: pressed
+  while the chest or a live crate is inside; `latch` = stays open), both batch-step safe.
+- Objectives: Deliver (that many live crates inside the zone at once; the compass points at the nearest crate, then,
+  once the robot is at it, at the zone) and Protect (settled when every other required objective is done, or when the
+  clock runs out if nothing else is open: `LevelProgress::clockRanOut`). A crate with hit points is a target for enemy
+  fire; one that is shot to pieces or falls below `killY` is lost, and a required Deliver / Protect that can no longer
+  be met loses the level (`LoseReason::CargoLost`).
+- Recover copies the `LevelProgress` to the new robot and calls `Robot::restoreProps()`: crates stay where they were.
+
+**Level designer** (terrain edit mode, `terrain_edit_tools.cpp`)
+- The left panel is the Level Library while editing (`LibraryPanel` in level mode; item ids are what
+  `TerrainEditor::armPlace` takes). A click on the canvas places the armed element under the mouse; whatever stands on
+  the ground is lifted out of it (`createElement`). The menu's Add entries use the same code at the middle of the view.
+- The selection is a list of `TerrainEditor::Ref` (`selection()`); `selType()` / `selA()` / `selB()` describe it only
+  while exactly one element is selected, which is when the Terrain tab shows fields and the canvas handles.
+- Two coordinate spaces: vertices, obstacles and the markers are raw world; zones, items, enemies and props are in
+  design coordinates (drawn through `Editor::designXf()`, whose offset grows away from the view centre). Go through
+  `toOwn` / `toWorld` / `ownScale`; snapping happens in the element's own coordinates, so its fields show round numbers.
+- A drag never accumulates: every mouse move re-applies itself to `_dragBase` (the terrain at the press). Sizes set by
+  handles go through the Terrain tab's field setters (`setField`), so dragging and typing share their limits.
+- Pasted / duplicated elements get new ids; a door copied with its switch zone follows the copy. Deleting a zone
+  removes the objectives that named it and clears the `zoneId` of its doors (ids are reused: a stale one would bind
+  the door to the next zone made).
+- Check (`checkLevel`): shown in the Terrain tab's Level section and by `--check-level`. Proof
+  (`LevelData::proof`, keys `lvProofHash` / `lvProofTime` / `lvProofHelp` after `lvAttemptOnly`): a won attempt of the
+  workshop's own terrain stores `levelContentHash()` (`TestDrive::update` → `TerrainEditor::noteWin`; never for a
+  level of the game shell). The hash covers everything but the name, briefing and proof, so any edit that changes how
+  the level plays makes it "not verified" again; the level list and briefing show that for the player's own levels.
+- `TerrainEditor::newLevel` / `editLevel` (briefing's "Edit level", own levels only) replace the workshop's terrain
+  without resetting its undo history: Ctrl+Z brings the old one back. `editLevel` clears the terrain's file name so
+  the level does not become the design's course link.
+
+**Game shell** (`GameShell`, `game/`)
+- A level is attempted with the workshop's current design on the level's own terrain: `TestDrive::start(true, &level)`.
+  The workshop's terrain (the training course) is never replaced by a level, and the shell never offers a level as a
+  course. `lvAttemptOnly` files are refused by `TerrainEditor::load` (the workshop's dialog and design links); the
+  command line (`--terrain`) still opens them, for authoring.
+- The shell has no simulation of its own: `Editor::render()` steps the runner, then hands the frame to the shell.
+  Its views go through `PreviewWindow::drawWorldView` / `drawRunView` (the `WorldView` they return maps a click back
+  to the world), the HUD through `Editor::drawLevelHud(area, hint)`.
+- A finished attempt is recorded once (`GameShell::update` → `Progress::record`, kept best: stars, then time) and
+  saved at once (temp + rename). Level ids are `campaign/<file stem>` / `user/<file stem>`: renaming a level file
+  orphans its record.
+- New top-level level keys `lvBrief` / `lvAttemptOnly` / `lvProof*` follow `lvParTime` (written only when set).
+- Shell buttons are immediate-mode (`GameShell::button`: id, label, rect, tooltip; clicks in `GameShell::click`).
+
 **Rendering** (OpenGL immediate mode)
-- Tilesets: `gfx/<name>_tileset.png` (made by `tools/gen_underground_tileset.py`), chosen by a terrain's
+- Tilesets: `gfx/<name>_tileset.png`, chosen by a terrain's
   `"tileset"` key (missing = `TerrainDesign::kDefaultTileset`, so 2.5D is the default; `"none"` = flat); world-projected UVs + edge strips. Missing file → flat colours.
+  `tilesetNames()` is every such file in `gfx/` (flat first, then the default); `tilesetLabel()` names one for the UI.
+- Biomes (`render/tileset.*`, `Tileset::biome`): the atlas's top-left 256x256 holds the standard regions (rim, wall,
+  crate, deep, plate, panel, background, top, side, pillar, foreground, farwall; 64 px/m); a larger atlas carries
+  the biome's own pictures. The optional `gfx/<name>_biome.json` says what is drawn around the ground: `label`,
+  `skyTop` / `skyHorizon` / `skyHorizonAt` and `sun` [x, y, radius in view fractions] + `sunColor`, `layers`
+  (`kind` tile / strip / props, a `region` name or a `rect` [x, y, w, h] in atlas pixels, `speed`, `speedY`, `scale`, `y`,
+  `tint`, `fill` = colour below a strip, `column` = a prop repeated from the bottom of the view to the top, `gap` / `jitter` / `skip` / `seed` for props, `when` always / depth / flat,
+  `front`), `decor` (pictures standing on the ground: `rect`, `edge` back / front, `scale`, `gap`, `jitter`, `skip`,
+  `seed`, `sink`), and the corridor switches `backWall`, `backWallHeight`, `backWallTint`, `ceiling`, `rimDepth`,
+  `panelBand`, `plateMaxHeight`, `topTint`, `sideTint`. Without a descriptor a tileset gets `defaultBiome()`: the
+  underground corridor exactly as it was drawn before descriptors existed (keep it bit-identical).
+- A layer's coordinate is world − view centre × (1 − `speed`): 0 = fixed to the screen (sky), 1 = moves with the
+  ground, above 1 = in front of it. Props and decor are placed by a hash of their index and `seed`, so they never
+  move between frames or runs. Decor is render-only and automatic (no file lists it, nothing collides with it).
+- The biome is a look: `levelContentHash` ignores the tileset, so switching it keeps a level verified, and no
+  simulation code may read it.
 - 2.5D depth is render-only: the physics line is the walkway's front edge; `Renderer::setDepthView()`
   sets the vanishing point per view. Draw order: `queueContactShadow` → `drawTerrainBack` → robots
   inside `beginActors()`/`endActors()` → `drawTerrainFront` + ground markers → `drawTerrainForeground`.

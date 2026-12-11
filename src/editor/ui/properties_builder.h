@@ -218,6 +218,7 @@ struct Builder {
     void trainTab();
     void trainStats(const SimulationRunner& runner);
     void terrainTab();
+    void levelSection();  // zones, items, objectives (Terrain tab)
     void robotTab();
     void robotOverview();
     void structureTree();

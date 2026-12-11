@@ -3,6 +3,7 @@
 #include "editor/ui/text_edit.h"
 #include "render/renderer.h"
 #include <string>
+#include <vector>
 #include <functional>
 #include <GLFW/glfw3.h>
 
@@ -79,6 +80,10 @@ struct TooltipTimer {
 void drawTooltip(Renderer& renderer, double mx, double uiY, double winW, double winH, const std::string& text,
                  double fontScale, double uiScale);
 std::string fitTextLeft(const std::string& s, double scale, double maxW);
+// Five-pointed star centred at c (UI px): filled when earned, an outline otherwise.
+void drawStar(Renderer& renderer, Vec2 c, double radius, bool earned, const Color& color);
+// Text broken into lines no wider than maxW at `scale` (at spaces; "\n" forces a break).
+std::vector<std::string> wrapText(const std::string& text, double scale, double maxW);
 
 }  // namespace ui
 }  // namespace mech

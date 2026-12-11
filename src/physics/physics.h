@@ -18,6 +18,10 @@ using BodyId = uint32_t;
 //   - static/ground (ownerId == -1): collides with everything
 //   - robot parts   (ownerId != -1): collide with everything except other robot parts
 //   - sensors: no physical response; they only detect static/ground shapes
+//   - private group (Body::privateSlot >= 0): a robot and the level props that are its own (crates,
+//     platforms, doors). They share one slot bit: the props collide with static geometry, with
+//     that robot and with each other, and with nothing of any other robot in the world. Robots in
+//     a world either all have a private group or none has (it follows from the terrain).
 static constexpr uint64_t kCatStatic = 1ull << 0;
 static constexpr uint64_t kCatRobot = 1ull << 1;
 static constexpr uint64_t kCatSensor = 1ull << 2;
@@ -30,7 +34,8 @@ struct RayHit {
     bool hit = false;
     double fraction = 1.0;
     Vec2 point, normal;
-    bool obstacle = false;  // hit a static Body (terrain obstacle) rather than a terrain chain
+    bool obstacle = false;  // hit a Body (terrain obstacle, level prop) rather than a terrain chain
+    const struct Body* body = nullptr;  // that Body
 };
 
 // Summary of a body's touches with static geometry (from Box2D contact data).
@@ -71,6 +76,12 @@ struct Body {
     // Robot parts: >= 0 enables collision with the robot's own other parts.
     // Each robot in a world needs a distinct slot (< kMaxCollisionSlots).
     int collisionSlot = -1;
+    // >= 0: member of that private group (a robot with level props, its sensors, the props).
+    // Same numbering and range as collisionSlot; kMaxCollisionSlots or more = a robot in a world
+    // with props that has no slot of its own (it touches static geometry only). Set before addBody.
+    int privateSlot = -1;
+    bool isProp = false;  // level prop of the private group: ground to its robot, invisible to the others
+    bool isKinematic = false;  // moved by setLinearVelocity() only (platforms, doors); set before addBody
     bool isSensor = false;  // contact sensor: reports overlap, exerts no physical response
     bool touching = false;  // sensor currently overlaps the ground (only meaningful for sensors)
     int touchCount = 0;  // number of shapes the sensor overlaps
@@ -100,6 +111,11 @@ struct Body {
     Vec2 getWorldVector(const Vec2& localVector) const;
     void applyForce(const Vec2& f, const Vec2& worldPoint);
     void applyImpulse(const Vec2& j, const Vec2& worldPoint);
+    void setLinearVelocity(const Vec2& v);  // kinematic bodies: how they are moved
+    void setTransform(const Vec2& pos, double ang);  // teleport, at rest
+    // Off: the body leaves the simulation (no collisions, no motion) but keeps its place in the world.
+    void setEnabled(bool on);
+    bool enabled() const;
 };
 
 // ---------------------------------------------------------------------------
@@ -195,10 +211,15 @@ public:
 
     // Closest hit along origin -> origin + translation against shapes in `mask`.
     // Default mask is static geometry only: robots sharing a world are other
-    // population members and must stay invisible. Read-only; safe to call from
+    // population members and must stay invisible. A robot with a private group passes
+    // privateRayMask(slot) to see its own props too. Read-only; safe to call from
     // the thread that owns this world between steps.
+    static uint64_t privateRayMask(int privateSlot) {
+        return privateSlot >= 0 && privateSlot < kMaxCollisionSlots ? kCatStatic | (1ull << (kFirstSlotBit + privateSlot))
+                                                                    : kCatStatic;
+    }
     RayHit rayCast(Vec2 origin, Vec2 translation, uint64_t mask = kCatStatic) const;
-    // Touches between `body` and static geometry this step.
+    // Touches between `body` and static geometry (or a prop of its private group) this step.
     GroundContact groundContact(const Body& body) const;
 
     b2WorldId b2worldId() const { return _worldId; }

@@ -1,0 +1,161 @@
+#pragma once
+
+#include "terrain/level_data.h"
+#include <cstdint>
+#include <vector>
+
+namespace mech {
+
+// Bounding circle of one robot part (item pickups).
+struct LevelProbe {
+    Vec2 pos;
+    double radius = 0.0;
+};
+
+// One robot's state in a level: items collected, objectives completed and whether it has won or
+// lost. Owned by the Robot and advanced once per physics step from the robot's own bodies only, so
+// robots sharing a world (a training population) never see each other's pickups, and batched
+// stepping gives the same result as single steps.
+class LevelProgress {
+public:
+    enum class Outcome { Running, Won, Lost };
+    // CargoLost: too few crates are left for a Deliver / Protect objective that is needed to win.
+    enum class LoseReason { None, Fell, Hazard, Timeout, Destroyed, CargoLost };
+
+    // Start over on `level` (copied; killY = the terrain's) with the chest at chestPos.
+    void begin(const LevelData& level, double killY, Vec2 chestPos);
+    // False on a plain terrain: nothing is tracked and the outcome stays Running.
+    bool active() const { return _active; }
+    // One physics step. Does nothing once the outcome is decided.
+    void step(double dt, Vec2 chestPos, const std::vector<LevelProbe>& parts);
+    // Time ran out (the attempt's duration, for levels without a time limit of their own). That
+    // wins a level whose only open objectives are Protect ones.
+    void timeOut();
+
+    Outcome outcome() const { return _outcome; }
+    LoseReason loseReason() const { return _reason; }
+    double time() const { return _time; }  // level time; stops when the outcome is decided
+
+    // Where the robot is sent: the player's waypoint while there is one, else the current
+    // objective's zone centre or the nearest item left. Drives the goal compass. False when
+    // there is nothing to go to.
+    bool hasTarget() const { return _hasWaypoint || _hasTarget; }
+    Vec2 target() const { return _hasWaypoint ? _waypoint : _target; }
+
+    // ---- Assists (attempts only: training never calls these) ----
+    // Waypoint: overrides target() until a part of the robot comes within kWaypointRadius, the
+    // level is decided or it is cleared. It never changes progress().
+    void setWaypoint(Vec2 p);
+    void clearWaypoint() { _hasWaypoint = false; }
+    bool hasWaypoint() const { return _hasWaypoint; }
+    Vec2 waypoint() const { return _waypoint; }
+    // More time on a level with a time limit.
+    void addTime(double seconds) { _extraTime += seconds; }
+    double extraTime() const { return _extraTime; }
+    // Index (in level().zones) of the checkpoint zone the chest was in last; -1 = none yet.
+    int lastCheckpoint() const { return _checkpoint; }
+    // [0, 1], never decreases: completed required objectives plus how far along the current one
+    // is (closeness to its target, items so far, time served). Items collected / total on a
+    // course without objectives. The dense training signal of the "Objective Progress" term.
+    double progress() const { return _progress; }
+
+    // ---- Enemies (this robot's own copies) ----
+    int enemyCount() const { return (int)_level.enemies.size(); }
+    bool enemyAlive(size_t i) const { return i < _enemyHp.size() && _enemyHp[i] > 0.0; }
+    double enemyHp(size_t i) const { return i < _enemyHp.size() ? _enemyHp[i] : 0.0; }
+    Vec2 enemyPos(size_t i) const { return _level.enemies[i].posAt(_time); }  // drones move
+    int enemiesDestroyed() const { return _destroyed; }
+    double damageDealt() const { return _damageDealt; }  // hit points taken off enemies so far
+    double enemyHpTotal() const { return _enemyHpTotal; }
+    int nearestEnemy(Vec2 from) const;  // alive; -1 if none
+    // A shot from `from` along the unit vector `dir`, reaching at most maxDist (the caller has
+    // already cut it at the terrain): distance to the first live enemy on it, or -1. index: which.
+    double enemyOnRay(Vec2 from, Vec2 dir, double maxDist, int* index = nullptr) const;
+    void damageEnemy(int index, double damage);
+    // Enemy fire is resolved by the robot (it owns the parts and can test the line of sight):
+    // ready = alive, armed and its cooldown has run out; enemyFired() restarts the cooldown.
+    bool enemyReady(size_t i) const;
+    void enemyFired(size_t i);
+    // The robot's chest was destroyed: the level is lost.
+    void robotDestroyed();
+    // Air-strike assist: kAirStrikeDamage to every enemy within kAirStrikeRadius. Returns how many.
+    int airStrike(Vec2 at);
+    bool hasStrike() const { return _strikeTime >= 0.0; }
+    Vec2 strikePos() const { return _strikePos; }
+    double strikeAge() const { return _time - _strikeTime; }  // level seconds since it hit
+
+    // ---- Props (this robot's own copies; their bodies belong to the Robot) ----
+    // The robot mirrors its prop bodies here before every step() (setPropPose) and moves the
+    // platforms and doors to propGoal(). Objectives and drawing read the mirrored state.
+    int propCount() const { return (int)_level.props.size(); }
+    Vec2 propPos(size_t i) const { return _propPos[i]; }
+    double propAngle(size_t i) const { return _propAngle[i]; }
+    void setPropPose(size_t i, Vec2 pos, double angle);
+    // A crate that was shot to pieces or fell out of the level is gone for good.
+    bool propAlive(size_t i) const { return i < _propAlive.size() && _propAlive[i]; }
+    double propHp(size_t i) const { return i < _propHp.size() ? _propHp[i] : 0.0; }
+    void damageProp(size_t i, double damage);  // crates with hit points only
+    bool doorOpen(size_t i) const { return i < _doorOpen.size() && _doorOpen[i]; }
+    // Where a platform or door belongs right now (a crate: where it is).
+    Vec2 propGoal(size_t i) const;
+    int cratesAlive() const { return _cratesAlive; }
+    int cratesIn(const LevelZone& zone) const;  // live crates whose centre is inside
+    bool zonePressed(const LevelZone& zone, Vec2 chestPos) const;  // by the chest or a live crate
+
+    int itemsCollected() const { return _collectedCount; }
+    int itemsTotal() const { return (int)_level.items.size(); }
+    bool itemCollected(size_t i) const { return i < _collected.size() && _collected[i]; }
+    bool objectiveDone(size_t i) const { return i < _done.size() && _done[i]; }
+    int requiredDone() const;
+    int requiredTotal() const { return _required; }
+    const LevelData& level() const { return _level; }
+
+private:
+    LevelData _level;
+    bool _active = false;
+    double _killY = -1e300;
+    int _required = 0;
+    Outcome _outcome = Outcome::Running;
+    LoseReason _reason = LoseReason::None;
+    double _time = 0.0;
+    std::vector<uint8_t> _collected;  // parallel to _level.items
+    int _collectedCount = 0;
+    std::vector<uint8_t> _done;  // parallel to _level.objectives
+    std::vector<double> _dwell;  // StayInZone: unbroken seconds inside
+    bool _hasTarget = false;
+    Vec2 _target;
+    int _targetKey = -1;  // objective / item the target belongs to
+    double _legStart = 1.0;  // distance to the target when it became the target
+    double _progress = 0.0;
+    bool _hasWaypoint = false;
+    Vec2 _waypoint;
+    double _extraTime = 0.0;
+    int _checkpoint = -1;
+    std::vector<double> _enemyHp;  // parallel to _level.enemies; <= 0: destroyed
+    std::vector<double> _enemyCool;  // s until it may shoot again
+    int _destroyed = 0;
+    double _damageDealt = 0.0, _enemyHpTotal = 0.0;
+    Vec2 _strikePos;
+    double _strikeTime = -1.0;
+    std::vector<Vec2> _propPos;  // parallel to _level.props
+    std::vector<double> _propAngle;
+    std::vector<double> _propHp;  // crates with hit points
+    std::vector<uint8_t> _propAlive;
+    std::vector<uint8_t> _doorOpen;
+    int _cratesAlive = 0;
+
+    void win();
+    void loseCrate(size_t i);
+    void settleProtect();  // decide the Protect objectives that are still open
+    bool onlyProtectLeft() const;  // every open required objective is a Protect one (and there is one)
+    void clockRanOut();
+    int nearestCrate(Vec2 from, const LevelZone& outside) const;  // alive, not inside that zone; -1 if none
+    void lose(LoseReason why);
+    int nearestItem(Vec2 from) const;  // uncollected; -1 if none
+    void updateObjectives(double dt, Vec2 chestPos);
+    void updateTarget(Vec2 chestPos);  // target + progress
+};
+
+const char* loseReasonName(LevelProgress::LoseReason r);  // "fell", "hazard", "timeout", "destroyed", "cargo"
+
+}  // namespace mech

@@ -3,6 +3,7 @@
 #include "app/modes.h"
 #include "editor/editor.h"
 #include "util/key_names.h"
+#include "util/profile.h"
 #include <cstdio>
 #include <fstream>
 #include <iostream>
@@ -54,6 +55,11 @@ void applyScreenshotSelect(Editor& editor, std::string sel) {
         sel.resize(sel.size() - 5);
     }
     const char k = sel[0];
+    // zN / iN / eN / pN: zone / item / enemy / prop index N of the level (terrain edit mode)
+    if (k == 'z' || k == 'i' || k == 'e' || k == 'p') {
+        editor.terrainEditor().debugSelectLevel(k, std::atoi(sel.c_str() + 1));
+        return;
+    }
     const bool prefixed = k == 't' || k == 'j' || k == 'x' || k == 'y' || k == 's';
     const char* rest = sel.c_str() + 1;  // after the prefix letter
     int id = -1, handle = -1;
@@ -77,6 +83,34 @@ void applyScreenshotSelect(Editor& editor, std::string sel) {
     if (openChooser) editor.debugOpenParentChooser();
 }
 
+// --screenshot-place "OP;OP;...": catalog parts placed as canvas clicks would (ID:X:Y, design coordinates),
+// "clear" (an empty design to build on), "save:FILE" (the design as it then is), "find:TEXT" (the library
+// filter) and "arm:ID" (that part armed for placing: its row lit, the sockets shown).
+void applyScreenshotPlace(Editor& editor, const std::string& ops) {
+    for (size_t p = 0; p < ops.size();) {
+        size_t e = ops.find(';', p);
+        if (e == std::string::npos) e = ops.size();
+        const std::string op = ops.substr(p, e - p);
+        p = e + 1;
+        if (op == "clear") {
+            editor.design().clear();
+            editor.select(SelType::None, -1);
+        } else if (op.rfind("find:", 0) == 0) {
+            editor.ui().libraryPanel().debugSetSearch(op.substr(5));
+        } else if (op.rfind("arm:", 0) == 0) {
+            editor.tools().setTool(Tool::PlacePreset);
+            editor.tools().presetId = op.substr(4);
+        } else if (op.rfind("save:", 0) == 0) {
+            if (!editor.design().saveToFile(op.substr(5))) std::cerr << "--screenshot-place: could not save " << op.substr(5) << "\n";
+        } else {
+            const size_t c1 = op.find(':'), c2 = c1 == std::string::npos ? c1 : op.find(':', c1 + 1);
+            if (c2 == std::string::npos ||
+                !editor.tools().placeCatalog(op.substr(0, c1), Vec2(std::atof(op.c_str() + c1 + 1), std::atof(op.c_str() + c2 + 1))))
+                std::cerr << "--screenshot-place: could not do \"" << op << "\"\n";
+        }
+    }
+}
+
 void applyScreenshotOptions(Editor& editor, const ScreenshotOptions& shot) {
     ScreenshotDriver& driver = editor.screenshots();
     driver.path = shot.path;
@@ -87,6 +121,7 @@ void applyScreenshotOptions(Editor& editor, const ScreenshotOptions& shot) {
     driver.viewSession = shot.viewSession;
     driver.skills = shot.skills;
     driver.fitness = shot.fitness;
+    driver.attempt = shot.attempt;
     // --screenshot-test K1,K2,...
     for (size_t p = 0; p < shot.testKeys.size();) {
         size_t c = shot.testKeys.find(',', p);
@@ -94,7 +129,14 @@ void applyScreenshotOptions(Editor& editor, const ScreenshotOptions& shot) {
         if (int k = parseKeyName(shot.testKeys.substr(p, c - p))) driver.testKeys.push_back(k);
         p = c + 1;
     }
+    applyScreenshotPlace(editor, shot.place);
+    if (double x = 0, y = 0, h = 0; std::sscanf(shot.camera.c_str(), "%lf:%lf:%lf", &x, &y, &h) == 3) editor.debugSetView(x, y, h);
     applyScreenshotSelect(editor, shot.select);
+    if (!shot.edit.empty()) {
+        std::string bad;
+        if (!editor.terrainEditor().debugScript(shot.edit, &bad))
+            std::cerr << "--screenshot-edit: could not do \"" << bad << "\"\n";
+    }
 
     static const std::pair<const char*, RightTab> kTabs[] = {{"robot", RightTab::Robot},
                                                              {"train", RightTab::Train},
@@ -115,6 +157,7 @@ void applyScreenshotOptions(Editor& editor, const ScreenshotOptions& shot) {
 }  // namespace
 
 int runEditor(const CliOptions& o, const TerrainDesign& terrain) {
+    if (!o.profileDir.empty()) profile::setDir(o.profileDir);
     Editor editor;
     if (!editor.init(o.width, o.height, "NeuralMech CPP - Robot Editor")) {
         std::cerr << "Failed to initialize editor\n";
@@ -123,6 +166,14 @@ int runEditor(const CliOptions& o, const TerrainDesign& terrain) {
     editor.terrainEditor().set(terrain, o.terrainGenSpec.empty() ? o.terrainPath : std::string());
     loadStartupDesign(editor, o);
     if (o.editTerrain) editor.terrainEditor().toggleEditMode();
+    if (o.attemptSeedGiven) editor.testDrive().attemptSeed = std::max(1ull, o.attemptSeed);
+    if (std::string err; !parseAssistPlan(o.attemptAssists, editor.screenshots().assists, err))
+        std::cerr << "--attempt-assists: " << err << "\n";
+    // The game starts at the main menu; --editor and the flags that drive the workshop skip it.
+    if (!o.shot.screen.empty())
+        editor.shell().debugOpen(o.shot.screen);
+    else if (!o.startInWorkshop && !o.shot.workshop())
+        editor.shell().open(GameShell::Screen::MainMenu);
     applyScreenshotOptions(editor, o.shot);
 
     std::cout << "=== Robot Editor Mode ===\n"

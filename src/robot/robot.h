@@ -6,6 +6,7 @@
 #include "robot/input_layout.h"
 #include "robot/robot_design.h"
 #include "robot/robot_brain.h"
+#include "terrain/level_progress.h"
 #include <vector>
 #include <cstdint>
 #include <memory>
@@ -30,9 +31,10 @@ public:
                          int ownerId = -1);
     // collisionSlot: distinct per robot within a world; used when the design
     // enables self-collision (see Body::collisionSlot).
-    // finishX: terrain finish line (NAN = none), used by the goal compass and ray hit types.
+    // terrain: what the robot runs on (null = plain ground). Only read here: its finish line
+    // (goal compass, ray hit types) and its level elements, which the robot tracks in level().
     void buildFromDesignOffset(PhysicsWorld& world, const class RobotDesign& design, Vec2 offset, int ownerId = -1,
-                               int collisionSlot = 0, double finishX = NAN);
+                               int collisionSlot = 0, const TerrainDesign* terrain = nullptr);
 
     // Fills inputs in buildInputLayout() order (padded/truncated to inputCount).
     std::vector<double> getInputs() const;
@@ -69,8 +71,13 @@ public:
     }
     // Chest dropped below the fitness fall height at some point this episode.
     bool fallen() const { return _fallen; }
-    // Fitness is frozen ("dead"): fallen with "stop scoring on fall" on, or idle death.
+    // Fitness is frozen ("dead"): fallen with "stop scoring on fall" on, idle death, or the
+    // level was won or lost.
     bool scoringStopped() const { return _scoringStopped; }
+    // The robot's own progress through the terrain's level elements (items it collected,
+    // objectives it completed, won / lost). Advanced by applyOutputs(); inactive on plain terrains.
+    const LevelProgress& level() const { return _level; }
+    LevelProgress& level() { return _level; }
 
     INetwork& network() { return *_network; }
     const INetwork& network() const { return *_network; }
@@ -107,8 +114,37 @@ public:
         double proximity = 0.0;
     };
     const std::vector<RayVis>& rayVis() const { return _rayVis; }
+
+    // ---- Combat (levels with enemies; see LevelProgress for the enemies' side) ----
+    // Health of part k (index into bodyIdList()), 1 = undamaged, 0 = destroyed (it fell off).
+    double partHealth(size_t k) const {
+        return k < _partHp.size() && _partHpMax[k] > 0.0 ? std::max(0.0, _partHp[k]) / _partHpMax[k] : 1.0;
+    }
+    // Sprite name of part k (index into bodyIdList()); "" = drawn as its flat shape.
+    const std::string& partArt(size_t k) const {
+        static const std::string none;
+        return k < _partArt.size() ? _partArt[k] : none;
+    }
+    double hull() const { return partHealth(_chestIndex); }  // the chest's: at 0 the level is lost
+    double damageTaken() const { return _damageTaken; }  // hit points lost so far
+    double hitPointsTotal() const { return _hpTotal; }
+    int partsLost() const { return _partsLost; }
+    // Takes `damage` off part k: at 0 it falls off (its joints break); the chest ends the level.
+    void damagePart(size_t k, double damage);
+    // A shot fired this moment or just before: the robot's own (hostile = false) or an enemy's.
+    // Put the prop bodies where the LevelProgress has them (after it was copied from another robot).
+    void restoreProps();
+    struct ShotVis {
+        Vec2 from, to;
+        double ttl = 0.0;  // seconds left on screen
+        bool hostile = false;
+        bool hit = false;  // it struck its target (an enemy / a part)
+    };
+    const std::vector<ShotVis>& shots() const { return _shots; }
     Joint* jointByIndex(uint32_t idx) const;
     Thruster* thrusterByIndex(uint32_t idx) const;
+    // Design settings of the k-th thruster (k = position in thrusterIndexList()).
+    const DesignThruster& thrusterConfig(size_t k) const { return _thrusterRt[k].cfg; }
     uint32_t chestId() const { return chestBodyId; }
     PhysicsWorld* worldPtr() const { return world; }
     Body* bodyById(uint32_t id) const;
@@ -161,7 +197,7 @@ private:
     std::vector<ScannerRt> _scanners;
     mutable std::vector<ScanVis> _scanVis;
     // Ray hit types, cached per ray from the proximity cast (index = visBase + ray).
-    mutable std::vector<uint8_t> _rayHitObstacle, _rayHitFinish;
+    mutable std::vector<uint8_t> _rayHitObstacle, _rayHitFinish, _rayHitEnemy;
 
     BrainConfig _brain;
     std::vector<double> _memory;
@@ -171,6 +207,29 @@ private:
     double _finishDir = 1.0;  // +1: finish right of spawn, -1: left
     double _totalMass = 1.0;
     int _jointsBroken = 0;
+
+    LevelProgress _level;
+    std::vector<double> _partRadius;  // bounding radius of each part (parallel to _bodies)
+    std::vector<LevelProbe> _levelProbes;  // scratch for stepLevel()
+    void stepLevel(double dt);
+    // The level's props as this robot's own bodies (parallel to the level's props; empty when the
+    // robot has no private collision slot) and what its rays can hit: static geometry + those.
+    std::vector<Body*> _props;
+    uint64_t _rayMask = kCatStatic;
+    void buildProps(int ownerId, int privateSlot);
+    void moveProps(double dt);
+
+    // Combat: hit points per part (parallel to _bodies) and the shots to draw.
+    std::vector<double> _partHp, _partHpMax;
+    std::vector<std::string> _partArt;  // parallel to _bodies; empty when no part has art
+    size_t _chestIndex = 0;
+    double _damageTaken = 0.0, _hpTotal = 0.0;
+    int _partsLost = 0;
+    std::vector<ShotVis> _shots;
+    void fireGun(int index, Thruster& t);
+    void enemiesFire();
+    // Where a gun's shot goes: from the muzzle along `dir` (unit), `reach` m until terrain stops it.
+    bool gunRay(int index, Vec2& from, Vec2& dir, double& reach) const;
 
     // Episode layout (setEpisode) and where the robot is in it.
     int _step = 0;  // control steps taken (advanced by applyOutputs)
@@ -201,6 +260,8 @@ private:
     double accelInput(const InputChannel& ch, double chestAngle, double dt) const;
     double scannerInput(const InputChannel& ch) const;
     double compassInput(const InputChannel& ch, Vec2 chestPos, double chestAngle) const;
+    double enemyCompassInput(const InputChannel& ch, Vec2 chestPos, double chestAngle) const;
+    double gunAimInput(const InputChannel& ch) const;
 
     // applyOutputs() helpers (robot.cpp, "Outputs"): index = the channel's item index.
     void driveJoint(int index, double o, bool outOfEnergy);

@@ -1,16 +1,26 @@
 #pragma once
 #include "editor/ui/ui_types.h"
+#include "render/renderer.h"
 #include "sim/champion_replay.h"
 #include <string>
 
 namespace mech {
 
 class Editor;
-class Renderer;
 class SimulationRunner;
 class UIManager;
 class Robot;
 struct RenderSettings;
+
+// World rect a view showed and the transform it drew robots with (2.5D mid-walkway).
+struct WorldView {
+    double left = 0, right = 1, bottom = 0, top = 1;
+    Renderer::ActorTransform actorXf;
+    // UI pixels inside the view's rect -> world position at the robots' depth.
+    Vec2 toWorld(const UIRect& r, double ux, double uy) const {
+        return actorXf.invert(Vec2(left + (ux - r.x) / r.w * (right - left), bottom + (uy - r.y) / r.h * (top - bottom)));
+    }
+};
 
 // Which robot the best-robot preview window shows while simulating.
 enum class PreviewMode { Live, Replay };
@@ -43,8 +53,12 @@ public:
 
     // Draws one robot of `run` (its leader, or a replay's robot) into the UI rect `r`, following it
     // with `cam` (kept by the caller between frames). Also used for a session's view.
+    // halfH: half the height of the view in metres. viewOut: what was shown (mouse -> world).
     void drawRunView(const SimulationRunner& run, const Robot* robot, bool replay, const UIRect& r, Vec2& cam,
-                     bool& camValid);
+                     bool& camValid, double halfH = 2.5, WorldView* viewOut = nullptr);
+    // The same for any terrain over a given world rect; robot may be null (level previews).
+    void drawWorldView(const TerrainDesign& terrain, const Robot* robot, int index, bool replay, const UIRect& r,
+                       double left, double right, double bottom, double top, WorldView* viewOut = nullptr);
 
 private:
     Editor& _ed;

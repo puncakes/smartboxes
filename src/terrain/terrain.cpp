@@ -110,13 +110,52 @@ void TerrainDesign::extentX(double& minX, double& maxX) const {
     }
 }
 
-Vec2 TerrainDesign::spawnOffset(const RobotDesign& design) const {
+Vec2 TerrainDesign::spawnOffsetAt(const RobotDesign& design, double x) const {
     Vec2 mn, mx;
-    if (!design.bounds(mn, mx)) return Vec2(spawnX, heightAt(spawnX) - kLegacyGroundTop);
-    double offY = heightAt(spawnX) - kLegacyGroundTop;
-    const double under = maxHeightOver(mn.x + spawnX, mx.x + spawnX);
+    if (!design.bounds(mn, mx)) return Vec2(x, heightAt(x) - kLegacyGroundTop);
+    double offY = heightAt(x) - kLegacyGroundTop;
+    const double under = maxHeightOver(mn.x + x, mx.x + x);
     offY = std::max(offY, under + 0.02 - mn.y);
-    return Vec2(spawnX, offY);
+    return Vec2(x, offY);
+}
+
+void TerrainDesign::varyLevel(uint64_t seed) {
+    const double v = level.variation;
+    if (v <= 0.0) return;
+    Rng r(seed ^ 0x6C1D4E7A93B5F208ULL);
+    // A spot near x that is over ground (a few tries, else x itself).
+    auto near = [&](double x, double range) {
+        for (int tries = 0; tries < 8; ++tries) {
+            const double nx = x + r.nextDouble(-range, range);
+            if (heightAt(nx) > killY) return nx;
+        }
+        return x;
+    };
+    for (LevelItem& it : level.items) {
+        const double ground = heightAt(it.pos.x);
+        const double nx = near(it.pos.x, v);
+        // Same height above the ground as authored (an item over a gap keeps its height).
+        if (ground > killY) it.pos.y += heightAt(nx) - ground;
+        it.pos.x = nx;
+    }
+    spawnX = near(spawnX, v * 0.5);
+    // Enemies last, so levels without them vary exactly as they did before there were any.
+    for (LevelEnemy& e : level.enemies) {
+        const double ground = heightAt(e.pos.x);
+        const double nx = near(e.pos.x, v);
+        if (ground > killY) e.pos.y += heightAt(nx) - ground;
+        e.pos.x = nx;
+    }
+    // Then the crates (platforms and doors are part of the course: they stay).
+    for (LevelProp& p : level.props) {
+        if (p.kind != LevelProp::Kind::Crate) continue;
+        const double ground = heightAt(p.pos.x);
+        const double nx = near(p.pos.x, v);
+        if (ground > killY && heightAt(nx) > killY) {
+            p.pos.y += heightAt(nx) - ground;
+            p.pos.x = nx;
+        }
+    }
 }
 
 void TerrainDesign::instantiate(PhysicsWorld& world) const {
@@ -148,6 +187,7 @@ void TerrainDesign::mirrorX(double about) {
     }
     spawnX = mx(spawnX);
     if (hasFinish()) finishX = mx(finishX);
+    level.mirrorX(about);
 }
 
 void TerrainDesign::regenerate() {
@@ -178,6 +218,10 @@ std::string TerrainDesign::toJson() const {
       << "  \"genLength\": " << generator.length << ",\n"
       << "  \"genDifficulty\": " << generator.difficulty << ",\n";
     if (generator.mirror) o << "  \"genMirror\": 1,\n";
+    if (generator.items > 0) o << "  \"genItems\": " << generator.items << ",\n";
+    if (generator.goalZone) o << "  \"genGoal\": 1,\n";
+    if (generator.enemies > 0) o << "  \"genEnemies\": " << generator.enemies << ",\n";
+    if (generator.crates > 0) o << "  \"genCrates\": " << generator.crates << ",\n";
     o << "  \"surfaces\": [\n";
     for (size_t i = 0; i < surfaces.size(); ++i) {
         const auto& s = surfaces[i];
@@ -192,7 +236,7 @@ std::string TerrainDesign::toJson() const {
           << ", \"h\": " << b.h << ", \"friction\": " << b.friction << "}" << (i + 1 < obstacles.size() ? "," : "")
           << "\n";
     }
-    o << "  ]\n}\n";
+    o << "  ]" << level.toJsonMembers() << "\n}\n";
     return o.str();
 }
 
@@ -223,6 +267,11 @@ bool TerrainDesign::fromJson(const std::string& text, std::string* err) {
     t.generator.length = toDouble(extractValue(text, "genLength"), 40.0);
     t.generator.difficulty = toDouble(extractValue(text, "genDifficulty"), 0.3);
     t.generator.mirror = toInt(extractValue(text, "genMirror"), 0) != 0;
+    t.generator.items = std::max(0, toInt(extractValue(text, "genItems"), 0));
+    t.generator.goalZone = toInt(extractValue(text, "genGoal"), 0) != 0;
+    t.generator.enemies = std::max(0, toInt(extractValue(text, "genEnemies"), 0));
+    t.generator.crates = std::max(0, toInt(extractValue(text, "genCrates"), 0));
+    t.level.fromJson(text);
 
     forEachArrayObject(text, "surfaces", [&](const std::string& obj) {
         TerrainSurface s;

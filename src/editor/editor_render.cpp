@@ -1,5 +1,7 @@
 // Editor frame rendering: design parts, live robots, sensors/thrusters, overlays, screenshots.
 #include "editor/editor.h"
+#include "editor/ui/ui_text.h"
+#include "editor/ui/ui_widgets.h"
 #include <GLFW/glfw3.h>
 #include <iostream>
 #include <cmath>
@@ -39,6 +41,19 @@ void Editor::render() {
     _uiManager.setWindowSize(_winW, _winH);
     _uiManager.updateUIScale();
 
+    // A game screen (menu, levels, briefing, attempt) draws the whole frame instead of the workshop.
+    _shell.update();
+    if (_shell.active()) {
+        _renderer.beginFrameWithCamera(0.0, 1.0, 0.0, 1.0);
+        _shell.renderWorld();
+        _renderer.pushUI();
+        _shell.renderUi();
+        _renderer.popUI();
+        _shot.afterFrame(_renderer.window());
+        _renderer.endFrame();
+        return;
+    }
+
     auto lm = _uiManager.layout();
     double canvasX = lm.canvasX(), canvasY = lm.canvasY();
     double canvasW = lm.canvasW();
@@ -66,6 +81,8 @@ void Editor::render() {
     _slots.drawSkillLabels();
 
     _slots.drawSessionBanner();
+    drawLevelHud(UIRect{lm.canvasX(), lm.canvasY(), lm.canvasW(), lm.canvasH()},
+                 "R: try again    Esc: back to the editor");
     _renderer.popUI();
     _shot.afterFrame(_renderer.window());
     _renderer.endFrame();
@@ -117,6 +134,142 @@ double Editor::robotAlpha(int i, const Robot* leader) const {
     if (&pop[i] == leader) return 1.0;
     if (_painter.isRobotDead(pop[i]) && _render.deadMode == RenderSettings::DeadMode::Fade) return _render.deadOpacity;
     return _render.ghostOpacity;
+}
+
+// UI pass: objectives of the running course for the watched robot (the attempt's robot, or the
+// leader of a training run) as a checklist at the canvas' top left, and the result of a
+// finished attempt as a banner.
+void Editor::drawLevelHud(const UIRect& area, const std::string& hint) {
+    if (!_simRunner.isRunning()) return;
+    const Robot* robot = liveLeader();
+    if (!robot || !robot->level().active()) return;
+    const LevelProgress& lp = robot->level();
+    const LevelData& lv = lp.level();
+    if (!lv.hasObjectives()) return;
+    auto lm = _uiManager.layout();
+    const bool attempt = _simRunner.isAttempt();
+    const double fs = lm.fontSmall(), lineH = 7.0 * fs + 6.0, pad = 8.0;
+
+    std::vector<std::pair<std::string, Color>> lines;
+    const double limit = attempt                ? _simRunner.attemptTimeLimit()
+                         : lv.timeLimit > 0.0 ? lv.timeLimit
+                                              : _simRunner.config().duration;
+    lines.push_back({std::string(attempt ? "Attempt: " : "Objectives: ") + _simRunner.terrain().name + "   " +
+                         formatFixed(lp.time(), 1) + " / " + formatFixed(limit, 1) + " s",
+                     Theme::TitleText});
+    for (size_t i = 0; i < lv.objectives.size(); ++i) {
+        const LevelObjective& o = lv.objectives[i];
+        const bool done = lp.objectiveDone(i);
+        std::string text = std::string(done ? "[x] " : "[ ] ") + lv.describe(o);
+        if (o.type == LevelObjective::Type::CollectItems)
+            text += "  " + std::to_string(std::min(lp.itemsCollected(), lv.itemsNeeded(o))) + "/" +
+                    std::to_string(lv.itemsNeeded(o));
+        if (o.type == LevelObjective::Type::DestroyEnemies)
+            text += "  " + std::to_string(std::min(lp.enemiesDestroyed(), lv.enemiesNeeded(o))) + "/" +
+                    std::to_string(lv.enemiesNeeded(o));
+        if (o.type == LevelObjective::Type::Deliver || o.type == LevelObjective::Type::Protect) {
+            const LevelZone* drop = o.type == LevelObjective::Type::Deliver ? lv.findZone(o.zoneId) : nullptr;
+            const int have = drop ? lp.cratesIn(*drop) : o.type == LevelObjective::Type::Protect ? lp.cratesAlive() : 0;
+            text += "  " + std::to_string(std::min(have, lv.cratesNeeded(o))) + "/" + std::to_string(lv.cratesNeeded(o));
+        }
+        lines.push_back({text, done ? Theme::ActiveText : o.optional ? Theme::MutedText : Theme::SubheadText});
+    }
+    if (attempt && lv.control != LevelControl::Autonomous) {
+        // "Assisted   waypoint 2   recover 1": what the player may still do.
+        std::string help = lv.control == LevelControl::Piloted ? "Piloted" : "Assisted";
+        for (const LevelAssist& a : lv.assists)
+            help += std::string("   ") + levelAssistLabel(a.type) + " " + std::to_string(_simRunner.assistsLeft(a.type));
+        lines.push_back({help, Theme::CaptionText});
+    }
+    if (attempt && lv.parTime > 0.0)
+        lines.push_back({"Par " + formatFixed(lv.parTime, 1) + " s", Theme::CaptionText});
+    // Under fire: what is left of the chest (at 0 the level is lost).
+    if (robot->damageTaken() > 0.0)
+        lines.push_back({"Hull " + std::to_string((int)std::lround(robot->hull() * 100.0)) + "%",
+                         robot->hull() < 0.35 ? Color{1.0, 0.45, 0.35} : Theme::LabelText});
+
+    double w = 0.0;
+    for (const auto& l : lines) w = std::max(w, measureText(l.first, fs));
+    w = std::min(w + 2.0 * pad, area.w - 2.0 * pad);
+    const double h = lines.size() * lineH + pad;
+    // Below the "Viewing session" strip when there is one.
+    const double top = area.y + area.h - pad - (_slots.sessions().focused() ? 7.0 * fs + 8.0 : 0.0);
+    const double x = area.x + pad;
+    drawUIRect(_renderer, x, top - h, w, h, Theme::PanelBg.withAlpha(0.82));
+    drawUIRectOutline(_renderer, x, top - h, w, h, Theme::PanelBorder);
+    double y = top - pad * 0.5 - lineH + 3.0;
+    for (const auto& l : lines) {
+        drawText(_renderer, x + pad, y, fs, ui::fitText(l.first, fs, w - 2.0 * pad), l.second);
+        y -= lineH;
+    }
+
+    const AttemptResult& res = _simRunner.attemptResult();
+    if (!attempt || !res.finished) return;
+    const bool won = res.won();
+    std::string head = won ? "LEVEL COMPLETE" : "LEVEL FAILED";
+    if (!won) {
+        switch (res.reason) {
+            case LevelProgress::LoseReason::Fell: head += ": the robot fell off the course"; break;
+            case LevelProgress::LoseReason::Hazard: head += ": the robot entered a hazard zone"; break;
+            case LevelProgress::LoseReason::Timeout: head += ": out of time"; break;
+            case LevelProgress::LoseReason::Destroyed: head += ": the robot was destroyed"; break;
+            case LevelProgress::LoseReason::CargoLost: head += ": the cargo was lost"; break;
+            default: break;
+        }
+    }
+    const std::string sub = "Time " + formatFixed(res.time, 2) + " s    objectives " +
+                            std::to_string(res.objectivesDone) + "/" + std::to_string(res.objectivesRequired) +
+                            "    items " + std::to_string(res.items) + "/" + std::to_string(res.itemsTotal) +
+                            (res.enemiesTotal > 0 ? "    enemies " + std::to_string(res.enemies) + "/" +
+                                                        std::to_string(res.enemiesTotal)
+                                                  : std::string());
+    // Won: why each of the two extra stars was or was not earned.
+    std::string stars;
+    if (won) {
+        stars = "Unaided: ";
+        stars += res.unaided()                         ? "yes"
+                 : res.help == AttemptHelp::Piloted ? "no (piloted)"
+                                                    : "no (" + std::to_string(res.assistsUsed) +
+                                                          (res.assistsUsed == 1 ? " assist)" : " assists)");
+        stars += std::string("    Mastery: ") + (res.mastery() ? "yes" : "no");
+        std::string asked;
+        if (res.bonusTotal > 0)
+            asked = "bonus " + std::to_string(res.bonusDone) + "/" + std::to_string(res.bonusTotal);
+        if (res.parTime > 0.0) asked += std::string(asked.empty() ? "" : ", ") + "par " + formatFixed(res.parTime, 1) + " s";
+        if (!asked.empty()) stars += " (" + asked + ")";
+    }
+    const double fb = lm.fontMedium(), rowS = 7.0 * fs + pad;
+    const double starR = 1.6 * 7.0 * fs * 0.5, starRow = won ? 2.0 * starR + pad : 0.0;
+    const double bw = std::min(area.w - 4.0 * pad,
+                               std::max({measureText(head, fb), measureText(sub, fs), measureText(stars, fs),
+                                         measureText(hint, fs)}) +
+                                   4.0 * pad);
+    const double bh = 7.0 * fb + starRow + (won ? 3.0 : 2.0) * rowS + 3.0 * pad;
+    const double bx = area.x + (area.w - bw) * 0.5;
+    const double by = area.y + area.h * 0.80 - bh;  // top edge a fifth down the area
+    const Color accent = won ? Color{0.35, 0.85, 0.45} : Color{0.92, 0.40, 0.32};
+    drawUIRect(_renderer, bx, by, bw, bh, Theme::DialogBg.withAlpha(0.92));
+    drawUIRectOutline(_renderer, bx, by, bw, bh, accent, 2.0);
+    auto centred = [&](double y, double scale, const std::string& text, const Color& c) {
+        const std::string fit = ui::fitText(text, scale, bw - 2.0 * pad);
+        drawText(_renderer, bx + (bw - measureText(fit, scale)) * 0.5, y, scale, fit, c);
+    };
+    y = by + bh - 1.5 * pad - 7.0 * fb;
+    centred(y, fb, head, accent);
+    if (won) {
+        y -= starRow;
+        const Color gold{1.0, 0.82, 0.22};
+        for (int i = 0; i < 3; ++i)
+            ui::drawStar(_renderer, Vec2(bx + bw * 0.5 + (i - 1) * 2.8 * starR, y + starR), starR, i < res.stars, gold);
+    }
+    y -= rowS;
+    centred(y, fs, sub, Theme::LabelText);
+    if (won) {
+        y -= rowS;
+        centred(y, fs, stars, Theme::CaptionText);
+    }
+    y -= rowS;
+    centred(y, fs, hint, Theme::MutedText);
 }
 
 void Editor::updateTrail() {
@@ -189,6 +342,17 @@ void Editor::renderWorld() {
     const auto drawTerrainFront = [&] {
         _renderer.drawTerrainFront(view.terrain, view.bottom, view.groundAlpha);
         _renderer.drawGroundMarkers(view.terrain, view.left, view.right, _render.alpha(RenderLayer::GroundMarkers));
+        // Level elements share the robots' depth, and show the watched robot's pickups.
+        const Robot* watched = running ? liveLeader() : nullptr;
+        const bool edit = _terrainEditor.editMode();
+        const auto sel = _terrainEditor.selType();
+        _renderer.beginActors(_mainActorXf);
+        _renderer.drawLevelElements(view.terrain, 1.0, watched ? &watched->level() : nullptr,
+                                    edit && sel == TerrainEditor::Sel::Zone ? _terrainEditor.selA() : -1,
+                                    edit && sel == TerrainEditor::Sel::Item ? _terrainEditor.selA() : -1,
+                                    edit && sel == TerrainEditor::Sel::Enemy ? _terrainEditor.selA() : -1,
+                                    edit && sel == TerrainEditor::Sel::Prop ? _terrainEditor.selA() : -1);
+        _renderer.endActors();
     };
 
     if (running) {
@@ -275,6 +439,8 @@ void Editor::drawDesign() {
     for (auto& p : d.parts)
         _painter.drawDesignPartItem(p, _sel.is(SelType::Part, p.id) ||
                                            (_sel.is(SelType::MultiPart) && _sel.hasMultiPart(p.id)));
+    // Placing a catalog part: where it can snap on.
+    if (_tools.tool == Tool::PlacePreset) _painter.drawSockets(d);
     for (auto& j : d.joints) _painter.drawDesignJoint(j, _sel.is(SelType::Joint, j.id));
     drawJointToolPreview();
     for (auto& t : d.thrusters) _painter.drawDesignThruster(t, _sel.is(SelType::Thruster, t.id));

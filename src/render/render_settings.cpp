@@ -92,6 +92,7 @@ std::string RenderSettings::toJson() const {
     o << "  \"fallenIsDead\": " << (fallenIsDead ? 1 : 0) << ",\n";
     o << "  \"colorMode\": " << (int)colorMode << ",\n";
     o << "  \"outlines\": " << (outlines ? 1 : 0) << ",\n";
+    o << "  \"partArt\": " << (partArt ? 1 : 0) << ",\n";
     o << "  \"outlineThickness\": " << outlineThickness << ",\n";
     o << "  \"leaderTrail\": " << (leaderTrail ? 1 : 0) << ",\n";
     o << "  \"trailSeconds\": " << trailSeconds << ",\n";
@@ -143,6 +144,7 @@ bool RenderSettings::fromJson(const std::string& text) {
     int cm = (int)num("colorMode", (int)d.colorMode);
     out.colorMode = (cm >= 0 && cm <= 2) ? (BodyColorMode)cm : d.colorMode;
     out.outlines = flag("outlines", d.outlines);
+    out.partArt = flag("partArt", d.partArt);
     out.outlineThickness = num("outlineThickness", d.outlineThickness);
     out.leaderTrail = flag("leaderTrail", d.leaderTrail);
     out.trailSeconds = num("trailSeconds", d.trailSeconds);

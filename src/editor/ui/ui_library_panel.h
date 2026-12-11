@@ -14,8 +14,10 @@ class LibraryPanel {
 public:
     LibraryPanel();
 
+    // `levelMode`: terrain edit mode, where the panel is the Level Library (what can be placed on a
+    // terrain) and `placing` the element being placed (TerrainEditor::placing()).
     void render(Renderer& renderer, const LayoutMetrics& layout, Tool currentTool, bool isSimRunning,
-                const std::string& activePreset = "");
+                const std::string& activePreset = "", bool levelMode = false, const std::string& placing = "");
 
     bool handleMouseButton(Editor& editor, int button, int action, int mods, double mx, double my,
                            const LayoutMetrics& layout);
@@ -27,18 +29,27 @@ public:
     const std::string& searchQuery() const { return _searchQuery; }
     // The query filters live while typing, so blurring just ends editing.
     void blurSearchIfEditing() { _search.end(); }
+    // --screenshot-place "find:TEXT": the filter as if typed.
+    void debugSetSearch(const std::string& query) {
+        _searchQuery = query;
+        _scrollOffset = 0.0;
+    }
 
 public:
     UIRect searchFieldRect(const LayoutMetrics& layout) const;
 
 private:
     std::vector<LibraryCategory> _categories;
+    std::vector<LibraryCategory> _levelCategories;  // the Level Library; item ids = TerrainEditor::armPlace ids
+    bool _levelMode = false;  // which of the two the panel shows (set every frame by render)
+    const std::vector<LibraryCategory>& cats() const { return _levelMode ? _levelCategories : _categories; }
     std::unordered_map<std::string, bool> _collapsed;  // category -> collapsed
     std::string _searchQuery;
     TextEdit _search;
     double _scrollOffset = 0.0;
 
     void buildDefaultCategories();
+    void buildLevelCategories();
     // legacy helpers now delegate to LibraryLayout
     std::string lower(const std::string& s) const;
     bool matchesSearch(const LibraryItem& it, const std::string& qLower) const;

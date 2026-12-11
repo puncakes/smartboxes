@@ -20,6 +20,44 @@ struct GenStats {
     double champion = 0.0;  // best-ever (validated on procedural runs)
 };
 
+// The most help a player gave during an attempt: none, assists only, or piloting with test keys.
+enum class AttemptHelp { None, Assisted, Piloted };
+const char* attemptHelpName(AttemptHelp h);  // "none", "assisted", "piloted"
+
+// How a judged attempt at a level ended (SimulationRunner::startAttempt).
+struct AttemptResult {
+    bool finished = false;  // false while the attempt is still running
+    LevelProgress::Outcome outcome = LevelProgress::Outcome::Running;
+    LevelProgress::LoseReason reason = LevelProgress::LoseReason::None;
+    double time = 0.0;  // level time when it ended
+    int objectivesDone = 0, objectivesRequired = 0;
+    int items = 0, itemsTotal = 0;
+    int enemies = 0, enemiesTotal = 0;  // destroyed / on the level
+    int crates = 0, cratesTotal = 0;  // still intact / on the level
+    double hull = 1.0;  // the chest's health at the end
+    int bonusDone = 0, bonusTotal = 0;  // optional objectives
+    AttemptHelp help = AttemptHelp::None;  // the most help the player gave
+    int assistsUsed = 0;
+    double parTime = 0.0;  // the level's (0 = none)
+    uint64_t seed = 0;  // of the level's per-attempt variation
+    // 0 when lost. Won: 1 + unaided() + mastery().
+    int stars = 0;
+    bool won() const { return finished && outcome == LevelProgress::Outcome::Won; }
+    bool unaided() const { return help == AttemptHelp::None; }  // no assist spent, no test key pressed
+    // Everything the level asks beyond winning: every bonus objective and the par time, where it has them.
+    bool mastery() const { return bonusDone >= bonusTotal && (parTime <= 0.0 || time <= parTime + 1e-9); }
+    // "WON time=12.3 objectives=2/2 items=3/3 stars=3 help=none", "LOST(hazard) ...". On a level
+    // with enemies " enemies=2/3 hull=0.85" follows.
+    std::string summary() const;
+};
+
+// One assist the player spent (in order; enough to play an attempt back).
+struct AssistEvent {
+    double time = 0.0;  // attempt time
+    LevelAssist::Type type = LevelAssist::Type::Waypoint;
+    Vec2 pos;  // waypoint / air strike position
+};
+
 // Single unified runner that encapsulates "starting the simulation".
 // Used by both Simulation (program start / headless) and Editor
 // so ground creation, GA init, robot spawning and evolution are not duplicated.
@@ -67,6 +105,28 @@ public:
     bool refreshTest(const RobotDesign& design);
     // Per controller (indexed like brainTemplate()->ctrls); applied at once and after respawns.
     void setManualOverrides(const std::vector<RobotBrain::Override>& o);
+
+    // Judged attempt at the runner's terrain, which must have a required objective: one robot,
+    // every network frozen as in a test drive (isTest() is true as well, and manual overrides
+    // work: the caller decides whether the level's control mode allows keys). Nothing is trained.
+    // Ends when the robot wins or loses, or as a timeout after cfg.duration seconds on a level
+    // without a time limit of its own; the world then stands still until reset() or stop().
+    // Not running afterwards = it could not start (lastError).
+    // `seed` picks the level's per-attempt variation (TerrainDesign::varyLevel; terrain() is the
+    // varied level until stop()); reset() tries again with the next seed.
+    void startAttempt(const RobotDesign& design, const EvolutionConfig& cfg, uint64_t seed = 1);
+    bool isAttempt() const { return _attempt; }
+    const AttemptResult& attemptResult() const { return _attemptResult; }
+    // Assists of a running attempt (the level's LevelData::assists, unless its control is
+    // autonomous). useAssist spends one: false (lastError) when the level has none left. `pos` is
+    // the waypoint. Recover rebuilds the robot at its last checkpoint and keeps its progress.
+    int assistsLeft(LevelAssist::Type type) const;
+    bool useAssist(LevelAssist::Type type, Vec2 pos = Vec2());
+    const std::vector<AssistEvent>& assistLog() const { return _assistLog; }
+    // The player drove the robot with a test key (costs the "unaided" star).
+    void noteAttemptPiloted();
+    // Seconds the attempt may take in all: the level's time limit (else the run duration) plus extra time.
+    double attemptTimeLimit() const;
 
     // Saved network used to seed the next startPopulation() (kept across
     // stop/reset until cleared). The strategy is switched to match the file.
@@ -188,6 +248,14 @@ private:
     std::unique_ptr<INetwork> _playbackNet;
     bool _playback = false;
     bool _test = false;
+    bool _attempt = false;  // a test drive that is judged (startAttempt)
+    AttemptResult _attemptResult;
+    uint64_t _attemptSeed = 1;
+    std::unique_ptr<TerrainDesign> _attemptBase;  // the level as authored, while _terrain is a varied copy
+    int _assistsUsed[kLevelAssistCount] = {};
+    AttemptHelp _attemptHelp = AttemptHelp::None;
+    double _attemptExtraTime = 0.0;
+    std::vector<AssistEvent> _assistLog;
     std::vector<RobotBrain::Override> _overrides;
 
     std::unique_ptr<INetwork> _champion;
@@ -212,7 +280,10 @@ private:
     void rebuildFromGa();
     void computeCountsFromDesign();
     bool prepareBrain(bool test = false);  // builds _brainTpl and the trainee counts; false = cannot start
-    void rebuildPlayback();
+    void rebuildPlayback(const Vec2* spawn = nullptr);  // spawn: instead of the terrain's spawn offset
+    void beginAttemptRun();  // a fresh try: the level's variation for _attemptSeed, assists restored
+    void startFrozen(const RobotDesign& design, const EvolutionConfig& cfg, bool attempt);  // test drive / attempt
+    void stepAttempt();
     // controllers + physics step for every world, worlds in parallel (each world
     // runs `steps` steps in a row inside one parallel pass).
     void stepWorlds(int steps = 1);

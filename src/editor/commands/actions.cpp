@@ -1,4 +1,5 @@
 #include "editor/commands/actions.h"
+#include "render/sprite.h"
 #include "editor/editor.h"
 #include <algorithm>
 #include <cmath>
@@ -49,6 +50,16 @@ void cycleMaterial(DesignPart& p) {
     p.material = cycleEnum(p.material, kPartMaterialCount);
     double density = 0;
     partMaterialValues(p.material, p.friction, p.restitution, density);
+}
+
+// Next sprite of gfx/parts (after the last one: none, the flat shape).
+void cycleArt(DesignPart& p) {
+    const std::vector<std::string> names = spriteNames();
+    const auto it = std::find(names.begin(), names.end(), p.art);
+    if (p.art.empty())
+        p.art = names.empty() ? "" : names.front();
+    else
+        p.art = it == names.end() || it + 1 == names.end() ? "" : *(it + 1);
 }
 
 // Mass = area x the material's density (1 for a custom material).
@@ -126,6 +137,12 @@ const ActionSpec kActions[] = {
      [](const Editor& e, const std::string&) { return e.design().brain.goalCompass; },
      "Adds 3 inputs: direction to the terrain's finish line (sin, cos in the chest frame) and distance to it. Points "
      "forward when there is no finish."},
+    {"act:enemyCompass", false,
+     [](Editor& e, const std::string&) { e.design().brain.enemyCompass = !e.design().brain.enemyCompass; },
+     [](const Editor& e, const std::string&) { return e.design().brain.enemyCompass; },
+     "Adds 3 inputs: direction to the nearest enemy still alive (sin, cos in the chest frame) and its distance (1 = "
+     "20 m or more). All quiet (0, 0, 1) when there is none. Train with courses that have enemies (generator "
+     "'enemies')."},
     {"act:energy", false,
      [](Editor& e, const std::string&) { e.design().brain.energyEnabled = !e.design().brain.energyEnabled; },
      [](const Editor& e, const std::string&) { return e.design().brain.energyEnabled; },
@@ -141,6 +158,14 @@ const ActionSpec kActions[] = {
      nullptr,
      "Switch the part's shape: Box -> Circle -> Capsule -> Polygon. The size is converted so the part stays about as "
      "big."},
+    {"act:artCycle", false,
+     [](Editor& e, const std::string&) {
+         if (auto* p = selectedPart(e)) cycleArt(*p);
+     },
+     nullptr,
+     "The picture this part is drawn with: steps through the sprites in gfx/parts, then back to none (the plain "
+     "shape). It is stretched over the part's box and changes nothing about the physics. Catalog parts come with "
+     "theirs."},
     {"act:materialCycle", false,
      [](Editor& e, const std::string&) {
          if (auto* p = selectedPart(e)) cycleMaterial(*p);
@@ -206,14 +231,15 @@ const ActionSpec kActions[] = {
     // ---- Thruster ----
     {"act:thrusterMode", false,
      [](Editor& e, const std::string&) {
-         if (auto* t = selectedThruster(e)) t->mode = cycleEnum(t->mode, 2);
+         if (auto* t = selectedThruster(e)) t->mode = cycleEnum(t->mode, 3);
      },
      [](const Editor& e, const std::string&) {
          auto* t = selectedThruster(e);
-         return t && t->mode == DesignThruster::Mode::Impulse;
+         return t && t->fires();
      },
      "Continuous: the network sets the thrust each step. Jump (impulse): a positive output fires one kick, then waits "
-     "for the cooldown."},
+     "for the cooldown. Gun: a positive output fires one shot along the nozzle at the first enemy in its line, then "
+     "waits for the cooldown."},
     // ---- Contact sensor ----
     {"act:senseForce", false,
      [](Editor& e, const std::string&) {
@@ -282,6 +308,15 @@ const ActionSpec kActions[] = {
          return r && r->senseHitType;
      },
      "Adds 2 inputs per ray: whether the hit is an obstacle, and whether it is past the finish line."},
+    {"act:rayEnemy", false,
+     [](Editor& e, const std::string&) {
+         if (auto* r = selectedRaySensor(e)) r->senseEnemy = !r->senseEnemy;
+     },
+     [](const Editor& e, const std::string&) {
+         auto* r = selectedRaySensor(e);
+         return r && r->senseEnemy;
+     },
+     "The rays also stop at enemies (not only at terrain), and each ray gets one more input: the hit is an enemy."},
     // ---- Parent of the selected joint / attachment (slots "A", "B", "host") ----
     {"act:parentOpen:A", false, [](Editor& e, const std::string&) { toggleParentChooser(e, "A"); },
      [](const Editor& e, const std::string&) { return e.tools().parentChooser == "A"; },
@@ -346,11 +381,97 @@ const ActionSpec kActions[] = {
      "judged on fixed validation terrains."},
     {"terrainEditToggle", false, [](Editor& e, const std::string&) { e.terrainEditor().toggleEditMode(); },
      [](const Editor& e, const std::string&) { return e.terrainEditor().editMode(); },
-     "Edit the terrain by hand in the canvas: drag ground vertices, obstacles and the spawn/finish markers (Tab)."},
+     "Edit the terrain by hand in the canvas (Tab): the left panel becomes the Level Library, whose elements are "
+     "placed with a click and then dragged, resized and turned by their handles."},
     {"addObstacle", false, [](Editor& e, const std::string&) { e.terrainEditor().addObstacle(); }, nullptr,
      "Add a box obstacle to the terrain. This switches the terrain to hand-edited."},
+    {"terrainSnapCycle", false, [](Editor& e, const std::string&) { e.terrainEditor().cycleSnap(); }, nullptr,
+     "Grid snapping in terrain edit mode: what is dragged, placed or nudged with the arrow keys lands on multiples of "
+     "this step (rotation: 15 degree steps). Click for the next step, or off. Holding Alt flips it for one drag."},
     {"addFinish", false, [](Editor& e, const std::string&) { e.terrainEditor().addFinish(); }, nullptr,
      "Add a finish line, used by Course Progress / Finish Bonus fitness, the goal compass and ray hit types."},
+    {"terrainGoalToggle", false, [](Editor& e, const std::string&) { e.terrainEditor().toggleGeneratorGoal(); },
+     [](const Editor& e, const std::string&) { return e.terrain().generator.goalZone; },
+     "Put a goal zone at the end of the generated course, with a 'reach it' objective. With items and 'new seed each "
+     "gen' this makes training courses that are different every generation."},
+    // ---- Terrain tab: level elements ----
+    {"addZone", false, [](Editor& e, const std::string&) { e.terrainEditor().addZone(LevelZone::Kind::Goal); },
+     nullptr,
+     "Add a zone at the middle of the view: a box a robot's chest can be inside. Goal and checkpoint zones are "
+     "targets of objectives; a hazard zone loses the level on entry. Drag it in the canvas, size it with the fields."},
+    {"addItem", false, [](Editor& e, const std::string&) { e.terrainEditor().addItem(); }, nullptr,
+     "Add a collectible item at the middle of the view. Any part of the robot touching it picks it up; every robot "
+     "of a training population collects its own."},
+    {"addEnemy", false, [](Editor& e, const std::string&) { e.terrainEditor().addEnemy(LevelEnemy::Kind::Target); },
+     nullptr,
+     "Add an enemy at the middle of the view (a harmless target; its Kind button makes it a turret or a drone). "
+     "Robots destroy enemies with guns; every robot of a training population fights its own copy."},
+    {"enemyKindCycle", false, [](Editor& e, const std::string&) { e.terrainEditor().cycleEnemyKind(); }, nullptr,
+     "Kind of the selected enemy. Target: harmless, something to shoot. Turret: stands still and shoots the nearest "
+     "robot part it can see within its range. Drone: a turret that flies back and forth."},
+    {"zoneKindCycle", false, [](Editor& e, const std::string&) { e.terrainEditor().cycleZoneKind(); }, nullptr,
+     "Kind of the selected zone: goal (green) and checkpoint (blue) are places objectives send the robot to; hazard "
+     "(red) loses the level as soon as the chest enters it; switch (orange) opens the doors that name it while the "
+     "robot's chest or a crate is inside."},
+    {"addProp", false, [](Editor& e, const std::string&) { e.terrainEditor().addProp(LevelProp::Kind::Crate); },
+     nullptr,
+     "Add a crate at the middle of the view (its Kind button makes it a moving platform or a door). These are real "
+     "objects: the robot pushes, rides and is blocked by them. Every robot of a training population gets its own."},
+    {"propKindCycle", false, [](Editor& e, const std::string&) { e.terrainEditor().cyclePropKind(); }, nullptr,
+     "Kind of the selected object. Crate: a loose box to push, carry (sticky grip) or deliver. Platform: moves to "
+     "the outlined place and back, forever. Door: blocks the way until its switch zone is pressed."},
+    {"propZoneCycle", false, [](Editor& e, const std::string&) { e.terrainEditor().cyclePropZone(); }, nullptr,
+     "The switch zone that opens this door (a thin line joins them). The door is open while the robot's chest or a "
+     "crate is inside that zone. None = it never opens."},
+    {"propLatch", false, [](Editor& e, const std::string&) { e.terrainEditor().togglePropLatch(); }, nullptr,
+     "Stays open: once the switch was pressed the door never closes again. Otherwise it closes when the switch is "
+     "released, so something (a crate) has to hold it down."},
+    {"addObjective", false, [](Editor& e, const std::string&) { e.terrainEditor().addObjective(); }, nullptr,
+     "Add an objective: collect the items, destroy the enemies, reach a zone, survive for a time, or stay in a zone. A robot wins once "
+     "every required objective is done. Objectives also drive the 'Objective Progress' fitness term and the goal "
+     "compass."},
+    {"objType:", true,
+     [](Editor& e, const std::string& arg) { e.terrainEditor().cycleObjectiveType(std::atoi(arg.c_str())); }, nullptr,
+     "What this objective asks for. Click to change: reach a zone, collect items, survive, stay in a zone."},
+    {"objZone:", true,
+     [](Editor& e, const std::string& arg) { e.terrainEditor().cycleObjectiveZone(std::atoi(arg.c_str())); }, nullptr,
+     "The zone this objective is about. Click for the next goal or checkpoint zone."},
+    {"objOptional:", true,
+     [](Editor& e, const std::string& arg) { e.terrainEditor().toggleObjectiveOptional(std::atoi(arg.c_str())); },
+     [](const Editor& e, const std::string& arg) {
+         const auto& obs = e.terrain().level.objectives;
+         const int i = std::atoi(arg.c_str());
+         return i >= 0 && i < (int)obs.size() && obs[i].optional;
+     },
+     "Required objectives must all be done to win. A bonus objective is tracked and shown but not needed."},
+    {"objDel:", true,
+     [](Editor& e, const std::string& arg) { e.terrainEditor().removeObjective(std::atoi(arg.c_str())); }, nullptr,
+     "Remove this objective."},
+    {"objUp:", true,
+     [](Editor& e, const std::string& arg) { e.terrainEditor().moveObjectiveUp(std::atoi(arg.c_str())); }, nullptr,
+     "Move this objective one place up the list. The order is what the HUD shows, where the goal compass points "
+     "first, and, with Order: as listed, the order they have to be done in."},
+    {"levelSequential", false, [](Editor& e, const std::string&) { e.terrainEditor().toggleSequential(); },
+     [](const Editor& e, const std::string&) { return e.terrain().level.sequential; },
+     "In order: objectives count only once every required one above them is done. Any order: they can be completed "
+     "as they come."},
+    {"act:biome:", true,
+     [](Editor& e, const std::string& arg) { e.terrainEditor().setTileset(arg == "none" ? std::string() : arg); },
+     [](const Editor& e, const std::string& arg) { return e.terrain().tileset == (arg == "none" ? std::string() : arg); },
+     "The look of this terrain: its ground textures, sky and backdrop. It changes nothing about how the terrain "
+     "plays, and a verified level stays verified. None draws flat colours."},
+    {"levelAttemptOnly", false, [](Editor& e, const std::string&) { e.terrainEditor().toggleAttemptOnly(); },
+     [](const Editor& e, const std::string&) { return e.terrain().level.attemptOnly; },
+     "Level (attempt only): the file is an exam. The workshop's Load Terrain refuses it, so it can not be used as a "
+     "training course; it is attempted from Play Levels. Level or course: it can be both."},
+    {"saveUserLevel", false, [](Editor& e, const std::string&) { e.shell().saveUserLevel(e.terrain()); }, nullptr,
+     "Save this terrain into the profile's levels folder, named after it. It then shows under 'My levels' in Play "
+     "Levels. Needs at least one required objective."},
+    {"levelControl", false, [](Editor& e, const std::string&) { e.terrainEditor().cycleControl(); }, nullptr,
+     "Who drives the robot when this level is attempted. Autonomous: its trained networks only. Assisted: the "
+     "networks drive and the player may spend the assists set below (waypoints, recover, extra time) without taking "
+     "control. Piloted: the player also switches trained skills with the test keys. Any help costs the 'unaided' "
+     "star."},
 };
 
 }  // namespace

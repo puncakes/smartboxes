@@ -1,0 +1,28 @@
+{
+  "format": "neuralmech-terrain",
+  "version": 1,
+  "name": "First Steps",
+  "spawnX": 0,
+  "tileset": "underground",
+  "killY": -5,
+  "genEnabled": 0,
+  "genType": "flat",
+  "genSeed": 1,
+  "genLength": 40,
+  "genDifficulty": 0.3,
+  "surfaces": [
+    {"friction": 0.95, "points": [-6, -2.1, -6, -0.1, 14, -0.1, 14, -2.1]}
+  ],
+  "obstacles": [
+  ],
+  "lvTimeLimit": 20,
+  "lvParTime": 9,
+  "lvBrief": "Reach the green zone before the clock runs out. Any robot that has learned to walk to the right on flat ground will pass. Beat the par time for the third star.",
+  "lvAttemptOnly": 1,
+  "lvZones": [
+    {"id": 1, "kind": "goal", "x": 9, "y": 1.4, "w": 2, "h": 3}
+  ],
+  "lvObjectives": [
+    {"type": "reach_zone", "zone": 1}
+  ]
+}

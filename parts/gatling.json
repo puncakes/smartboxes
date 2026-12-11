@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "name": "Gatling",
+  "catCategory": "Weapons",
+  "catAbout": "Fast, weak, self-aiming",
+  "parts": [
+    {"id":0, "name":"@host", "shape":"box", "x":0, "y":0, "angle":0, "w":0.6, "h":0.6, "mass":1, "friction":0.6, "restitution":0.1},
+    {"id":1, "name":"Gatling", "shape":"box", "x":0.2, "y":0, "angle":0, "w":0.46, "h":0.22, "mass":0.5, "friction":0.6, "restitution":0.1, "art":"gatling"}
+  ],
+  "joints": [
+    {"id":0, "bodyA":0, "bodyB":1, "ax":0, "ay":0, "maxForce":60, "maxSpeed":8, "enabled":0, "limit":1, "lower":0, "upper":0, "control":"Passive", "springHz":0, "springDamping":0.7}
+  ],
+  "thrusters": [
+    {"id":0, "body":1, "offX":0.23, "offY":0, "dirX":1, "dirY":0, "maxForce":12, "mode":"gun", "impulse":0.08, "cooldown":0.12, "gunDamage":3, "gunRange":7, "gimbal":0.5}
+  ],
+  "sensors": []
+}

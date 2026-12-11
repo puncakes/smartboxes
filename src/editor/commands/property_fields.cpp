@@ -51,6 +51,10 @@ const ItemField<DesignPart> kPartFields[] = {
     {"partMass", "Mass:", 2, [](const DesignPart& p) -> double { return p.mass; },
      [](DesignPart& p, double v) { p.mass = atLeast(v, 0.05); },
      "Mass in kg. Heavier parts need stronger motors to move. 'Auto' sets it from the area and the material density."},
+    {"partHp", "Hit points:", 0, [](const DesignPart& p) -> double { return p.hitPoints(); },
+     [](DesignPart& p, double v) { p.hp = std::clamp(v, 0.0, 100000.0); },
+     "How much enemy fire the part takes on levels with enemies. At 0 it falls off; when the chest reaches 0 the level "
+     "is lost. Enter 0 for automatic: 20 + 20 per kg of mass."},
     {"partFriction", "Friction:", 2, [](const DesignPart& p) -> double { return p.friction; },
      [](DesignPart& p, double v) {
          p.friction = std::clamp(v, 0.0, 1.5);
@@ -151,10 +155,19 @@ const ItemField<DesignThruster> kThrusterFields[] = {
      "Maximum thrust in newtons (network output -1..1 maps to 0..max)."},
     {"thrusterImpulse", "Impulse:", 2, [](const DesignThruster& t) -> double { return t.impulse; },
      [](DesignThruster& t, double v) { t.impulse = std::clamp(v, 0.0, 500.0); },
-     "Jump mode: kick strength in newton-seconds applied in one step when the network fires."},
+     "Jump pad: kick strength in newton-seconds applied in one step when the network fires. Gun: the recoil of a shot "
+     "on its part."},
     {"thrusterCooldown", "Cooldown:", 2, [](const DesignThruster& t) -> double { return t.cooldown; },
      [](DesignThruster& t, double v) { t.cooldown = std::clamp(v, 0.05, 60.0); },
-     "Jump mode: seconds before it can fire again. The thruster's input reports the remaining cooldown."},
+     "Jump pad / gun: seconds before it can fire again. Its input reports the remaining cooldown."},
+    {"gunDamage", "Damage:", 1, [](const DesignThruster& t) -> double { return t.damage; },
+     [](DesignThruster& t, double v) { t.damage = std::clamp(v, 0.0, 10000.0); },
+     "Hit points one shot takes off the first enemy in the gun's line of fire. More damage per shot costs more energy "
+     "when the energy budget is on."},
+    {"gunRange", "Range (m):", 1, [](const DesignThruster& t) -> double { return t.range; },
+     [](DesignThruster& t, double v) { t.range = std::clamp(v, 0.1, 200.0); },
+     "How far a shot reaches. Terrain stops it sooner. The gun's 'aim' input tells the network when an enemy is in the "
+     "line of fire."},
     {"thrusterGimbalDeg", "Gimbal deg:", 1,
      [](const DesignThruster& t) -> double { return t.gimbalRange * 180.0 / M_PI; },
      [](DesignThruster& t, double v) { t.gimbalRange = std::clamp(v, 0.0, 180.0) * M_PI / 180.0; },
@@ -313,6 +326,142 @@ const ItemField<GeneratorParams> kGeneratorFields[] = {
     {"terrainLength", "Length (m):", 0, [](const GeneratorParams& g) -> double { return g.length; },
      [](GeneratorParams& g, double v) { g.length = std::clamp(v, 2.0, 500.0); },
      "Length of the generated course in metres."},
+    {"terrainItems", "Items:", -1, [](const GeneratorParams& g) -> double { return g.items; },
+     [](GeneratorParams& g, double v) { g.items = (int)std::clamp(std::round(v), 0.0, 200.0); },
+     "Collectible items scattered along the generated course, with a 'collect all' objective. They move with the "
+     "seed, so 'new seed each gen' trains a robot to collect items anywhere, not on one layout. 0 = none."},
+    {"terrainEnemies", "Targets:", -1, [](const GeneratorParams& g) -> double { return g.enemies; },
+     [](GeneratorParams& g, double v) { g.enemies = (int)std::clamp(std::round(v), 0.0, 200.0); },
+     "Practice targets (harmless enemies) scattered along the generated course, with a 'destroy all' objective. "
+     "They move with the seed: train a robot with a gun here, then attempt levels with real enemies. 0 = none."},
+    {"terrainCrates", "Crates:", -1, [](const GeneratorParams& g) -> double { return g.crates; },
+     [](GeneratorParams& g, double v) { g.crates = (int)std::clamp(std::round(v), 0.0, 50.0); },
+     "Crates dropped along the generated course, with a drop zone at its end and a 'deliver every crate' objective. "
+     "They move with the seed: train a robot to haul cargo here, then attempt delivery levels. 0 = none."},
+};
+
+// ---- Level (zones, items, objectives of a terrain) ----
+const ItemField<LevelData> kLevelFields[] = {
+    {"tLevelTime", "Time limit:", 1, [](const LevelData& l) -> double { return l.timeLimit; },
+     [](LevelData& l, double v) { l.timeLimit = std::clamp(v, 0.0, 3600.0); },
+     "Seconds a robot has to complete the objectives; running out loses the level. 0 = no limit of its own (an "
+     "attempt then ends after the Train tab's run duration)."},
+    {"tLevelPar", "Par time:", 1, [](const LevelData& l) -> double { return l.parTime; },
+     [](LevelData& l, double v) { l.parTime = std::clamp(v, 0.0, 3600.0); },
+     "Seconds to beat for the mastery star (together with every bonus objective). 0 = no par time."},
+    {"tLevelBudget", "Budget:", 0, [](const LevelData& l) -> double { return l.budget; },
+     [](LevelData& l, double v) { l.budget = (int)std::clamp(v, 0.0, 100000.0); },
+     "The most a robot may cost to attempt this level (the Robot tab shows a design's cost: every part, motor, "
+     "weapon and sensor has a price). 0 = no limit."},
+    {"tLevelVariation", "Variation:", 2, [](const LevelData& l) -> double { return l.variation; },
+     [](LevelData& l, double v) { l.variation = std::clamp(v, 0.0, 50.0); },
+     "Every attempt moves each item sideways by up to this many metres (keeping its height above the ground) and "
+     "the spawn point by up to half of it, so a robot trained on an exact copy of the level is not a sure pass. "
+     "0 = always as drawn."},
+    {"tAssistWaypoint", "Waypoints:", -1,
+     [](const LevelData& l) -> double { return l.assistUses(LevelAssist::Type::Waypoint); },
+     [](LevelData& l, double v) {
+         l.setAssistUses(LevelAssist::Type::Waypoint, (int)std::clamp(std::round(v), 0.0, 99.0));
+     },
+     "Waypoint assists per attempt: the player clicks a point on the course and the robot's goal compass points "
+     "there until a part of it touches the point (a robot trained to follow its compass goes there). 0 = none."},
+    {"tAssistRecover", "Recovers:", -1,
+     [](const LevelData& l) -> double { return l.assistUses(LevelAssist::Type::Recover); },
+     [](LevelData& l, double v) {
+         l.setAssistUses(LevelAssist::Type::Recover, (int)std::clamp(std::round(v), 0.0, 99.0));
+     },
+     "Recover assists per attempt: puts the robot back on its feet at the last checkpoint zone it reached (the "
+     "spawn point until then). Collected items, objectives and the clock are kept. 0 = none."},
+    {"tAssistTime", "+10 s:", -1,
+     [](const LevelData& l) -> double { return l.assistUses(LevelAssist::Type::ExtraTime); },
+     [](LevelData& l, double v) {
+         l.setAssistUses(LevelAssist::Type::ExtraTime, (int)std::clamp(std::round(v), 0.0, 99.0));
+     },
+     "Extra-time assists per attempt: each adds 10 seconds to the clock. 0 = none."},
+    {"tAssistStrike", "Strikes:", -1,
+     [](const LevelData& l) -> double { return l.assistUses(LevelAssist::Type::AirStrike); },
+     [](LevelData& l, double v) {
+         l.setAssistUses(LevelAssist::Type::AirStrike, (int)std::clamp(std::round(v), 0.0, 99.0));
+     },
+     "Air-strike assists per attempt: the player clicks a point and every enemy within 1.5 m of it takes 40 damage. "
+     "0 = none."},
+};
+
+const ItemField<LevelZone> kZoneFields[] = {
+    {"tZoneX", "X:", 2, [](const LevelZone& z) -> double { return z.pos.x; },
+     [](LevelZone& z, double v) { z.pos.x = v; }, "Zone centre X (m)."},
+    {"tZoneY", "Y:", 2, [](const LevelZone& z) -> double { return z.pos.y; },
+     [](LevelZone& z, double v) { z.pos.y = v; }, "Zone centre Y (m)."},
+    {"tZoneW", "Width:", 2, [](const LevelZone& z) -> double { return z.w; },
+     [](LevelZone& z, double v) { z.w = std::clamp(v, 0.05, 200.0); }, "Zone width (m)."},
+    {"tZoneH", "Height:", 2, [](const LevelZone& z) -> double { return z.h; },
+     [](LevelZone& z, double v) { z.h = std::clamp(v, 0.05, 200.0); },
+     "Zone height (m). A robot is in a zone while its chest is inside the box."},
+};
+
+const ItemField<LevelItem> kItemFields[] = {
+    {"tItemX", "X:", 2, [](const LevelItem& i) -> double { return i.pos.x; },
+     [](LevelItem& i, double v) { i.pos.x = v; }, "Item centre X (m)."},
+    {"tItemY", "Y:", 2, [](const LevelItem& i) -> double { return i.pos.y; },
+     [](LevelItem& i, double v) { i.pos.y = v; }, "Item centre Y (m)."},
+    {"tItemR", "Radius:", 2, [](const LevelItem& i) -> double { return i.radius; },
+     [](LevelItem& i, double v) { i.radius = std::clamp(v, 0.02, 5.0); },
+     "Pickup radius (m): the item is collected when any part of the robot comes this close."},
+};
+const ItemField<LevelEnemy> kEnemyFields[] = {
+    {"tEnemyX", "X:", 2, [](const LevelEnemy& e) -> double { return e.pos.x; },
+     [](LevelEnemy& e, double v) { e.pos.x = v; }, "Enemy centre X (m). A drone patrols around it."},
+    {"tEnemyY", "Y:", 2, [](const LevelEnemy& e) -> double { return e.pos.y; },
+     [](LevelEnemy& e, double v) { e.pos.y = v; }, "Enemy centre Y (m)."},
+    {"tEnemyR", "Radius:", 2, [](const LevelEnemy& e) -> double { return e.radius; },
+     [](LevelEnemy& e, double v) { e.radius = std::clamp(v, 0.05, 5.0); },
+     "Size (m): shots hit anywhere inside this circle. Smaller is harder to hit."},
+    {"tEnemyHp", "Hit points:", 0, [](const LevelEnemy& e) -> double { return e.hp; },
+     [](LevelEnemy& e, double v) { e.hp = std::clamp(v, 1.0, 100000.0); },
+     "Damage it takes before it is destroyed. A default gun does 10 per shot."},
+    {"tEnemyRange", "Range (m):", 1, [](const LevelEnemy& e) -> double { return e.range; },
+     [](LevelEnemy& e, double v) { e.range = std::clamp(v, 0.0, 200.0); },
+     "How far it sees and shoots (the faint ring). It fires at the nearest robot part in range that terrain does not "
+     "hide: cover and distance are the robot's defences."},
+    {"tEnemyDamage", "Damage:", 1, [](const LevelEnemy& e) -> double { return e.damage; },
+     [](LevelEnemy& e, double v) { e.damage = std::clamp(v, 0.0, 10000.0); },
+     "Hit points one of its shots takes off the part it hits. Its shots never miss."},
+    {"tEnemyCooldown", "Cooldown:", 2, [](const LevelEnemy& e) -> double { return e.cooldown; },
+     [](LevelEnemy& e, double v) { e.cooldown = std::clamp(v, 0.05, 60.0); },
+     "Seconds between its shots (and before its first one)."},
+    {"tEnemyPatrol", "Patrol (m):", 1, [](const LevelEnemy& e) -> double { return e.patrol; },
+     [](LevelEnemy& e, double v) { e.patrol = std::clamp(v, 0.0, 100.0); },
+     "Drone: how far to each side of its X it flies."},
+    {"tEnemySpeed", "Speed:", 1, [](const LevelEnemy& e) -> double { return e.speed; },
+     [](LevelEnemy& e, double v) { e.speed = std::clamp(v, 0.0, 30.0); }, "Drone: flying speed (m/s)."},
+};
+const ItemField<LevelProp> kPropFields[] = {
+    {"tPropX", "X:", 2, [](const LevelProp& p) -> double { return p.pos.x; },
+     [](LevelProp& p, double v) { p.pos.x = v; },
+     "Centre X (m). A platform starts here, a door is closed here."},
+    {"tPropY", "Y:", 2, [](const LevelProp& p) -> double { return p.pos.y; },
+     [](LevelProp& p, double v) { p.pos.y = v; }, "Centre Y (m)."},
+    {"tPropW", "Width:", 2, [](const LevelProp& p) -> double { return p.w; },
+     [](LevelProp& p, double v) { p.w = std::clamp(v, 0.1, 50.0); }, "Width (m)."},
+    {"tPropH", "Height:", 2, [](const LevelProp& p) -> double { return p.h; },
+     [](LevelProp& p, double v) { p.h = std::clamp(v, 0.1, 50.0); }, "Height (m)."},
+    {"tPropMass", "Mass (kg):", 2, [](const LevelProp& p) -> double { return p.mass; },
+     [](LevelProp& p, double v) { p.mass = std::clamp(v, 0.05, 1000.0); },
+     "Crate: how heavy it is. A robot pushes or carries what its motors and grip can move."},
+    {"tPropHp", "Hit points:", 0, [](const LevelProp& p) -> double { return p.hp; },
+     [](LevelProp& p, double v) { p.hp = std::clamp(v, 0.0, 100000.0); },
+     "Crate: damage it takes before it is destroyed. Enemies shoot whatever is nearest, crate or robot part. "
+     "0 = cannot be destroyed (enemies ignore it)."},
+    {"tPropDx", "Travel X:", 2, [](const LevelProp& p) -> double { return p.travel.x; },
+     [](LevelProp& p, double v) { p.travel.x = std::clamp(v, -200.0, 200.0); },
+     "How far it moves sideways (m, the thin outline shows where to). A platform goes there and back forever; a door "
+     "goes there while its switch is pressed."},
+    {"tPropDy", "Travel Y:", 2, [](const LevelProp& p) -> double { return p.travel.y; },
+     [](LevelProp& p, double v) { p.travel.y = std::clamp(v, -200.0, 200.0); },
+     "How far it moves up (m, negative = down)."},
+    {"tPropSpeed", "Speed:", 2, [](const LevelProp& p) -> double { return p.speed; },
+     [](LevelProp& p, double v) { p.speed = std::clamp(v, 0.0, 50.0); },
+     "How fast it moves (m/s). 0 = it stays where it is."},
 };
 
 // ---- Terrain ----
@@ -360,6 +509,10 @@ const FieldInfo kOtherFields[] = {
     {"multiFriction", "Friction:", "Sets the friction of every selected part at once."},
     {"tVertX", "X:", "X of the selected ground vertex (kept between its neighbours)."},
     {"tVertY", "Y:", "Y of the selected ground vertex."},
+    {"tLevelName", "Name:",
+     "Name of this terrain: the level's title in Play Levels, and the file name used by Save to My Levels."},
+    {"tLevelBrief", "Briefing:",
+     "What the level's briefing tells the player before an attempt: the task, a hint about which skills it tests."},
     {"subName", "Name:",
      "Name of this controller. Used in train targets (--train-target NAME), network files and peer input names."},
     {"subHold", "Hold (s):",
@@ -437,6 +590,31 @@ const FieldTable<TerrainSurface>& fieldTable() {
     static const FieldTable<TerrainSurface> table{kSurfaceFields, std::size(kSurfaceFields)};
     return table;
 }
+template <>
+const FieldTable<LevelData>& fieldTable() {
+    static const FieldTable<LevelData> table{kLevelFields, std::size(kLevelFields)};
+    return table;
+}
+template <>
+const FieldTable<LevelZone>& fieldTable() {
+    static const FieldTable<LevelZone> table{kZoneFields, std::size(kZoneFields)};
+    return table;
+}
+template <>
+const FieldTable<LevelItem>& fieldTable() {
+    static const FieldTable<LevelItem> table{kItemFields, std::size(kItemFields)};
+    return table;
+}
+template <>
+const FieldTable<LevelEnemy>& fieldTable() {
+    static const FieldTable<LevelEnemy> table{kEnemyFields, std::size(kEnemyFields)};
+    return table;
+}
+template <>
+const FieldTable<LevelProp>& fieldTable() {
+    static const FieldTable<LevelProp> table{kPropFields, std::size(kPropFields)};
+    return table;
+}
 
 namespace {
 
@@ -455,6 +633,19 @@ FieldInfo findInfo(const std::string& name) {
     if (const auto* f = fieldTable<TerrainDesign>().find(name)) return FieldInfo{f->name, f->label, f->help};
     if (const auto* f = fieldTable<TerrainObstacle>().find(name)) return FieldInfo{f->name, f->label, f->help};
     if (const auto* f = fieldTable<TerrainSurface>().find(name)) return FieldInfo{f->name, f->label, f->help};
+    if (const auto* f = fieldTable<LevelData>().find(name)) return FieldInfo{f->name, f->label, f->help};
+    if (const auto* f = fieldTable<LevelZone>().find(name)) return FieldInfo{f->name, f->label, f->help};
+    if (const auto* f = fieldTable<LevelItem>().find(name)) return FieldInfo{f->name, f->label, f->help};
+    if (const auto* f = fieldTable<LevelEnemy>().find(name)) return FieldInfo{f->name, f->label, f->help};
+    if (const auto* f = fieldTable<LevelProp>().find(name)) return FieldInfo{f->name, f->label, f->help};
+    // One field per objective of the level.
+    if (name.rfind("tObjCount:", 0) == 0)
+        return FieldInfo{"tObjCount", "Needed:",
+                         "How many items (or enemies) this objective asks for. 0 = every one of the course."};
+    if (name.rfind("tObjSeconds:", 0) == 0)
+        return FieldInfo{"tObjSeconds", "Seconds:",
+                         "Survive: the level time to reach without losing. Stay in zone: how long the chest has to "
+                         "stay inside without leaving."};
     for (const FieldInfo& f : kOtherFields)
         if (name == f.name) return f;
     // One field per skill of a controller's library.

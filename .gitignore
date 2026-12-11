@@ -2,5 +2,6 @@
 build/
 cmake-build-debug/
 .neuralmech_tmp/
+concepts/
 *.tmp_patch.py
 render_settings.json

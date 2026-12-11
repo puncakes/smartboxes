@@ -3,11 +3,14 @@
 // and RobotDesign::testDefaults says what drives it when no key is active.
 // Keys and defaults are edited here, from the test panel, while driving.
 #include "editor/training/test_drive.h"
+#include "robot/part_catalog.h"
 #include "editor/editor.h"
 #include "robot/robot_brain.h"
+#include "training/slot_setup.h"
 #include "util/key_names.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 
 namespace mech {
@@ -169,7 +172,28 @@ void TestDrive::dropStaleKeys() {
 // The networks of a running test drive, after its files changed (no respawn).
 void TestDrive::refresh() {
     if (!isDriving()) return;
-    if (!_simRunner.refreshTest(_design)) _ed.showToast(_simRunner.lastError());
+    if (!_simRunner.refreshTest(isAttempt() ? attemptDesign() : _design)) _ed.showToast(_simRunner.lastError());
+}
+
+bool TestDrive::canvasClick(Vec2 world) {
+    if (!isAttempt() || _simRunner.attemptResult().finished) return false;
+    const LevelData& lv = _simRunner.terrain().level;
+    const bool way = lv.assistUses(LevelAssist::Type::Waypoint) > 0;
+    const bool strike = lv.assistUses(LevelAssist::Type::AirStrike) > 0;
+    if (lv.control == LevelControl::Autonomous || (!way && !strike)) return false;
+    // A click is a waypoint unless an air strike is armed (or is the only thing a click can be).
+    const LevelAssist::Type type = strike && (_strikeArmed || !way) ? LevelAssist::Type::AirStrike
+                                                                    : LevelAssist::Type::Waypoint;
+    _strikeArmed = false;
+    if (!_simRunner.useAssist(type, world)) _ed.showToast(_simRunner.lastError());
+    return true;
+}
+
+RobotDesign TestDrive::attemptDesign() const {
+    RobotDesign d = _design;
+    std::string* ref = slotPathRef(d, _ed.slots().trainTarget());
+    if (ref && ref->empty()) *ref = _ed.networkFile();
+    return d;
 }
 
 // Test-panel buttons: "act:testDrive", "act:testRespawn",
@@ -187,6 +211,26 @@ bool TestDrive::action(const std::string& a) {
             _ed.showToast("Stop the run before starting a test drive");
         else
             start();
+        return true;
+    }
+    if (a == "testAttempt") {
+        if (isDriving())
+            _ed.stopSimulation();
+        else if (busy)
+            _ed.showToast("Stop the run before attempting the level");
+        else
+            start(true);
+        return true;
+    }
+    if (starts("testAssist:")) {  // "act:testAssist:<recover|extra_time>" (waypoints: click the course)
+        LevelAssist::Type type;
+        if (!isAttempt() || !levelAssistFromName(a.substr(11), type)) return true;
+        if (type == LevelAssist::Type::AirStrike) {  // needs a target: arm it for the next click
+            _strikeArmed = !_strikeArmed && _simRunner.assistsLeft(type) > 0;
+            _ed.showToast(_strikeArmed ? "Air strike armed: click the target" : "Air strike disarmed");
+        } else if (!_simRunner.useAssist(type)) {
+            _ed.showToast(_simRunner.lastError());
+        }
         return true;
     }
     if (busy) return true;
@@ -261,7 +305,9 @@ bool TestDrive::actionOn(const std::string& a, bool& on) const {
     int sub = 0;
     std::string rest;
     if (a == "testDrive")
-        on = isDriving();
+        on = isDriving() && !isAttempt();
+    else if (a == "testAttempt")
+        on = isAttempt();
     else if (starts("testKeySet:") && splitSub(a.substr(11), sub, rest)) {
         // The key box lights up while it waits for a key and while its key drives.
         const auto list = rows(sub);
@@ -301,15 +347,41 @@ bool TestDrive::isDriving() const {
     return _simRunner.isRunning() && _simRunner.isTest();
 }
 
-void TestDrive::start() {
+bool TestDrive::isAttempt() const {
+    return isDriving() && _simRunner.isAttempt();
+}
+
+bool TestDrive::keysAllowed() const {
+    return !isAttempt() || _simRunner.terrain().level.control == LevelControl::Piloted;
+}
+
+void TestDrive::start(bool attempt, const TerrainDesign* level) {
+    if (attempt) {
+        // A level with a budget turns away a robot that costs more.
+        const int budget = (level ? *level : _ed.terrain()).level.budget, cost = (int)designCost(_design);
+        if (budget > 0 && cost > budget) {
+            _ed.showToast("Over budget: the robot costs " + std::to_string(cost) + ", this level allows " +
+                          std::to_string(budget));
+            return;
+        }
+    }
+    _strikeArmed = false;
+    _shellLevel = level != nullptr;
+    _winNoted = false;
     _ed.slots().backToDesign();
     _uiManager.applyEditBuffer();
     _ed.slots().storeSkillFitness();
     EvolutionConfig cfg = _ed.baseRunConfig();
     cfg.env.procedural = false;  // the course as shown
-    _simRunner.setTerrain(_ed.terrain());
+    _simRunner.setTerrain(level ? *level : _ed.terrain());  // (a running drive: applied when the start stops it)
     if (!_ed.slots().fitMainRunToWorldBudget(cfg)) return;
-    _simRunner.startTest(_design, cfg);
+    if (attempt) {
+        uint64_t seed = attemptSeed;
+        if (seed == 0) seed = (uint64_t)std::chrono::steady_clock::now().time_since_epoch().count() | 1u;
+        _simRunner.startAttempt(attemptDesign(), cfg, seed);
+    }
+    else
+        _simRunner.startTest(_design, cfg);
     _latched.clear();
     _held.clear();
     _capture = Capture{};
@@ -342,6 +414,11 @@ bool TestDrive::onKey(int key, int action) {
         if (k.key == key) tk = &k;
     if (!tk) return false;
     if (action != GLFW_PRESS) return true;  // repeats must not toggle latches
+    if (!keysAllowed()) {
+        _ed.showToast("This level is not piloted: the robot's networks drive it");
+        return true;
+    }
+    _simRunner.noteAttemptPiloted();  // (nothing outside an attempt)
     if (tk->hold) {
         _held.erase(std::remove(_held.begin(), _held.end(), key), _held.end());
         _held.push_back(key);
@@ -388,6 +465,13 @@ bool TestDrive::onKeyCapture(int key, int action) {
 
 // Defaults + key state -> per-controller overrides, every frame before stepping.
 void TestDrive::update() {
+    // A won playtest of the workshop's own terrain is the level's proof that it can be won.
+    if (!isAttempt() || !_simRunner.attemptResult().finished)
+        _winNoted = false;
+    else if (!_winNoted) {
+        _winNoted = true;
+        if (!_shellLevel) _ed.terrainEditor().noteWin(_simRunner.attemptResult());
+    }
     if (!isDriving()) {
         _held.clear();
         _latched.clear();
@@ -447,6 +531,10 @@ void TestDrive::update() {
             if (k.key == key) return &k;
         return nullptr;
     };
+    if (!keysAllowed()) {  // an attempt the player may not pilot: defaults only
+        _latched.clear();
+        _held.clear();
+    }
     for (auto it = _latched.begin(); it != _latched.end();) {
         const TestKey* k = binding(it->second);
         if (!k || k->hold || k->subsystem != it->first) {

@@ -172,6 +172,101 @@ void appendFeature(Builder& b, TerrainGenType type, double len, double d, Rng& r
     }
 }
 
+// Level elements of a generated training course (GeneratorParams::items / goalZone): collectibles
+// spread over the features [featureStart, finishX] and a goal zone at their end, each with its
+// objective. They draw from their own random stream, so the ground is the same with or without them.
+void addLevelElements(TerrainDesign& t, double featureStart, uint64_t seed) {
+    constexpr double kItemRadius = 0.25;
+    constexpr double kGoalSize = 3.0;
+    const GeneratorParams& gp = t.generator;
+    if (gp.items <= 0 && !gp.goalZone && gp.enemies <= 0 && gp.crates <= 0) return;
+    Rng r(seed ^ 0xA5C3E1B79D2F4601ULL);
+    const double x0 = featureStart + 1.0, x1 = std::max(x0 + 0.5, t.finishX - 1.0);
+    for (int i = 0; i < gp.items; ++i) {
+        // One item per equal stretch of the course, so they never bunch up.
+        const double a = x0 + (x1 - x0) * i / gp.items, b = x0 + (x1 - x0) * (i + 1) / gp.items;
+        double x = 0.5 * (a + b), ground = t.killY;
+        for (int tries = 0; tries < 8 && ground <= t.killY; ++tries) {  // not over a gap
+            x = r.nextDouble(a, b);
+            ground = t.heightAt(x);
+        }
+        if (ground <= t.killY) continue;
+        LevelItem it;
+        it.id = t.level.nextItemId();
+        it.radius = kItemRadius;
+        it.pos = Vec2(x, ground + r.nextDouble(0.3, 0.9));
+        t.level.items.push_back(it);
+    }
+    if (!t.level.items.empty()) {
+        LevelObjective collect;
+        collect.type = LevelObjective::Type::CollectItems;  // count 0: all of them
+        t.level.objectives.push_back(collect);
+    }
+    // Practice targets: their own random stream, so the items above stay where they were.
+    Rng re(seed ^ 0x3F9A6C5D17E2B480ULL);
+    for (int i = 0; i < gp.enemies; ++i) {
+        const double a = x0 + (x1 - x0) * i / gp.enemies, b = x0 + (x1 - x0) * (i + 1) / gp.enemies;
+        double x = 0.5 * (a + b), ground = t.killY;
+        for (int tries = 0; tries < 8 && ground <= t.killY; ++tries) {
+            x = re.nextDouble(a, b);
+            ground = t.heightAt(x);
+        }
+        if (ground <= t.killY) continue;
+        LevelEnemy e;
+        e.id = t.level.nextEnemyId();
+        e.kind = LevelEnemy::Kind::Target;
+        e.hp = 20.0;
+        e.pos = Vec2(x, ground + re.nextDouble(0.6, 1.8));
+        t.level.enemies.push_back(e);
+    }
+    if (!t.level.enemies.empty()) {
+        LevelObjective destroy;
+        destroy.type = LevelObjective::Type::DestroyEnemies;  // count 0: all of them
+        t.level.objectives.push_back(destroy);
+    }
+    // Crates to haul to the end of the course: again their own random stream.
+    constexpr double kCrateSize = 0.6;
+    Rng rc(seed ^ 0x6E1D94B2C07A53F8ULL);
+    for (int i = 0; i < gp.crates; ++i) {
+        const double a = x0 + (x1 - x0) * i / gp.crates, b = x0 + (x1 - x0) * (i + 1) / gp.crates;
+        double x = 0.5 * (a + b), ground = t.killY;
+        for (int tries = 0; tries < 8 && ground <= t.killY; ++tries) {
+            x = rc.nextDouble(a, b);
+            ground = t.heightAt(x);
+        }
+        if (ground <= t.killY) continue;
+        LevelProp p;
+        p.id = t.level.nextPropId();
+        p.kind = LevelProp::Kind::Crate;
+        p.w = p.h = kCrateSize;
+        p.mass = 1.0;
+        p.pos = Vec2(x, ground + kCrateSize * 0.5 + 0.05);  // dropped from just above the ground
+        t.level.props.push_back(p);
+    }
+    const bool cargo = t.level.crateCount() > 0;
+    if (gp.goalZone || cargo) {
+        // One zone at the end: where the robot has to get to, and where the crates go.
+        LevelZone z;
+        z.id = t.level.nextZoneId();
+        z.kind = LevelZone::Kind::Goal;
+        z.w = z.h = kGoalSize;
+        z.pos = Vec2(t.finishX + kGoalSize * 0.5, t.heightAt(t.finishX) + kGoalSize * 0.5);
+        t.level.zones.push_back(z);
+        if (cargo) {
+            LevelObjective deliver;
+            deliver.type = LevelObjective::Type::Deliver;  // count 0: all of them
+            deliver.zoneId = z.id;
+            t.level.objectives.push_back(deliver);
+        }
+        if (gp.goalZone) {
+            LevelObjective reach;
+            reach.type = LevelObjective::Type::ReachZone;
+            reach.zoneId = z.id;
+            t.level.objectives.push_back(reach);
+        }
+    }
+}
+
 }  // namespace
 
 TerrainDesign generateTerrain(const GeneratorParams& params) {
@@ -180,6 +275,9 @@ TerrainDesign generateTerrain(const GeneratorParams& params) {
     t.generator.enabled = true;
     t.generator.difficulty = std::max(0.0, params.difficulty);  // unbounded; 1 = old max
     t.generator.length = std::max(2.0, params.length);
+    t.generator.items = std::max(0, params.items);
+    t.generator.enemies = std::max(0, params.enemies);
+    t.generator.crates = std::max(0, params.crates);
     t.name = std::string(terrainGenTypeName(params.type)) + " #" + std::to_string(params.seed);
     t.surfaces.clear();
 
@@ -201,6 +299,7 @@ TerrainDesign generateTerrain(const GeneratorParams& params) {
         for (auto& p : surf.points) lowest = std::min(lowest, p.y);
     t.spawnX = 0.0;
     t.killY = lowest - 1.0;
+    addLevelElements(t, kStartPadRight, s);
     if (params.mirror) t.mirrorX(t.spawnX);  // leftward course
     return t;
 }
@@ -258,6 +357,14 @@ bool parseGeneratorSpec(const std::string& spec, GeneratorParams& out, std::stri
             p.difficulty = std::max(0.0, num);
         else if (k == "length" || k == "len")
             p.length = std::max(2.0, num);
+        else if (k == "items")
+            p.items = (int)std::clamp(num, 0.0, 200.0);
+        else if (k == "enemies")
+            p.enemies = (int)std::clamp(num, 0.0, 200.0);
+        else if (k == "crates")
+            p.crates = (int)std::clamp(num, 0.0, 50.0);
+        else if (k == "goal")
+            p.goalZone = num != 0.0;
         else {
             setErr(err, "unknown key '" + k + "'");
             return false;
@@ -271,6 +378,10 @@ std::string formatGeneratorSpec(const GeneratorParams& p) {
     std::ostringstream ss;
     ss << terrainGenTypeName(p.type) << ",seed=" << p.seed << ",difficulty=" << p.difficulty << ",length=" << p.length;
     if (p.mirror) ss << ",dir=left";
+    if (p.items > 0) ss << ",items=" << p.items;
+    if (p.goalZone) ss << ",goal=1";
+    if (p.enemies > 0) ss << ",enemies=" << p.enemies;
+    if (p.crates > 0) ss << ",crates=" << p.crates;
     return ss.str();
 }
 

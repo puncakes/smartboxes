@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "name": "Antenna",
+  "catCategory": "Heads",
+  "catAbout": "Whip with an altimeter",
+  "parts": [
+    {"id":0, "name":"@host", "shape":"box", "x":0, "y":0, "angle":0, "w":0.6, "h":0.6, "mass":1, "friction":0.6, "restitution":0.1},
+    {"id":1, "name":"Antenna", "shape":"capsule", "x":0, "y":0.22, "angle":1.5708, "w":0.5, "h":0.06, "mass":0.05, "friction":0.6, "restitution":0.1, "art":"antenna"}
+  ],
+  "joints": [
+    {"id":0, "bodyA":0, "bodyB":1, "ax":0, "ay":0, "maxForce":60, "maxSpeed":8, "enabled":0, "limit":1, "lower":-0.5, "upper":0.5, "control":"Passive", "springHz":6, "springDamping":0.4}
+  ],
+  "thrusters": [],
+  "sensors": [
+    {"type":"contact", "id":0, "body":1, "offX":0.22, "offY":0, "r":0.05, "senseHeight":1}
+  ]
+}

@@ -3,6 +3,8 @@
 #include "editor/editor.h"
 #include "editor/commands/property_fields.h"
 #include "terrain/terrain_generator.h"
+#include "terrain/level_check.h"
+#include "sim/simulation_runner.h"
 #include "render/tileset.h"
 #include <iostream>
 #include <cmath>
@@ -15,46 +17,65 @@ void TerrainEditor::restoreSnapshot(const std::string& json) {
     if (!t.fromJson(json)) return;
     _terrain = std::move(t);
     _history.replaceCurrent(_terrain.toJson());
-    // Drop selections that no longer exist.
-    if (_selType == Sel::Obstacle && (_selA < 0 || _selA >= (int)_terrain.obstacles.size())) selectItem(Sel::None);
-    if (_selType == Sel::Vertex && (_selA < 0 || _selA >= (int)_terrain.surfaces.size() || _selB < 0 ||
-                                    _selB >= (int)_terrain.surfaces[_selA].points.size()))
-        selectItem(Sel::None);
-    if (_selType == Sel::Finish && !_terrain.hasFinish()) selectItem(Sel::None);
+    pruneSelection();
 }
 void TerrainEditor::toggleEditMode() {
     if (_simRunner.isRunning()) return;
     _editMode = !_editMode;
-    selectItem(Sel::None);
-    _dragging = false;
+    _sels.clear();
+    _gesture = Gesture::None;
+    _place.clear();
+    _draft.clear();
     if (_editMode) {
         _ed.select(SelType::None, -1);
         _uiManager.showTerrainTab();
     } else
         _uiManager.showRobotTabIfTerrain();
-    std::cout << (_editMode ? "Terrain edit mode: drag vertices/obstacles/markers, Shift+click a surface to add a "
-                              "vertex, Del removes, Tab returns.\n"
+    std::cout << (_editMode ? "Terrain edit mode: pick elements in the Level Library (left), drag them and their "
+                              "handles, Shift+click a surface to add a vertex, Del removes, Tab returns.\n"
                             : "Robot edit mode.\n");
 }
+void TerrainEditor::newLevel() {
+    if (_simRunner.isRunning()) return;
+    _terrain = TerrainDesign::flatDefault();
+    _terrain.name = "New Level";
+    _file.clear();
+    _sels.clear();
+    changed();
+    if (!_editMode) toggleEditMode();
+    _ed.showToast("New level: place elements from the Level Library, add an objective, playtest with F5");
+}
+
+void TerrainEditor::editLevel(const TerrainDesign& level) {
+    if (_simRunner.isRunning()) return;
+    _terrain = level;
+    _file.clear();  // not the design's training course: it must not become its terrain link
+    _sels.clear();
+    changed();
+    if (!_editMode) toggleEditMode();
+    _ed.showToast("Editing '" + level.name + "' (Ctrl+Z brings back the terrain you had)");
+}
+
+// The better win of the same content stays: unaided before assisted before piloted, then the faster.
+void TerrainEditor::noteWin(const AttemptResult& res) {
+    if (!res.won() || _terrain.level.requiredCount() == 0) return;
+    const auto rank = [](const std::string& help) { return help == "none" ? 0 : help == "assisted" ? 1 : 2; };
+    const LevelProof now{levelContentHash(_terrain), std::round(res.time * 1000.0) / 1000.0, attemptHelpName(res.help)};
+    const LevelProof& old = _terrain.level.proof;
+    if (old.set() && old.hash == now.hash &&
+        (rank(old.help) < rank(now.help) || (rank(old.help) == rank(now.help) && old.time <= now.time)))
+        return;
+    _terrain.level.proof = now;
+    std::cout << "Level verified: " << now.hash << " time=" << now.time << " help=" << now.help << "\n";
+    _ed.showToast("Verified: you won it, so it can be won. Save the level to keep that");
+}
+
 void TerrainEditor::handEdited() {
     if (_terrain.generator.enabled) {
         _terrain.generator.enabled = false;
         _terrain.name += " (edited)";
     }
     _file.clear();
-}
-void TerrainEditor::addObstacle() {
-    if (_simRunner.isRunning()) return;
-    if (!_editMode) toggleEditMode();
-    TerrainObstacle o;
-    o.w = 0.4;
-    o.h = 0.3;
-    double g = _terrain.heightAt(_cam.x);
-    if (g <= _terrain.killY) g = kLegacyGroundTop;
-    o.pos = Vec2(_cam.x, g + o.h * 0.5 - 0.01);
-    _terrain.obstacles.push_back(o);
-    handEdited();
-    selectItem(Sel::Obstacle, (int)_terrain.obstacles.size() - 1);
 }
 void TerrainEditor::addFinish() {
     if (_simRunner.isRunning()) return;
@@ -67,157 +88,405 @@ void TerrainEditor::addFinish() {
     }
     selectItem(Sel::Finish);
 }
-static bool obstacleContains(const TerrainObstacle& o, Vec2 p) {
-    Vec2 l = (p - o.pos).rotated(-o.angle);
-    return std::fabs(l.x) <= o.w * 0.5 && std::fabs(l.y) <= o.h * 0.5;
+
+// ---------------------------------------------------------------------------
+// Level elements: zones, items, objectives
+// ---------------------------------------------------------------------------
+
+void TerrainEditor::cycleEnemyKind() {
+    auto& enemies = _terrain.level.enemies;
+    if (selType() != Sel::Enemy || selA() < 0 || selA() >= (int)enemies.size()) return;
+    enemies[selA()].kind = (LevelEnemy::Kind)(((int)enemies[selA()].kind + 1) % kLevelEnemyKindCount);
+    handEdited();
 }
-void TerrainEditor::mouseDown(Vec2 wp, int mods) {
-    const double r = pickRadius();
-    _dragging = false;
-    // Markers
-    {
-        const double sy = _terrain.heightAt(_terrain.spawnX);
-        if ((wp - Vec2(_terrain.spawnX, sy)).length() < r * 2.0) {
-            selectItem(Sel::Spawn);
-            _dragging = true;
-            _dragOffset = Vec2(wp.x - _terrain.spawnX, 0);
-            return;
-        }
-        if (_terrain.hasFinish()) {
-            const double fy = _terrain.heightAt(_terrain.finishX);
-            if (std::fabs(wp.x - _terrain.finishX) < r && wp.y > fy - r && wp.y < fy + 2.0) {
-                selectItem(Sel::Finish);
-                _dragging = true;
-                _dragOffset = Vec2(wp.x - _terrain.finishX, 0);
-                return;
-            }
-        }
+
+// Size and travel a prop of that kind starts with.
+static void propDefaults(LevelProp& p, LevelProp::Kind kind) {
+    p.kind = kind;
+    switch (kind) {
+        case LevelProp::Kind::Crate:
+            p.w = p.h = 0.6;
+            break;
+        case LevelProp::Kind::Platform:
+            p.w = 2.0;
+            p.h = 0.25;
+            p.travel = Vec2(3.0, 0.0);
+            break;
+        case LevelProp::Kind::Door:
+            p.w = 0.3;
+            p.h = 2.5;
+            p.travel = Vec2(0.0, 2.6);
+            break;
     }
-    // Vertices (closest within radius)
-    int bs = -1, bv = -1;
-    double bd = r;
-    for (int s = 0; s < (int)_terrain.surfaces.size(); ++s)
-        for (int v = 0; v < (int)_terrain.surfaces[s].points.size(); ++v) {
-            double d = (_terrain.surfaces[s].points[v] - wp).length();
-            if (d < bd) {
-                bd = d;
-                bs = s;
-                bv = v;
-            }
-        }
-    if (bs != -1) {
-        selectItem(Sel::Vertex, bs, bv);
-        _dragging = true;
-        _dragOffset = wp - _terrain.surfaces[bs].points[bv];
+}
+
+// A new element of kind `what` (the Level Library's ids) with its defaults, centred on `pos` (its
+// own coordinates). Whatever stands on the ground is lifted out of it, so a click on the ground
+// puts it there. `ground`: the terrain whose surface counts (`into` may be a scratch design).
+TerrainEditor::Ref TerrainEditor::createElement(TerrainDesign& into, const TerrainDesign& ground,
+                                                const std::string& what, Vec2 pos) {
+    // The bottom edge, `half` below the centre, may dip `sink` into the ground and no further.
+    const auto rest = [&](double half, double sink) {
+        const double g = ground.heightAt(pos.x);
+        if (g > ground.killY && pos.y - half < g - sink) pos.y = g + half - sink;
+    };
+    LevelData& lv = into.level;
+    if (what == "obstacle") {
+        TerrainObstacle o;
+        o.w = 0.4;
+        o.h = 0.3;
+        rest(o.h * 0.5, 0.01);
+        o.pos = pos;
+        into.obstacles.push_back(o);
+        return Ref{Sel::Obstacle, (int)into.obstacles.size() - 1};
+    }
+    if (what == "finish") {
+        into.finishX = pos.x;
+        return Ref{Sel::Finish};
+    }
+    if (what.rfind("zone_", 0) == 0) {
+        LevelZone z;
+        z.id = lv.nextZoneId();
+        z.kind = what == "zone_hazard"       ? LevelZone::Kind::Hazard
+                 : what == "zone_checkpoint" ? LevelZone::Kind::Checkpoint
+                 : what == "zone_switch"     ? LevelZone::Kind::Switch
+                                             : LevelZone::Kind::Goal;
+        z.w = 2.0;
+        z.h = z.kind == LevelZone::Kind::Hazard ? 1.0 : 2.5;
+        rest(z.h * 0.5, 0.0);
+        z.pos = pos;
+        lv.zones.push_back(z);
+        return Ref{Sel::Zone, (int)lv.zones.size() - 1};
+    }
+    if (what == "item") {
+        LevelItem it;
+        it.id = lv.nextItemId();
+        rest(it.radius, 0.0);
+        it.pos = pos;
+        lv.items.push_back(it);
+        return Ref{Sel::Item, (int)lv.items.size() - 1};
+    }
+    if (what.rfind("enemy_", 0) == 0) {
+        LevelEnemy e;
+        e.id = lv.nextEnemyId();
+        e.kind = what == "enemy_turret"  ? LevelEnemy::Kind::Turret
+                 : what == "enemy_drone" ? LevelEnemy::Kind::Drone
+                                         : LevelEnemy::Kind::Target;
+        rest(e.radius, 0.0);
+        e.pos = pos;
+        lv.enemies.push_back(e);
+        return Ref{Sel::Enemy, (int)lv.enemies.size() - 1};
+    }
+    if (what == "crate" || what == "platform" || what == "door") {
+        LevelProp p;
+        p.id = lv.nextPropId();
+        propDefaults(p, what == "platform" ? LevelProp::Kind::Platform
+                        : what == "door"   ? LevelProp::Kind::Door
+                                           : LevelProp::Kind::Crate);
+        if (p.kind != LevelProp::Kind::Platform) rest(p.h * 0.5, 0.0);
+        p.pos = pos;
+        // A door starts on the first switch zone there is.
+        if (p.kind == LevelProp::Kind::Door)
+            for (const LevelZone& z : lv.zones)
+                if (z.kind == LevelZone::Kind::Switch) {
+                    p.zoneId = z.id;
+                    break;
+                }
+        lv.props.push_back(p);
+        return Ref{Sel::Prop, (int)lv.props.size() - 1};
+    }
+    return Ref{};
+}
+
+// Menu / Terrain tab "Add ...": the element appears at the middle of the view, its centre `above`
+// the ground there (0 = standing on it).
+void TerrainEditor::addAtCamera(const std::string& what, double above) {
+    if (_simRunner.isRunning()) return;
+    if (!_editMode) toggleEditMode();
+    double g = _terrain.heightAt(_cam.x);
+    if (g <= _terrain.killY) g = kLegacyGroundTop;
+    const Ref r = createElement(_terrain, _terrain, what, Vec2(_cam.x, g + above));
+    if (r.type == Sel::None) return;
+    handEdited();
+    _sels.assign(1, r);
+}
+
+void TerrainEditor::addObstacle() {
+    addAtCamera("obstacle", 0.0);
+}
+
+void TerrainEditor::addZone(LevelZone::Kind kind) {
+    addAtCamera(kind == LevelZone::Kind::Hazard       ? "zone_hazard"
+                : kind == LevelZone::Kind::Checkpoint ? "zone_checkpoint"
+                : kind == LevelZone::Kind::Switch     ? "zone_switch"
+                                                      : "zone_goal",
+                0.0);
+}
+
+void TerrainEditor::addItem() {
+    addAtCamera("item", 0.5);
+}
+
+// Targets and turrets stand near the ground, drones fly above it.
+void TerrainEditor::addEnemy(LevelEnemy::Kind kind) {
+    if (kind == LevelEnemy::Kind::Drone) return addAtCamera("enemy_drone", 2.5);
+    if (kind == LevelEnemy::Kind::Turret) return addAtCamera("enemy_turret", 0.5);
+    addAtCamera("enemy_target", 1.0);
+}
+
+// Crates and doors stand on the ground, a platform starts a step above it.
+void TerrainEditor::addProp(LevelProp::Kind kind) {
+    if (kind == LevelProp::Kind::Platform) return addAtCamera("platform", 1.125);
+    addAtCamera(kind == LevelProp::Kind::Door ? "door" : "crate", 0.0);
+}
+
+void TerrainEditor::cyclePropKind() {
+    auto& props = _terrain.level.props;
+    if (selType() != Sel::Prop || selA() < 0 || selA() >= (int)props.size()) return;
+    LevelProp& p = props[selA()];
+    const double foot = p.pos.y - p.h * 0.5;  // keep it standing where it stood
+    propDefaults(p, (LevelProp::Kind)(((int)p.kind + 1) % kLevelPropKindCount));
+    p.pos.y = foot + p.h * 0.5;
+    handEdited();
+}
+
+void TerrainEditor::cyclePropZone() {
+    auto& props = _terrain.level.props;
+    if (selType() != Sel::Prop || selA() < 0 || selA() >= (int)props.size()) return;
+    LevelProp& p = props[selA()];
+    // The next switch zone in list order; after the last one, none.
+    const auto& zones = _terrain.level.zones;
+    size_t from = 0;
+    for (size_t i = 0; i < zones.size(); ++i)
+        if (zones[i].id == p.zoneId) from = i + 1;
+    int next = 0;
+    for (size_t i = from; i < zones.size() && next == 0; ++i)
+        if (zones[i].kind == LevelZone::Kind::Switch) next = zones[i].id;
+    if (next == 0 && p.zoneId == 0) return _ed.showToast("Add a switch zone first (Terrain > Add Switch Zone)");
+    p.zoneId = next;
+    handEdited();
+}
+
+void TerrainEditor::togglePropLatch() {
+    auto& props = _terrain.level.props;
+    if (selType() != Sel::Prop || selA() < 0 || selA() >= (int)props.size()) return;
+    props[selA()].latch = !props[selA()].latch;
+    handEdited();
+}
+
+void TerrainEditor::cycleZoneKind() {
+    auto& zones = _terrain.level.zones;
+    if (selType() != Sel::Zone || selA() < 0 || selA() >= (int)zones.size()) return;
+    zones[selA()].kind = (LevelZone::Kind)(((int)zones[selA()].kind + 1) % kLevelZoneKindCount);
+    handEdited();
+}
+
+LevelObjective* TerrainEditor::objectiveAt(int index) {
+    auto& obs = _terrain.level.objectives;
+    return index >= 0 && index < (int)obs.size() ? &obs[index] : nullptr;
+}
+
+// First zone a robot can be sent to (not a hazard); with `unused`, one no objective names yet.
+static const LevelZone* firstTargetZone(const LevelData& lv, bool unused) {
+    for (const LevelZone& z : lv.zones) {
+        if (z.kind == LevelZone::Kind::Hazard) continue;
+        const bool taken = std::any_of(lv.objectives.begin(), lv.objectives.end(), [&](const LevelObjective& o) {
+            return o.usesZone() && o.zoneId == z.id;
+        });
+        if (!unused || !taken) return &z;
+    }
+    return nullptr;
+}
+
+void TerrainEditor::addObjective() {
+    if (_simRunner.isRunning()) return;
+    LevelData& lv = _terrain.level;
+    LevelObjective o;
+    const bool collects = std::any_of(lv.objectives.begin(), lv.objectives.end(), [](const LevelObjective& x) {
+        return x.type == LevelObjective::Type::CollectItems;
+    });
+    const bool destroys = std::any_of(lv.objectives.begin(), lv.objectives.end(), [](const LevelObjective& x) {
+        return x.type == LevelObjective::Type::DestroyEnemies;
+    });
+    const bool delivers = std::any_of(lv.objectives.begin(), lv.objectives.end(), [](const LevelObjective& x) {
+        return x.type == LevelObjective::Type::Deliver;
+    });
+    const LevelZone* drop = firstTargetZone(lv, true);
+    if (lv.crateCount() > 0 && !delivers && drop) {
+        o.type = LevelObjective::Type::Deliver;
+        o.zoneId = drop->id;
+    } else if (!lv.items.empty() && !collects) {
+        o.type = LevelObjective::Type::CollectItems;
+    } else if (!lv.enemies.empty() && !destroys) {
+        o.type = LevelObjective::Type::DestroyEnemies;
+    } else if (const LevelZone* z = firstTargetZone(lv, true)) {
+        o.type = LevelObjective::Type::ReachZone;
+        o.zoneId = z->id;
+    } else {
+        o.type = LevelObjective::Type::Survive;
+    }
+    lv.objectives.push_back(o);
+    handEdited();
+}
+
+void TerrainEditor::cycleObjectiveType(int index) {
+    LevelObjective* o = objectiveAt(index);
+    if (!o) return;
+    o->type = (LevelObjective::Type)(((int)o->type + 1) % kLevelObjectiveTypeCount);
+    if (o->usesZone() && !_terrain.level.findZone(o->zoneId))
+        if (const LevelZone* z = firstTargetZone(_terrain.level, false)) o->zoneId = z->id;
+    handEdited();
+}
+
+void TerrainEditor::cycleObjectiveZone(int index) {
+    LevelObjective* o = objectiveAt(index);
+    const auto& zones = _terrain.level.zones;
+    if (!o || !o->usesZone()) return;
+    // Next zone a robot can be sent to, in list order.
+    int at = -1;
+    for (size_t i = 0; i < zones.size(); ++i)
+        if (zones[i].id == o->zoneId) at = (int)i;
+    for (size_t k = 1; k <= zones.size(); ++k) {
+        const LevelZone& z = zones[(at + k) % zones.size()];
+        if (z.kind == LevelZone::Kind::Hazard) continue;
+        o->zoneId = z.id;
+        handEdited();
         return;
     }
-    // Obstacles (topmost = last)
-    for (int i = (int)_terrain.obstacles.size() - 1; i >= 0; --i) {
-        if (obstacleContains(_terrain.obstacles[i], wp)) {
-            selectItem(Sel::Obstacle, i);
-            _dragging = true;
-            _dragOffset = wp - _terrain.obstacles[i].pos;
-            return;
-        }
+    _ed.showToast("Add a goal or checkpoint zone first");
+}
+
+void TerrainEditor::toggleObjectiveOptional(int index) {
+    if (LevelObjective* o = objectiveAt(index)) {
+        o->optional = !o->optional;
+        handEdited();
     }
-    // Shift+click near a segment inserts a vertex.
-    if (mods & GLFW_MOD_SHIFT) {
-        for (int s = 0; s < (int)_terrain.surfaces.size(); ++s) {
-            auto& pts = _terrain.surfaces[s].points;
-            for (int i = 0; i + 1 < (int)pts.size(); ++i) {
-                Vec2 a = pts[i], b = pts[i + 1], ab = b - a;
-                double len2 = ab.lengthSq();
-                if (len2 < 1e-12) continue;
-                double t = std::clamp(Vec2::dot(wp - a, ab) / len2, 0.0, 1.0);
-                Vec2 q = a + ab * t;
-                if ((q - wp).length() < r * 1.5 && t > 0.02 && t < 0.98) {
-                    pts.insert(pts.begin() + i + 1, q);
-                    handEdited();
-                    selectItem(Sel::Vertex, s, i + 1);
-                    _dragging = true;
-                    _dragOffset = wp - q;
-                    return;
-                }
-            }
-        }
+}
+
+void TerrainEditor::removeObjective(int index) {
+    if (!objectiveAt(index)) return;
+    _terrain.level.objectives.erase(_terrain.level.objectives.begin() + index);
+    handEdited();
+}
+
+void TerrainEditor::moveObjectiveUp(int index) {
+    auto& obs = _terrain.level.objectives;
+    if (index < 1 || index >= (int)obs.size()) return;
+    std::swap(obs[index - 1], obs[index]);
+    handEdited();
+}
+
+void TerrainEditor::toggleSequential() {
+    _terrain.level.sequential = !_terrain.level.sequential;
+    handEdited();
+}
+
+void TerrainEditor::toggleAttemptOnly() {
+    _terrain.level.attemptOnly = !_terrain.level.attemptOnly;
+    handEdited();
+}
+
+void TerrainEditor::setLevelText(const std::string& field, const std::string& value) {
+    if (field == "tLevelName") {
+        if (value.empty() || value == _terrain.name) return;
+        _terrain.name = value;
+    } else {
+        if (value == _terrain.level.brief) return;
+        _terrain.level.brief = value;
     }
+    handEdited();
+}
+
+void TerrainEditor::cycleControl() {
+    _terrain.level.control = (LevelControl)(((int)_terrain.level.control + 1) % kLevelControlCount);
+    handEdited();
+}
+
+void TerrainEditor::toggleGeneratorGoal() {
+    if (!_terrain.generator.enabled) return;
+    GeneratorParams gp = _terrain.generator;
+    gp.goalZone = !gp.goalZone;
+    const std::string tileset = _terrain.tileset;
+    _terrain = generateTerrain(gp);
+    _terrain.tileset = tileset;
     selectItem(Sel::None);
+    changed();
 }
-void TerrainEditor::mouseDrag(Vec2 wp) {
-    if (!_dragging) return;
-    Vec2 p = wp - _dragOffset;
-    switch (_selType) {
-        case Sel::Spawn: _terrain.spawnX = p.x; break;
-        case Sel::Finish:
-            _terrain.finishX = p.x;
-            handEdited();
-            break;
-        case Sel::Obstacle:
-            if (_selA >= 0 && _selA < (int)_terrain.obstacles.size()) {
-                _terrain.obstacles[_selA].pos = p;
-                handEdited();
-            }
-            break;
-        case Sel::Vertex:
-            if (_selA >= 0 && _selA < (int)_terrain.surfaces.size()) {
-                auto& pts = _terrain.surfaces[_selA].points;
-                if (_selB >= 0 && _selB < (int)pts.size()) {
-                    // Keep x non-decreasing along the surface (equal x = vertical cliff).
-                    double lo = _selB > 0 ? pts[_selB - 1].x : -1e9;
-                    double hi = _selB + 1 < (int)pts.size() ? pts[_selB + 1].x : 1e9;
-                    pts[_selB] = Vec2(std::clamp(p.x, lo, hi), p.y);
-                    handEdited();
-                }
-            }
-            break;
-        default: break;
+
+void TerrainEditor::debugSelectLevel(char what, int index) {
+    if (!_editMode) toggleEditMode();
+    const LevelData& lv = _terrain.level;
+    const int n = what == 'z'   ? (int)lv.zones.size()
+                  : what == 'i' ? (int)lv.items.size()
+                  : what == 'p' ? (int)lv.props.size()
+                                : (int)lv.enemies.size();
+    if (index >= 0 && index < n)
+        selectItem(what == 'z' ? Sel::Zone : what == 'i' ? Sel::Item : what == 'p' ? Sel::Prop : Sel::Enemy, index);
+}
+
+// Terrain tab fields of the level: tLevelTime, the selected zone / item (tZone*, tItem*) and the
+// objective rows ("tObjCount:<index>", "tObjSeconds:<index>"). True if `f` is one of them.
+bool TerrainEditor::applyLevelFieldEdit(const std::string& f, double d) {
+    LevelData& lv = _terrain.level;
+    if (setField(lv, f, d)) {
+        handEdited();
+        return true;
     }
-}
-void TerrainEditor::deleteSelected() {
-    switch (_selType) {
-        case Sel::Obstacle:
-            if (_selA >= 0 && _selA < (int)_terrain.obstacles.size()) {
-                _terrain.obstacles.erase(_terrain.obstacles.begin() + _selA);
-                handEdited();
-            }
-            break;
-        case Sel::Vertex:
-            if (_selA >= 0 && _selA < (int)_terrain.surfaces.size()) {
-                auto& pts = _terrain.surfaces[_selA].points;
-                if (pts.size() > 2 && _selB >= 0 && _selB < (int)pts.size())
-                    pts.erase(pts.begin() + _selB);
-                else if (_terrain.surfaces.size() > 1)
-                    _terrain.surfaces.erase(_terrain.surfaces.begin() + _selA);
-                handEdited();
-            }
-            break;
-        case Sel::Finish:
-            _terrain.finishX = NAN;
+    if (f.rfind("tZone", 0) == 0) {
+        if (selType() == Sel::Zone && selA() >= 0 && selA() < (int)lv.zones.size() && setField(lv.zones[selA()], f, d))
             handEdited();
-            break;
-        default: return;
+        return true;
     }
-    selectItem(Sel::None);
+    if (f.rfind("tItem", 0) == 0) {
+        if (selType() == Sel::Item && selA() >= 0 && selA() < (int)lv.items.size() && setField(lv.items[selA()], f, d))
+            handEdited();
+        return true;
+    }
+    if (f.rfind("tEnemy", 0) == 0) {
+        if (selType() == Sel::Enemy && selA() >= 0 && selA() < (int)lv.enemies.size() && setField(lv.enemies[selA()], f, d))
+            handEdited();
+        return true;
+    }
+    if (f.rfind("tProp", 0) == 0) {
+        if (selType() == Sel::Prop && selA() >= 0 && selA() < (int)lv.props.size() && setField(lv.props[selA()], f, d))
+            handEdited();
+        return true;
+    }
+    if (f.rfind("tObj", 0) == 0) {
+        const size_t colon = f.find(':');
+        LevelObjective* o = colon == std::string::npos ? nullptr : objectiveAt(std::atoi(f.c_str() + colon + 1));
+        if (!o) return true;
+        const std::string name = f.substr(0, colon);
+        if (name == "tObjCount")
+            o->count = (int)std::clamp(std::round(d), 0.0, 999.0);
+        else if (name == "tObjSeconds")
+            o->seconds = std::clamp(d, 0.0, 3600.0);
+        handEdited();
+        return true;
+    }
+    return false;
 }
+
 // Terrain tab number fields: spawn / finish / kill line, and the selected obstacle or vertex.
 void TerrainEditor::applyFieldEdit(const std::string& f, double d) {
+    if (applyLevelFieldEdit(f, d)) return;
     if (setField(_terrain, f, d)) {
         if (f == "tFinishX") handEdited();
         return;
     }
-    if (_selType == Sel::Obstacle && _selA >= 0 && _selA < (int)_terrain.obstacles.size()) {
-        setField(_terrain.obstacles[_selA], f, d);
+    if (selType() == Sel::Obstacle && selA() >= 0 && selA() < (int)_terrain.obstacles.size()) {
+        setField(_terrain.obstacles[selA()], f, d);
         handEdited();
-    } else if (_selType == Sel::Vertex && _selA >= 0 && _selA < (int)_terrain.surfaces.size()) {
-        auto& s = _terrain.surfaces[_selA];
-        if (_selB < 0 || _selB >= (int)s.points.size()) return;
+    } else if (selType() == Sel::Vertex && selA() >= 0 && selA() < (int)_terrain.surfaces.size()) {
+        auto& s = _terrain.surfaces[selA()];
+        if (selB() < 0 || selB() >= (int)s.points.size()) return;
         if (f == "tVertX") {
             // A vertex stays between its neighbours.
-            double lo = _selB > 0 ? s.points[_selB - 1].x : -1e9;
-            double hi = _selB + 1 < (int)s.points.size() ? s.points[_selB + 1].x : 1e9;
-            s.points[_selB].x = std::clamp(d, lo, hi);
+            double lo = selB() > 0 ? s.points[selB() - 1].x : -1e9;
+            double hi = selB() + 1 < (int)s.points.size() ? s.points[selB() + 1].x : 1e9;
+            s.points[selB()].x = std::clamp(d, lo, hi);
         } else if (f == "tVertY")
-            s.points[_selB].y = d;
+            s.points[selB()].y = d;
         else
             setField(s, f, d);
         handEdited();
@@ -230,35 +499,13 @@ bool TerrainEditor::applyGeneratorField(const std::string& f, double d) {
     if (!_terrain.generator.enabled) return true;
     GeneratorParams gp = _terrain.generator;
     setField(gp, f, d);
+    const std::string tileset = _terrain.tileset;
     _terrain = generateTerrain(gp);
+    _terrain.tileset = tileset;
+    selectItem(Sel::None);  // generated zones / items are new ones
     changed();
     return true;
 }
-void TerrainEditor::drawOverlay() {
-    const double r = pickRadius() * 0.5;
-    for (int s = 0; s < (int)_terrain.surfaces.size(); ++s)
-        for (int v = 0; v < (int)_terrain.surfaces[s].points.size(); ++v) {
-            bool sel = _selType == Sel::Vertex && _selA == s && _selB == v;
-            const Vec2& p = _terrain.surfaces[s].points[v];
-            _renderer.drawBox(p, 0.0, r * 2.4, r * 2.4, Color{0.07, 0.08, 0.10, 1.0});
-            _renderer.drawBoxOutline(p, 0.0, r * 2.4, r * 2.4,
-                                     Color{sel ? 1.0 : 0.3, sel ? 0.85 : 0.85, sel ? 0.2 : 0.95, 1.0}, sel ? 2.5 : 1.5);
-        }
-    for (int i = 0; i < (int)_terrain.obstacles.size(); ++i) {
-        const auto& o = _terrain.obstacles[i];
-        bool sel = _selType == Sel::Obstacle && _selA == i;
-        _renderer.drawBoxOutline(o.pos, o.angle, o.w, o.h,
-                                 Color{sel ? 1.0 : 0.7, sel ? 0.85 : 0.75, sel ? 0.2 : 0.85, 1.0}, sel ? 2.5 : 1.0);
-    }
-    const double sy = _terrain.heightAt(_terrain.spawnX);
-    if (_selType == Sel::Spawn)
-        _renderer.drawCircleOutline(Vec2(_terrain.spawnX, sy), r * 4.0, Color{1.0, 0.85, 0.2, 1.0}, 2.0);
-    if (_terrain.hasFinish() && _selType == Sel::Finish) {
-        const double fy = _terrain.heightAt(_terrain.finishX);
-        _renderer.drawBoxOutline(Vec2(_terrain.finishX, fy + 1.0), 0.0, 0.2, 2.0, Color{1.0, 0.85, 0.2, 1.0}, 2.0);
-    }
-}
-
 void TerrainEditor::set(const TerrainDesign& t, const std::string& filename) {
     _terrain = t;
     _file = filename;
@@ -316,8 +563,13 @@ void TerrainEditor::adjustDifficulty(double delta) {
 void TerrainEditor::cycleTileset() {
     const auto& names = tilesetNames();
     auto it = std::find(names.begin(), names.end(), _terrain.tileset);
-    _terrain.tileset = (it == names.end() || it + 1 == names.end()) ? names.front() : *(it + 1);
-    std::cout << "Terrain tileset: " << (_terrain.tileset.empty() ? "none (flat colour)" : _terrain.tileset) << "\n";
+    setTileset((it == names.end() || it + 1 == names.end()) ? names.front() : *(it + 1));
+}
+void TerrainEditor::setTileset(const std::string& name) {
+    const auto& names = tilesetNames();
+    if (std::find(names.begin(), names.end(), name) == names.end() || name == _terrain.tileset) return;
+    _terrain.tileset = name;
+    std::cout << "Terrain biome: " << (name.empty() ? "none (flat colour)" : tilesetLabel(name)) << "\n";
 }
 void TerrainEditor::save(const std::string& filename) {
     std::string err;
@@ -332,6 +584,11 @@ void TerrainEditor::load(const std::string& filename) {
     std::string err;
     if (!t.loadFromFile(filename, &err)) {
         std::cerr << "Failed to load terrain: " << err << "\n";
+        return;
+    }
+    // Levels are attempted, not trained on (the command line still opens them, for authoring).
+    if (t.level.attemptOnly) {
+        _ed.showToast("'" + t.name + "' is a level: attempt it from File > Play Levels");
         return;
     }
     _terrain = std::move(t);

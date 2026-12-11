@@ -20,6 +20,7 @@ constexpr double kInputAngVelScale = 0.1;  // rad/s -> ~[-1,1] for +-10 rad/s
 constexpr double kGroundProbeRange = 3.0;  // m: chest height probe range
 constexpr double kInputAccelScale = 0.02;  // m/s^2 -> ~[-1,1] for +-50 m/s^2
 constexpr double kCompassRange = 50.0;  // m
+constexpr double kEnemyCompassRange = 20.0;  // m
 
 // One network input. `index` refers to the robot's per-kind lists, which are
 // built in design order and skip entries whose host part is missing (the same
@@ -62,6 +63,12 @@ struct InputChannel {
         PeerSkill,  // subsystem `index` runs skill `sub`, 0/1
         SkillActive,  // master: own skill `sub` is active, 0/1
         SkillTime,  // master: time since the last switch / holdTime, clamped [0,1]
+        // --- Combat (optional robot channels; listed last so the kinds above keep their numbers) ---
+        EnemySin,  // direction to the nearest enemy alive in the chest frame (0, 0 without one)
+        EnemyCos,
+        EnemyDist,  // its distance / kEnemyCompassRange, clamped [0,1] (1 without one)
+        GunAim,  // gun (thruster `index`): an enemy is in its line of fire, 1 - distance / range
+        RayHitEnemy,  // ray sensor `index`, ray `sub`: 1 if the hit is an enemy
     };
     Kind kind;
     int index = 0;

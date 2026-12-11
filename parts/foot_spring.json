@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "name": "Spring Foot",
+  "catCategory": "Legs",
+  "catAbout": "Sprung foot with a sensor",
+  "parts": [
+    {"id":0, "name":"@host", "shape":"box", "x":0, "y":0, "angle":0, "w":0.6, "h":0.6, "mass":1, "friction":0.6, "restitution":0.1},
+    {"id":1, "name":"SpringFoot", "shape":"capsule", "x":0, "y":-0.08, "angle":0, "w":0.36, "h":0.12, "mass":0.3, "friction":1.2, "restitution":0.6, "art":"foot"}
+  ],
+  "joints": [
+    {"id":0, "bodyA":0, "bodyB":1, "ax":0, "ay":0, "maxForce":60, "maxSpeed":8, "enabled":0, "limit":1, "lower":-0.6, "upper":0.6, "control":"Spring", "springHz":4, "springDamping":0.5}
+  ],
+  "thrusters": [],
+  "sensors": [
+    {"type":"contact", "id":0, "body":1, "offX":0, "offY":-0.05, "r":0.1}
+  ]
+}

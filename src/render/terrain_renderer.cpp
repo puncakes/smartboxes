@@ -2,6 +2,7 @@
 // contact shadows and the actor transform. Window, frames and primitives are in renderer.cpp.
 #include "render/renderer.h"
 #include "terrain/terrain.h"
+#include "terrain/level_progress.h"
 #include "render/tileset.h"
 #include <cmath>
 #include <algorithm>
@@ -55,15 +56,169 @@ void Renderer::drawGroundMarkers(const TerrainDesign& terrain, double fromX, dou
     }
 }
 
+void Renderer::drawLevelElements(const TerrainDesign& terrain, double alpha, const LevelProgress* progress,
+                                 int selZone, int selItem, int selEnemy, int selProp) {
+    // The watched robot's own copy when there is one: an attempt may have moved the items (variation).
+    const bool tracked = progress && progress->active();
+    const LevelData& level = tracked ? progress->level() : terrain.level;
+    if (alpha <= 0.0 || level.empty()) return;
+    const Color kSelected{1.0, 0.85, 0.2, 1.0};
+
+    for (size_t i = 0; i < level.zones.size(); ++i) {
+        const LevelZone& z = level.zones[i];
+        Color c = z.kind == LevelZone::Kind::Goal     ? Color{0.30, 0.90, 0.45}
+                  : z.kind == LevelZone::Kind::Hazard ? Color{0.95, 0.30, 0.25}
+                  : z.kind == LevelZone::Kind::Switch ? Color{0.98, 0.68, 0.18}
+                                                      : Color{0.35, 0.65, 0.95};
+        // Zones whose objectives are all done step back.
+        bool used = false, open = false;
+        if (tracked)
+            for (size_t k = 0; k < level.objectives.size(); ++k)
+                if (level.objectives[k].usesZone() && level.objectives[k].zoneId == z.id) {
+                    used = true;
+                    open = open || !progress->objectiveDone(k);
+                }
+        const double dim = used && !open ? 0.35 : 1.0;
+        const bool sel = (int)i == selZone;
+        // A switch lights up while one of its doors is open.
+        bool pressed = false;
+        if (tracked && z.kind == LevelZone::Kind::Switch)
+            for (size_t k = 0; k < level.props.size(); ++k)
+                pressed = pressed || (level.props[k].zoneId == z.id && progress->doorOpen(k));
+        drawBox(z.pos, 0.0, z.w, z.h, Color{c.r, c.g, c.b, (pressed ? 0.32 : 0.13) * alpha * dim});
+        drawBoxOutline(z.pos, 0.0, z.w, z.h, sel ? kSelected : Color{c.r, c.g, c.b, 0.85 * alpha * dim},
+                       sel ? 2.5 : 1.5);
+        // Corner ticks keep the kind readable when the fill is faint: hazards get a cross.
+        if (z.kind == LevelZone::Kind::Hazard) {
+            const Vec2 h(z.w * 0.5, z.h * 0.5);
+            const Color x{c.r, c.g, c.b, 0.35 * alpha};
+            drawLine(z.pos - h, z.pos + h, x, 1.0);
+            drawLine(Vec2(z.pos.x - h.x, z.pos.y + h.y), Vec2(z.pos.x + h.x, z.pos.y - h.y), x, 1.0);
+        }
+    }
+    for (size_t i = 0; i < level.items.size(); ++i) {
+        const LevelItem& it = level.items[i];
+        const bool taken = tracked && progress->itemCollected(i);
+        const bool sel = (int)i == selItem;
+        const double side = it.radius * 1.4142;  // a diamond inscribed in the pickup circle
+        if (!taken) {
+            drawBox(it.pos, M_PI * 0.25, side, side, Color{1.0, 0.82, 0.22, 0.95 * alpha});
+            drawBox(it.pos, M_PI * 0.25, side * 0.45, side * 0.45, Color{1.0, 0.97, 0.75, 0.95 * alpha});
+        }
+        drawBoxOutline(it.pos, M_PI * 0.25, side, side,
+                       sel ? kSelected : Color{0.55, 0.40, 0.08, (taken ? 0.35 : 0.9) * alpha}, sel ? 2.5 : 1.2);
+    }
+    // Props: the watched robot's own copies where they are now; the level's layout while editing.
+    for (size_t i = 0; i < level.props.size(); ++i) {
+        const LevelProp& p = level.props[i];
+        const Vec2 at = tracked ? progress->propPos(i) : p.pos;
+        const double ang = tracked ? progress->propAngle(i) : 0.0;
+        const bool sel = (int)i == selProp;
+        const Color edge = sel ? kSelected : Color{0.05, 0.05, 0.06, 0.9 * alpha};
+        if (tracked && !progress->propAlive(i)) {  // a lost crate: what is left is an outline
+            drawBoxOutline(at, ang, p.w, p.h, Color{0.5, 0.5, 0.5, 0.35 * alpha}, 1.0);
+            continue;
+        }
+        if (p.kind == LevelProp::Kind::Crate) {
+            const Color wood{0.62, 0.44, 0.24, 0.97 * alpha}, plank{0.42, 0.28, 0.14, 0.97 * alpha};
+            drawBox(at, ang, p.w, p.h, wood);
+            const Vec2 h = Vec2(p.w * 0.5, p.h * 0.5).rotated(ang), g = Vec2(-p.w * 0.5, p.h * 0.5).rotated(ang);
+            drawLine(at - h, at + h, plank, 2.0);
+            drawLine(at - g, at + g, plank, 2.0);
+            drawBoxOutline(at, ang, p.w * 0.86, p.h * 0.86, plank, 1.5);
+            drawBoxOutline(at, ang, p.w, p.h, edge, sel ? 2.5 : 1.2);
+            const double hp = tracked && p.hp > 0.0 ? progress->propHp(i) / p.hp : 1.0;
+            if (hp < 0.999) {
+                const double w = std::max(0.6, p.w * 1.1), y = at.y + 0.5 * std::max(p.w, p.h) + 0.22;
+                drawBox(Vec2(at.x, y), 0.0, w, 0.09, Color{0.05, 0.05, 0.06, 0.8 * alpha});
+                drawBox(Vec2(at.x - w * 0.5 * (1.0 - hp), y), 0.0, w * hp, 0.09, Color{0.95, 0.75, 0.2, 0.95 * alpha});
+            }
+            continue;
+        }
+        const bool door = p.kind == LevelProp::Kind::Door;
+        const Color body = door ? Color{0.55, 0.30, 0.16, 0.97 * alpha} : Color{0.42, 0.46, 0.52, 0.97 * alpha};
+        const Color trim = door ? Color{0.98, 0.68, 0.18, 0.95 * alpha} : Color{0.74, 0.78, 0.84, 0.95 * alpha};
+        if (!tracked) {  // while editing: where it goes
+            const Color ghost{trim.r, trim.g, trim.b, (sel ? 0.8 : 0.4) * alpha};
+            drawLine(p.pos, p.pos + p.travel, ghost, 1.0);
+            drawBoxOutline(p.pos + p.travel, 0.0, p.w, p.h, ghost, 1.0);
+            if (const LevelZone* sw = door ? level.findZone(p.zoneId) : nullptr) drawLine(p.pos, sw->pos, ghost, 1.0);
+        }
+        drawBox(at, ang, p.w, p.h, body);
+        // A lighter band along the long side: the deck of a platform, the stripe of a door.
+        if (p.w >= p.h)
+            drawBox(Vec2(at.x, at.y + p.h * 0.5 - std::min(0.06, p.h * 0.25)), 0.0, p.w, std::min(0.12, p.h * 0.5), trim);
+        else
+            drawBox(at, 0.0, std::min(0.1, p.w * 0.4), p.h * 0.9, trim);
+        drawBoxOutline(at, ang, p.w, p.h, edge, sel ? 2.5 : 1.2);
+    }
+    // Enemies: where the watched robot's own copies are now (drones move), with what is left of them.
+    for (size_t i = 0; i < level.enemies.size(); ++i) {
+        const LevelEnemy& e = level.enemies[i];
+        const Vec2 p = tracked ? progress->enemyPos(i) : e.pos;
+        const bool alive = !tracked || progress->enemyAlive(i);
+        const bool sel = (int)i == selEnemy;
+        const double r = e.radius;
+        const Color red{0.92, 0.26, 0.22, 0.95 * alpha}, dark{0.16, 0.17, 0.20, 0.95 * alpha};
+        if (!alive) {  // wreck: what is left is an outline
+            drawCircleOutline(p, r, Color{0.5, 0.5, 0.5, 0.35 * alpha}, 1.0);
+            drawLine(p - Vec2(r, r) * 0.6, p + Vec2(r, r) * 0.6, Color{0.5, 0.5, 0.5, 0.35 * alpha}, 1.0);
+            continue;
+        }
+        if (e.shoots()) drawCircleOutline(p, e.range, Color{red.r, red.g, red.b, (sel ? 0.45 : 0.14) * alpha}, 1.0);
+        if (e.kind == LevelEnemy::Kind::Drone && !tracked)  // its patrol, while editing
+            drawLine(Vec2(e.pos.x - e.patrol, e.pos.y), Vec2(e.pos.x + e.patrol, e.pos.y),
+                     Color{red.r, red.g, red.b, 0.5 * alpha}, 1.0);
+        switch (e.kind) {
+            case LevelEnemy::Kind::Target:  // bullseye
+                drawCircle(p, r, red);
+                drawCircle(p, r * 0.66, Color{0.95, 0.95, 0.92, 0.95 * alpha});
+                drawCircle(p, r * 0.33, red);
+                break;
+            case LevelEnemy::Kind::Turret:  // armoured dome on a foot
+                drawBox(Vec2(p.x, p.y - r * 0.75), 0.0, r * 2.2, r * 0.5, dark);
+                drawCircle(p, r, dark);
+                drawCircle(p, r * 0.45, red);
+                break;
+            case LevelEnemy::Kind::Drone:  // body under a rotor bar
+                drawBox(Vec2(p.x, p.y + r * 0.9), 0.0, r * 2.6, r * 0.18, dark);
+                drawBox(p, M_PI * 0.25, r * 1.3, r * 1.3, dark);
+                drawCircle(p, r * 0.35, red);
+                break;
+        }
+        drawCircleOutline(p, r, sel ? kSelected : Color{0.05, 0.05, 0.06, 0.9 * alpha}, sel ? 2.5 : 1.2);
+        // Health bar once it has been hit.
+        const double hp = tracked ? progress->enemyHp(i) / std::max(1e-9, e.hp) : 1.0;
+        if (hp < 0.999) {
+            const double w = std::max(0.6, r * 2.2), y = p.y + r + 0.22;
+            drawBox(Vec2(p.x, y), 0.0, w, 0.09, Color{0.05, 0.05, 0.06, 0.8 * alpha});
+            drawBox(Vec2(p.x - w * 0.5 * (1.0 - hp), y), 0.0, w * hp, 0.09, Color{0.95, 0.75, 0.2, 0.95 * alpha});
+        }
+    }
+    // An air strike (assist) that just hit: a ring that spreads and fades.
+    if (tracked && progress->hasStrike() && progress->strikeAge() < 0.6) {
+        const double t = progress->strikeAge() / 0.6;
+        const Vec2 p = progress->strikePos();
+        drawCircle(p, kAirStrikeRadius * (0.4 + 0.6 * t), Color{1.0, 0.72, 0.25, 0.45 * (1.0 - t) * alpha});
+        drawCircleOutline(p, kAirStrikeRadius, Color{1.0, 0.85, 0.4, (1.0 - t) * alpha}, 2.0);
+    }
+    // The player's waypoint (assist): a pennant on a pole over the reach circle.
+    if (tracked && progress->hasWaypoint()) {
+        const Vec2 p = progress->waypoint();
+        const Color c{0.35, 0.90, 1.0, 0.95 * alpha};
+        drawCircle(p, kWaypointRadius, Color{c.r, c.g, c.b, 0.16 * alpha});
+        drawCircleOutline(p, kWaypointRadius, c, 1.5);
+        drawLine(p, Vec2(p.x, p.y + 1.1), c, 2.0);
+        drawPolygon(Vec2(p.x, p.y + 0.9), 0.0, {Vec2(0.0, 0.2), Vec2(0.0, -0.2), Vec2(0.45, 0.0)}, c);
+    }
+}
+
 namespace {
 // Textured terrain look (world metres).
-constexpr double kRimDepth = 0.25;  // walkway edge strip below the surface
-constexpr double kPanelBand = 1.5;  // steel panels this far below the surface, backfill under it
-constexpr double kPlateMaxH = 0.3;  // obstacles thinner than this use the beam texture
+// (Band depths, the back wall and the backdrop come from the tileset's biome: render/tileset.h.)
 // 2.5D: the physics line is the walkway's FRONT edge; its back edge is pulled toward
 // the eye (vanishing point) by kDepthK, so floors below eye level show their top face.
 constexpr double kDepthK = 0.12;
-constexpr double kBackWallH = 3.0;  // corridor wall standing on the walkway's back edge
 constexpr double kAoWidth = 0.35;  // fraction of the top face darkened near the back wall
 
 void texVertex(double x, double y, double s, double t) {
@@ -183,7 +338,9 @@ struct DepthSurfaces {
 void drawBackWall(const Tileset& ts, const DepthSurfaces& ds, double alpha) {
     // Back wall standing on the back edge. UVs come from the fixed front
     // points (not the eye-dependent back edge), so its pattern moves with it.
-    glColor4d(0.62, 0.64, 0.66, alpha);
+    const Biome& bio = ts.biome;
+    const double wallH = bio.backWallH;
+    glColor4d(bio.backWallTint.r, bio.backWallTint.g, bio.backWallTint.b, bio.backWallTint.a * alpha);
     glBindTexture(GL_TEXTURE_2D, ts.tex[Tileset::Background]);
     const double bx = ts.sizeX[Tileset::Background], by = ts.sizeY[Tileset::Background];
     glBegin(GL_TRIANGLES);
@@ -193,19 +350,20 @@ void drawBackWall(const Tileset& ts, const DepthSurfaces& ds, double alpha) {
         };
         v(i, 0);
         v(i + 1, 0);
-        v(i + 1, kBackWallH);
+        v(i + 1, wallH);
         v(i, 0);
-        v(i + 1, kBackWallH);
-        v(i, kBackWallH);
+        v(i + 1, wallH);
+        v(i, wallH);
     });
     glEnd();
+    if (!bio.ceiling) return;
     // Ceiling beam capping the wall.
     glColor4d(0.8, 0.8, 0.82, alpha);
     glBindTexture(GL_TEXTURE_2D, ts.tex[Tileset::Plate]);
     glBegin(GL_TRIANGLES);
     ds.forSegments(false, [&](const std::vector<Vec2>& pts, const std::vector<Vec2>& back, size_t i) {
-        const Vec2 p(back[i].x, back[i].y + kBackWallH), q(back[i + 1].x, back[i + 1].y + kBackWallH);
-        const Vec2 pb(p.x, p.y - kRimDepth), qb(q.x, q.y - kRimDepth);
+        const Vec2 p(back[i].x, back[i].y + wallH), q(back[i + 1].x, back[i + 1].y + wallH);
+        const Vec2 pb(p.x, p.y - bio.rimDepth), qb(q.x, q.y - bio.rimDepth);
         const double sx = ts.sizeX[Tileset::Plate];
         faceQuad(pb, qb, p, q, pts[i].x / sx, pts[i + 1].x / sx);
     });
@@ -215,7 +373,8 @@ void drawBackWall(const Tileset& ts, const DepthSurfaces& ds, double alpha) {
 // Depth faces between the front line and the back edge: step sides, then walkway tops.
 void drawStepAndWalkwayFaces(const Tileset& ts, const DepthSurfaces& ds, double alpha, bool nearHalf) {
     // Side faces of vertical steps (hidden ones end up under the front fill).
-    glColor4d(0.75, 0.75, 0.78, alpha);
+    const Color &side = ts.biome.sideTint, &topTint = ts.biome.topTint;
+    glColor4d(side.r, side.g, side.b, side.a * alpha);
     glBindTexture(GL_TEXTURE_2D, ts.tex[Tileset::Side]);
     glBegin(GL_TRIANGLES);
     ds.forSegments(true, [&](const std::vector<Vec2>& pts, const std::vector<Vec2>& back, size_t i) {
@@ -225,7 +384,7 @@ void drawStepAndWalkwayFaces(const Tileset& ts, const DepthSurfaces& ds, double 
     glEnd();
 
     // Walkway top faces: u along x so the pattern sticks to the floor.
-    glColor4d(1.0, 1.0, 1.0, alpha);
+    glColor4d(topTint.r, topTint.g, topTint.b, topTint.a * alpha);
     glBindTexture(GL_TEXTURE_2D, ts.tex[Tileset::Top]);
     glBegin(GL_TRIANGLES);
     ds.forSegments(false, [&](const std::vector<Vec2>& pts, const std::vector<Vec2>& back, size_t i) {
@@ -263,12 +422,13 @@ void drawFloorOcclusion(const DepthSurfaces& ds, double alpha) {
 // Front plane of one surface: panel band following the surface, dark backfill below. UVs are
 // world-projected, so any surface shape (also a deformed one) just works.
 void drawSurfaceFill(const Tileset& ts, const TerrainSurface& s, double floorY) {
+    const double panelBand = ts.biome.panelBand;
     glBindTexture(GL_TEXTURE_2D, ts.tex[Tileset::Panel]);
     glBegin(GL_TRIANGLES);
     for (size_t i = 0; i + 1 < s.points.size(); ++i) {
         const Vec2 &p = s.points[i], &q = s.points[i + 1];
         if (q.x - p.x < 1e-9) continue;
-        projectedQuad(ts, Tileset::Panel, p, q, std::max(floorY, p.y - kPanelBand), std::max(floorY, q.y - kPanelBand));
+        projectedQuad(ts, Tileset::Panel, p, q, std::max(floorY, p.y - panelBand), std::max(floorY, q.y - panelBand));
     }
     glEnd();
     glBindTexture(GL_TEXTURE_2D, ts.tex[Tileset::Deep]);
@@ -276,7 +436,7 @@ void drawSurfaceFill(const Tileset& ts, const TerrainSurface& s, double floorY) 
     for (size_t i = 0; i + 1 < s.points.size(); ++i) {
         const Vec2 &p = s.points[i], &q = s.points[i + 1];
         if (q.x - p.x < 1e-9) continue;
-        const Vec2 pb(p.x, p.y - kPanelBand), qb(q.x, q.y - kPanelBand);
+        const Vec2 pb(p.x, p.y - panelBand), qb(q.x, q.y - panelBand);
         if (pb.y <= floorY && qb.y <= floorY) continue;
         projectedQuad(ts, Tileset::Deep, pb, qb, floorY, floorY);
     }
@@ -287,6 +447,7 @@ void drawSurfaceFill(const Tileset& ts, const TerrainSurface& s, double floorY) 
 // u runs along the arc length so the pattern is continuous; vertical
 // faces use the wall trim, drawn first so walkway rims overlap them.
 void drawSurfaceEdgeStrips(const Tileset& ts, const TerrainSurface& s) {
+    const double rimDepth = ts.biome.rimDepth;
     for (int pass = 0; pass < 2; ++pass) {
         const Tileset::Region reg = pass == 0 ? Tileset::Wall : Tileset::Rim;
         glBindTexture(GL_TEXTURE_2D, ts.tex[reg]);
@@ -299,7 +460,7 @@ void drawSurfaceEdgeStrips(const Tileset& ts, const TerrainSurface& s) {
             if (len < 1e-9) continue;
             const bool vertical = std::fabs(d.x) < 1e-9;
             if (vertical == (pass == 0)) {
-                const Vec2 in(d.y / len * kRimDepth, -d.x / len * kRimDepth);  // right of travel = solid
+                const Vec2 in(d.y / len * rimDepth, -d.x / len * rimDepth);  // right of travel = solid
                 const double u0 = arc / ts.sizeX[reg], u1 = (arc + len) / ts.sizeX[reg];
                 texVertex(p.x, p.y, u0, 0.0);
                 texVertex(q.x, q.y, u1, 0.0);
@@ -318,7 +479,7 @@ void drawSurfaceEdgeStrips(const Tileset& ts, const TerrainSurface& s) {
 void drawObstacleFronts(const Tileset& ts, const std::vector<ObstacleBox>& boxes) {
     for (const auto& box : boxes) {
         const TerrainObstacle& o = *box.o;
-        const bool thin = std::min(o.w, o.h) < kPlateMaxH;
+        const bool thin = std::min(o.w, o.h) < ts.biome.plateMaxH;
         const Tileset::Region reg = thin ? Tileset::Plate : Tileset::Crate;
         const bool alongY = thin && o.h > o.w;  // thin + tall: run the beam along local y
         glBindTexture(GL_TEXTURE_2D, ts.tex[reg]);
@@ -387,10 +548,10 @@ void Renderer::drawTerrainDepth(const TerrainDesign& t, const Tileset& ts, doubl
         ds.backs.push_back(std::move(back));
     }
 
-    if (!nearHalf) drawBackWall(ts, ds, alpha);
+    if (!nearHalf && ts.biome.backWall) drawBackWall(ts, ds, alpha);
     drawStepAndWalkwayFaces(ts, ds, alpha, nearHalf);
-    // The occlusion only reaches kAoWidth < 0.5 into the face, so far half only.
-    if (!nearHalf) drawFloorOcclusion(ds, alpha);
+    // The occlusion only reaches kAoWidth < 0.5 into the face, so far half only. No wall, no crease.
+    if (!nearHalf && ts.biome.backWall) drawFloorOcclusion(ds, alpha);
     drawQueuedShadows(ts, false, nearHalf);  // on the walkway floor, under the extrusions standing on it
     drawObstacleExtrusions(t, ts, alpha, nearHalf);
     drawQueuedShadows(ts, true, nearHalf);  // of things standing on top of obstacles
@@ -403,6 +564,7 @@ bool Renderer::drawTerrainTextured(const TerrainDesign& t, double viewBottom, do
 
     glEnable(GL_TEXTURE_2D);
     if (_depthOn) drawTerrainDepth(t, *ts, alpha, front);
+    if (!front) drawTerrainDecor(t, *ts, alpha, false);  // on the back edge, behind the robots
     if (front) {
         // Front plane (z = 0): always nearest, so drawn last.
         glColor4d(1.0, 1.0, 1.0, alpha);
@@ -411,54 +573,124 @@ bool Renderer::drawTerrainTextured(const TerrainDesign& t, double viewBottom, do
             drawSurfaceEdgeStrips(*ts, s);
         }
         drawObstacleFronts(*ts, obstacleBoxes(t));
+        drawTerrainDecor(t, *ts, alpha, true);
     }
     glBindTexture(GL_TEXTURE_2D, 0);
     glDisable(GL_TEXTURE_2D);
     return true;
 }
 
+namespace {
+
+// The sky behind everything: skyTop at the top of the view down to skyHorizon, in flat bands (pixel art
+// has no smooth gradients), and the sun as a disc inside two faint halos.
+void drawSky(const Biome& b, double left, double right, double bottom, double top, double alpha) {
+    constexpr int kBands = 14;
+    const double horizon = bottom + (top - bottom) * b.skyHorizonAt;
+    glBegin(GL_QUADS);
+    glColor4d(b.skyHorizon.r, b.skyHorizon.g, b.skyHorizon.b, b.skyHorizon.a * alpha);
+    glVertex2d(left, bottom);
+    glVertex2d(right, bottom);
+    glVertex2d(right, horizon);
+    glVertex2d(left, horizon);
+    for (int k = 0; k < kBands; ++k) {
+        const double f = (k + 0.5) / kBands, y0 = horizon + (top - horizon) * k / kBands,
+                     y1 = horizon + (top - horizon) * (k + 1) / kBands;
+        glColor4d(b.skyHorizon.r + (b.skyTop.r - b.skyHorizon.r) * f, b.skyHorizon.g + (b.skyTop.g - b.skyHorizon.g) * f,
+                  b.skyHorizon.b + (b.skyTop.b - b.skyHorizon.b) * f, alpha);
+        glVertex2d(left, y0);
+        glVertex2d(right, y0);
+        glVertex2d(right, y1);
+        glVertex2d(left, y1);
+    }
+    glEnd();
+    if (!b.sun) return;
+    const double cx = left + (right - left) * b.sunX, cy = bottom + (top - bottom) * b.sunY, r = (top - bottom) * b.sunR;
+    for (const auto& ring : {std::array<double, 2>{2.3, 0.10}, std::array<double, 2>{1.55, 0.20}, std::array<double, 2>{1.0, 1.0}}) {
+        glColor4d(b.sunColor.r, b.sunColor.g, b.sunColor.b, b.sunColor.a * ring[1] * alpha);
+        glBegin(GL_TRIANGLE_FAN);
+        glVertex2d(cx, cy);
+        for (int k = 0; k <= 40; ++k) glVertex2d(cx + r * ring[0] * std::cos(k * M_PI / 20.0), cy + r * ring[0] * std::sin(k * M_PI / 20.0));
+        glEnd();
+    }
+}
+
+// One backdrop picture over the view (see BiomeLayer). Textures must be enabled.
+void drawBiomeLayer(const BiomeLayer& l, double left, double right, double bottom, double top, double alpha) {
+    const double cx = (left + right) * 0.5, cy = (bottom + top) * 0.5;
+    const double ox = cx * (1.0 - l.speed), oy = cy * (1.0 - l.speedY);  // where the layer's origin is in the world
+    const double w = l.w * l.scale, h = l.h * l.scale;
+    if (w <= 0.0 || h <= 0.0) return;
+    const double y0 = oy + l.y, y1 = y0 + h;
+    if (l.kind == BiomeLayer::Kind::Strip && l.fill.a > 0.0 && y0 > bottom) {
+        glDisable(GL_TEXTURE_2D);
+        glColor4d(l.fill.r, l.fill.g, l.fill.b, l.fill.a * alpha);
+        glBegin(GL_QUADS);
+        glVertex2d(left, bottom);
+        glVertex2d(right, bottom);
+        glVertex2d(right, y0);
+        glVertex2d(left, y0);
+        glEnd();
+        glEnable(GL_TEXTURE_2D);
+    }
+    glColor4d(l.tint.r, l.tint.g, l.tint.b, l.tint.a * alpha);
+    glBindTexture(GL_TEXTURE_2D, l.tex);
+    glBegin(GL_QUADS);
+    switch (l.kind) {
+        case BiomeLayer::Kind::Tile:
+            for (const Vec2& p : {Vec2(left, bottom), Vec2(right, bottom), Vec2(right, top), Vec2(left, top)})
+                texVertex(p.x, p.y, (p.x - ox) / w, -(p.y - oy) / h);
+            break;
+        case BiomeLayer::Kind::Strip:
+            if (y1 > bottom && y0 < top) {
+                texVertex(left, y0, (left - ox) / w, 1.0);
+                texVertex(right, y0, (right - ox) / w, 1.0);
+                texVertex(right, y1, (right - ox) / w, 0.0);
+                texVertex(left, y1, (left - ox) / w, 0.0);
+            }
+            break;
+        case BiomeLayer::Kind::Props: {
+            // Seeds 0 and 1 are the rows the corridor's pillars and pipes always used.
+            const long long skipMul = 1 + 12LL * l.seed, skipAdd = 5LL * l.seed, jitMul = 7 + 24LL * l.seed,
+                            jitAdd = 3 - 2LL * l.seed;
+            for (long long i = (long long)std::floor((left - ox - w - std::fabs(l.jitter)) / l.gap) - 1;
+                 i <= (long long)std::ceil((right - ox) / l.gap); ++i) {
+                if (hash01(i * skipMul + skipAdd) < l.skip) continue;
+                const double x0 = ox + i * l.gap + hash01(i * jitMul + jitAdd) * l.jitter;
+                if (x0 > right || x0 + w < left) continue;
+                if (l.column) {
+                    texVertex(x0, bottom, 0.0, -(bottom - oy) / h);
+                    texVertex(x0 + w, bottom, 1.0, -(bottom - oy) / h);
+                    texVertex(x0 + w, top, 1.0, -(top - oy) / h);
+                    texVertex(x0, top, 0.0, -(top - oy) / h);
+                } else {
+                    texVertex(x0, y0, 0.0, 1.0);
+                    texVertex(x0 + w, y0, 1.0, 1.0);
+                    texVertex(x0 + w, y1, 1.0, 0.0);
+                    texVertex(x0, y1, 0.0, 0.0);
+                }
+            }
+            break;
+        }
+    }
+    glEnd();
+}
+
+bool layerShown(const BiomeLayer& l, bool depthOn) {
+    return l.when == BiomeLayer::When::Always || (l.when == BiomeLayer::When::Depth) == depthOn;
+}
+
+}  // namespace
+
 void Renderer::drawTerrainBackground(const TerrainDesign& t, double left, double right, double bottom, double top,
                                      double alpha) {
     if (alpha <= 0.0) return;
     const Tileset* ts = findTileset(t.tileset);
     if (!ts) return;
-    const double cx = (left + right) * 0.5, cy = (bottom + top) * 0.5;
+    if (ts->biome.sky) drawSky(ts->biome, left, right, bottom, top, alpha);
     glEnable(GL_TEXTURE_2D);
-    // A layer moving at `speed` x the camera: layer coordinate = world - centre * (1 - speed).
-    auto layerQuad = [&](Tileset::Region r, double speed, double scale) {
-        const double sx = ts->sizeX[r] * scale, sy = ts->sizeY[r] * scale;
-        const double ox = cx * (1.0 - speed), oy = cy * (1.0 - speed);
-        glBindTexture(GL_TEXTURE_2D, ts->tex[r]);
-        glBegin(GL_QUADS);
-        for (const Vec2& w : {Vec2(left, bottom), Vec2(right, bottom), Vec2(right, top), Vec2(left, top)})
-            texVertex(w.x, w.y, (w.x - ox) / sx, -(w.y - oy) / sy);
-        glEnd();
-    };
-    if (!_depthOn) {
-        glColor4d(0.55, 0.58, 0.62, alpha);  // single dimmed backdrop so robots stand out
-        layerQuad(Tileset::Background, 0.5, 1.0);
-    } else {
-        // Distant cavern (slow, darkest) then a row of fogged pillars in between;
-        // the corridor wall itself stands on the walkway (drawTerrainTextured).
-        glColor4d(0.85, 0.9, 1.0, alpha);
-        layerQuad(Tileset::FarWall, 0.2, 2.0);
-        constexpr double kPillarSpeed = 0.5, kPillarGap = 3.5, kPillarScale = 1.6;
-        const double ox = cx * (1.0 - kPillarSpeed), oy = cy * (1.0 - kPillarSpeed);
-        const double pw = ts->sizeX[Tileset::Pillar] * kPillarScale, ph = ts->sizeY[Tileset::Pillar] * kPillarScale;
-        glColor4d(0.36, 0.4, 0.46, alpha);  // fog: darker + bluer than the near wall
-        glBindTexture(GL_TEXTURE_2D, ts->tex[Tileset::Pillar]);
-        glBegin(GL_QUADS);
-        for (long long i = (long long)std::floor((left - ox) / kPillarGap) - 1;
-             i <= (long long)std::ceil((right - ox) / kPillarGap); ++i) {
-            if (hash01(i) < 0.25) continue;
-            const double x0 = ox + i * kPillarGap + hash01(i * 7 + 3) * 1.2;
-            texVertex(x0, bottom, 0.0, -(bottom - oy) / ph);
-            texVertex(x0 + pw, bottom, 1.0, -(bottom - oy) / ph);
-            texVertex(x0 + pw, top, 1.0, -(top - oy) / ph);
-            texVertex(x0, top, 0.0, -(top - oy) / ph);
-        }
-        glEnd();
-    }
+    for (const BiomeLayer& l : ts->biome.layers)
+        if (!l.front && layerShown(l, _depthOn)) drawBiomeLayer(l, left, right, bottom, top, alpha);
     glBindTexture(GL_TEXTURE_2D, 0);
     glDisable(GL_TEXTURE_2D);
 }
@@ -469,26 +701,45 @@ void Renderer::drawTerrainForeground(const TerrainDesign& t, double left, double
     const Tileset* ts = findTileset(t.tileset);
     if (!ts) return;
     // Near-camera props move faster than the world (speed > 1) and are dark silhouettes.
-    constexpr double kSpeed = 1.35, kGap = 7.0, kScale = 1.6;
-    const double cx = (left + right) * 0.5, cy = (bottom + top) * 0.5;
-    const double ox = cx * (1.0 - kSpeed), oy = cy * (1.0 - kSpeed);
-    const double w = ts->sizeX[Tileset::Foreground] * kScale, h = ts->sizeY[Tileset::Foreground] * kScale;
     glEnable(GL_TEXTURE_2D);
-    glBindTexture(GL_TEXTURE_2D, ts->tex[Tileset::Foreground]);
-    glColor4d(0.3, 0.32, 0.35, 0.9 * alpha);
-    glBegin(GL_QUADS);
-    for (long long i = (long long)std::floor((left - ox) / kGap) - 1; i <= (long long)std::ceil((right - ox) / kGap);
-         ++i) {
-        if (hash01(i * 13 + 5) < 0.35) continue;
-        const double x0 = ox + i * kGap + hash01(i * 31 + 1) * 2.5;
-        texVertex(x0, bottom, 0.0, -(bottom - oy) / h);
-        texVertex(x0 + w, bottom, 1.0, -(bottom - oy) / h);
-        texVertex(x0 + w, top, 1.0, -(top - oy) / h);
-        texVertex(x0, top, 0.0, -(top - oy) / h);
-    }
-    glEnd();
+    for (const BiomeLayer& l : ts->biome.layers)
+        if (l.front && layerShown(l, true)) drawBiomeLayer(l, left, right, bottom, top, alpha);
     glBindTexture(GL_TEXTURE_2D, 0);
     glDisable(GL_TEXTURE_2D);
+}
+
+// The biome's decor standing on the terrain: on the walkway's back edge (drawn before the robots, a
+// little smaller for the distance) or on its front edge. Render-only, the same places every frame.
+void Renderer::drawTerrainDecor(const TerrainDesign& t, const Tileset& ts, double alpha, bool front) {
+    for (size_t k = 0; k < ts.biome.decor.size(); ++k) {
+        const BiomeDecor& d = ts.biome.decor[k];
+        if (d.front != front) continue;
+        const double s = d.scale * (front || !_depthOn ? 1.0 : 1.0 - kDepthK), w = d.w * s, h = d.h * s;
+        const long long skipMul = 1 + 12LL * d.seed, skipAdd = 5LL * d.seed, jitMul = 7 + 24LL * d.seed, jitAdd = 3 - 2LL * d.seed;
+        glColor4d(d.tint.r, d.tint.g, d.tint.b, d.tint.a * alpha);
+        glBindTexture(GL_TEXTURE_2D, d.tex);
+        glBegin(GL_QUADS);
+        for (const auto& surface : t.surfaces) {
+            const auto& pts = surface.points;
+            for (size_t i = 0; i + 1 < pts.size(); ++i) {
+                const Vec2 &p = pts[i], &q = pts[i + 1];
+                if (q.x - p.x < 1e-9) continue;
+                for (long long n = (long long)std::floor((p.x - std::fabs(d.jitter)) / d.gap) - 1;
+                     n <= (long long)std::ceil(q.x / d.gap); ++n) {
+                    const double x = n * d.gap + hash01(n * jitMul + jitAdd) * d.jitter;
+                    if (x < p.x || x >= q.x || hash01(n * skipMul + skipAdd) < d.skip) continue;
+                    Vec2 g(x, p.y + (q.y - p.y) * (x - p.x) / (q.x - p.x));
+                    if (!front && _depthOn) g = depthBack(g, true);
+                    const double y0 = g.y - d.sink * s;
+                    texVertex(g.x - w * 0.5, y0, 0.0, 1.0);
+                    texVertex(g.x + w * 0.5, y0, 1.0, 1.0);
+                    texVertex(g.x + w * 0.5, y0 + h, 1.0, 0.0);
+                    texVertex(g.x - w * 0.5, y0 + h, 0.0, 0.0);
+                }
+            }
+        }
+        glEnd();
+    }
 }
 
 void Renderer::queueContactShadow(const Vec2& pos, double halfWidth, double alpha) {

@@ -20,6 +20,7 @@ struct ShapeView {
     Vec2 pos;
     double angle, w, h, r;
     const std::vector<Vec2>* verts;
+    Vec2 artSize() const { return kind == Circle ? Vec2(2.0 * r, 2.0 * r) : Vec2(w, h); }  // as DesignPart::artSize()
 };
 ShapeView viewOf(const Body& b) {
     ShapeView::Kind k = b.shape == Body::Box                                ? ShapeView::Box
@@ -54,6 +55,10 @@ void outlineShape(Renderer& R, const ShapeView& v, const Color& color, double t)
     }
 }
 }  // namespace
+
+const Sprite* RobotPainter::artOf(const std::string& art) const {
+    return _render.partArt && !art.empty() ? findSprite(art) : nullptr;
+}
 
 void RobotPainter::drawBody(const Body& b, const Color& color) {
     fillShape(_renderer, viewOf(b), color);
@@ -103,6 +108,21 @@ void RobotPainter::drawThruster(Vec2 pos, Vec2 dir, double force, bool selected,
     _renderer.drawLine(tip, tip - thrustDir * 0.14 - side * 0.07, Color{1, 0.5, 0.1, a}, 2);
 }
 
+void RobotPainter::drawGun(Vec2 pos, Vec2 dir, bool firing, bool selected, double alphaMul) {
+    const double a = selected ? 1.0 : _render.alpha(RenderLayer::Thrusters) * alphaMul;
+    if (a <= 0.0) return;
+    const Vec2 d = dir.normalized(), side(-d.y, d.x), muzzle = pos + d * 0.42;
+    const Color steel = selected ? Color{1.0, 0.85, 0.3, a} : Color{0.20, 0.22, 0.26, a};
+    _renderer.drawLine(pos - d * 0.06, muzzle, steel, 5.0);  // barrel
+    _renderer.drawLine(pos - d * 0.06, pos + d * 0.16, Color{0.42, 0.45, 0.50, a}, 8.0);  // breech
+    _renderer.drawLine(muzzle - side * 0.05, muzzle + side * 0.05, steel, 3.0);
+    _renderer.drawCircle(pos, 0.06, Color{0.85, 0.3, 0.25, a});
+    if (firing) {
+        _renderer.drawCircle(muzzle + d * 0.06, 0.11, Color{1.0, 0.9, 0.45, 0.9 * a});
+        _renderer.drawCircle(muzzle + d * 0.06, 0.05, Color{1.0, 1.0, 0.9, a});
+    }
+}
+
 void RobotPainter::drawRobotSimDetails(const Robot& robot, double alphaMul) {
     double ja = _render.alpha(RenderLayer::Joints) * alphaMul;
     if (ja > 0.0) {
@@ -142,10 +162,31 @@ void RobotPainter::drawRobotSimDetails(const Robot& robot, double alphaMul) {
                 _renderer.drawCircle(wa, 0.08, Color{1.0, 0.85, 0.2, ja});
         }
     }
-    for (uint32_t ti : robot.thrusterIndexList()) {
-        auto* t = robot.thrusterByIndex(ti);
+    for (size_t k = 0; k < robot.thrusterIndexList().size(); ++k) {
+        auto* t = robot.thrusterByIndex(robot.thrusterIndexList()[k]);
         if (!t || !t->body) continue;
-        drawThruster(t->body->getWorldPoint(t->localOffset), t->worldDirection(), t->force, false, alphaMul);
+        if (robot.thrusterConfig(k).mode == DesignThruster::Mode::Gun)
+            drawGun(t->body->getWorldPoint(t->localOffset), t->worldDirection(), t->force > 0.0, false, alphaMul);
+        else
+            drawThruster(t->body->getWorldPoint(t->localOffset), t->worldDirection(), t->force, false, alphaMul);
+    }
+    // Shots of the last moments: the robot's own in yellow, enemy fire in red; a spark where one hit.
+    for (const Robot::ShotVis& s : robot.shots()) {
+        const double f = std::clamp(s.ttl / 0.12, 0.0, 1.0) * alphaMul;
+        const Color c = s.hostile ? Color{1.0, 0.30, 0.25, 0.9 * f} : Color{1.0, 0.92, 0.45, 0.9 * f};
+        _renderer.drawLine(s.from, s.to, c, s.hostile ? 2.0 : 1.6);
+        if (s.hit) _renderer.drawCircle(s.to, 0.09, Color{1.0, 0.8, 0.5, f});
+    }
+    // Hull bar above the chest once the robot has been hit.
+    if (robot.damageTaken() > 0.0) {
+        if (const Body* c = robot.bodyById(robot.chestId())) {
+            const double w = 0.6, h = 0.06, f = std::clamp(robot.hull(), 0.0, 1.0);
+            const Vec2 p = c->position + Vec2(0, 0.66);
+            _renderer.drawBox(p, 0, w, h, Color{0.12, 0.12, 0.15, 0.8 * alphaMul});
+            if (f > 0)
+                _renderer.drawBox(p + Vec2(-(w - w * f) * 0.5, 0), 0, w * f, h,
+                                  Color{0.95, f < 0.35 ? 0.25 : 0.55, 0.2, 0.95 * alphaMul});
+        }
     }
     double sa = _render.alpha(RenderLayer::Sensors) * alphaMul;
     if (sa > 0.0) {
@@ -214,7 +255,8 @@ void RobotPainter::drawRobotBodies(const Robot& robot, bool highlight, double al
                                    bool replayTint, bool dead) {
     double a = _render.alpha(RenderLayer::Bodies) * alphaMul;
     if (a <= 0.0) return;
-    for (uint32_t bid : robot.bodyIdList()) {
+    for (size_t k = 0; k < robot.bodyIdList().size(); ++k) {
+        const uint32_t bid = robot.bodyIdList()[k];
         auto* b = robot.bodyById(bid);
         if (!b) continue;
         bool isChest = (bid == robot.chestId());
@@ -234,12 +276,30 @@ void RobotPainter::drawRobotBodies(const Robot& robot, bool highlight, double al
                                  : Color{0.6, 0.5, 0.5};
                 break;
         }
+        // Art keeps its own colours: only a light tint tells the robots apart.
+        const Sprite* sprite = artOf(robot.partArt(k));
+        if (sprite) {
+            if (_render.colorMode == RenderSettings::BodyColorMode::Default)
+                c = !isChest ? Color{1.0, 1.0, 1.0} : replayTint ? Color{0.78, 0.94, 1.0} : highlight ? Color{1.0, 0.95, 0.72} : Color{1.0, 1.0, 1.0};
+            else
+                c = Color{c.r * 0.55 + 0.45, c.g * 0.55 + 0.45, c.b * 0.55 + 0.45};
+        }
         if (dead && _render.deadTint) {
             // Desaturate and push toward a dull red so dead robots read at a glance.
             const double lum = 0.30 * c.r + 0.59 * c.g + 0.11 * c.b;
             c = Color{lum * 0.55 + 0.30, lum * 0.45 + 0.08, lum * 0.45 + 0.08};
         }
-        drawBody(*b, c.withAlpha(a));
+        // Battle damage: parts scorch as they lose hit points; a destroyed one is a dark wreck.
+        if (const double hp = robot.partHealth(k); hp < 1.0) {
+            const double burn = hp <= 0.0 ? 0.85 : 0.55 * (1.0 - hp);
+            c = Color{c.r * (1.0 - burn) + 0.22 * burn, c.g * (1.0 - burn) + 0.10 * burn, c.b * (1.0 - burn) + 0.08 * burn};
+        }
+        if (sprite) {
+            const ShapeView v = viewOf(*b);
+            _renderer.drawSprite(*sprite, v.pos, v.angle, v.artSize().x, v.artSize().y, c.withAlpha(a));
+        } else {
+            drawBody(*b, c.withAlpha(a));
+        }
         if (_render.outlines) drawBodyOutline(*b, outlineColor(c).withAlpha(a), _render.outlineThickness);
     }
 }
@@ -350,9 +410,53 @@ void RobotPainter::drawDesignPartItem(const DesignPart& p, bool sel) {
     double a = sel ? 1.0 : _render.alpha(RenderLayer::Bodies);
     if (a <= 0.0) return;
     const Color c = sel ? Color{1.0, 0.92, 0.35} : p.id == 0 ? Color{0.75, 0.65, 0.85} : Color{0.62, 0.63, 0.68};
+    if (const Sprite* sprite = artOf(p.art)) {
+        const Vec2 size = p.artSize();
+        _renderer.drawSprite(*sprite, p.pos, p.angle, size.x, size.y,
+                             (sel ? Color{1.0, 0.96, 0.6} : Color{1.0, 1.0, 1.0}).withAlpha(a));
+        if (sel || _render.outlines)
+            drawDesignPartOutline(p, outlineColor(c).withAlpha(a), sel ? std::max(2.0, _render.outlineThickness) : _render.outlineThickness);
+        return;
+    }
     drawDesignPart(p, c.withAlpha(a));
     if (_render.outlines) drawDesignPartOutline(p, outlineColor(c).withAlpha(a), _render.outlineThickness);
     _renderer.drawCircle(p.pos, 0.05, Color{0.15, 0.15, 0.18, a});
+}
+
+void RobotPainter::drawSockets(const RobotDesign& design) {
+    for (const DesignPart& p : design.parts)
+        for (const Vec2& s : p.sockets) {
+            const Vec2 w = p.pos + s.rotated(p.angle);
+            _renderer.drawCircle(w, 0.075, Color{0.05, 0.08, 0.10, 0.75});
+            _renderer.drawCircleOutline(w, 0.075, Color{0.35, 0.95, 1.0}, 2.0);
+            _renderer.drawCircle(w, 0.025, Color{0.35, 0.95, 1.0});
+        }
+}
+
+void RobotPainter::drawThumbnail(Renderer& renderer, const RobotDesign& frag, int skipPartId, double cx, double cy,
+                                 double size, double alpha) {
+    Vec2 mn(1e9, 1e9), mx(-1e9, -1e9);
+    for (const DesignPart& p : frag.parts) {
+        if (p.id == skipPartId) continue;
+        const Vec2 h = p.halfExtents();
+        mn = Vec2(std::min(mn.x, p.pos.x - h.x), std::min(mn.y, p.pos.y - h.y));
+        mx = Vec2(std::max(mx.x, p.pos.x + h.x), std::max(mx.y, p.pos.y + h.y));
+    }
+    const double extent = std::max(mx.x - mn.x, mx.y - mn.y);
+    if (extent <= 1e-6) return;
+    const double scale = size / extent;
+    glPushMatrix();
+    glTranslated(cx, cy, 0.0);
+    glScaled(scale, scale, 1.0);
+    glTranslated(-(mn.x + mx.x) * 0.5, -(mn.y + mx.y) * 0.5, 0.0);
+    for (const DesignPart& p : frag.parts) {
+        if (p.id == skipPartId) continue;
+        if (const Sprite* sprite = findSprite(p.art))
+            renderer.drawSprite(*sprite, p.pos, p.angle, p.artSize().x, p.artSize().y, Color{1.0, 1.0, 1.0, alpha});
+        else
+            fillShape(renderer, viewOf(p), Color{0.62, 0.66, 0.74, alpha});
+    }
+    glPopMatrix();
 }
 
 void RobotPainter::drawDesignJoint(const DesignJoint& j, bool sel) {
@@ -399,8 +503,18 @@ void RobotPainter::drawDesignThruster(const DesignThruster& t, bool sel) {
     Vec2 wOff(t.localOffset.x * c - t.localOffset.y * s, t.localOffset.x * s + t.localOffset.y * c);
     Vec2 wPos = part->pos + wOff;
     Vec2 wDir(t.localDirection.x * c - t.localDirection.y * s, t.localDirection.x * s + t.localDirection.y * c);
-    // Pass the design maxForce so thruster size reflects its configured force.
-    drawThruster(wPos, wDir, t.maxForce, sel);
+    if (t.mode == DesignThruster::Mode::Gun) {
+        drawGun(wPos, wDir, false, sel);
+        if (sel) {  // its reach, dotted
+            const Vec2 d = wDir.normalized();
+            for (double x = 0.5; x < t.range; x += 0.3)
+                _renderer.drawLine(wPos + d * x, wPos + d * std::min(t.range, x + 0.12), Color{1.0, 0.9, 0.45, 0.6},
+                                   1.0);
+        }
+    } else {
+        // Pass the design maxForce so thruster size reflects its configured force.
+        drawThruster(wPos, wDir, t.maxForce, sel);
+    }
     const double ta = sel ? 1.0 : _render.alpha(RenderLayer::Thrusters);
     if (ta > 0.0 && t.gimbalRange > 0.0) {
         // Gimbal range: arc around the thrust direction.

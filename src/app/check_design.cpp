@@ -4,7 +4,11 @@
 #include "robot/input_layout.h"
 #include "robot/robot_brain.h"
 #include "robot/robot_design.h"
+#include "robot/part_catalog.h"
+#include "render/sprite.h"
+#include "render/tileset.h"
 #include "util/key_names.h"
+#include "terrain/level_check.h"
 #include <algorithm>
 #include <cstdio>
 #include <iostream>
@@ -100,8 +104,94 @@ int checkDesign(const std::string& path) {
     std::cerr << "outputs " << out.size() << " (network " << std::max(1, d.outputCountNeeded()) << ")\n";
     for (auto& c : out) std::cerr << "  out " << c.name << "\n";
     if (!d.classicController()) printControllers(d);
+    std::cerr << "cost " << (int)designCost(d) << "\n";
     std::cout << d.toJsonString();
     return 0;
+}
+
+}  // namespace mech
+
+namespace mech {
+
+int checkLevelFile(const std::string& path) {
+    TerrainDesign t;
+    std::string err;
+    if (!t.loadFromFile(path, &err)) {
+        std::cerr << "Could not read " << path << ": " << err << "\n";
+        return 2;
+    }
+    bool blocked = false;
+    std::cout << "Level: " << t.name << "\n";
+    for (const LevelProblem& p : checkLevel(t)) {
+        std::cout << (p.blocks ? "problem: " : "remark: ") << p.text << "\n";
+        blocked = blocked || p.blocks;
+    }
+    if (t.level.requiredCount() == 0 && t.level.empty()) {
+        std::cout << "problem: not a level (no objectives)\n";
+        blocked = true;
+    }
+    const LevelProof& proof = t.level.proof;
+    if (levelVerified(t))
+        std::cout << "verified: yes time=" << proof.time << " help=" << proof.help << "\n";
+    else
+        std::cout << "verified: " << (proof.set() ? "stale" : "no") << "\n";
+    return blocked ? 1 : 0;
+}
+
+}  // namespace mech
+
+namespace mech {
+
+int checkCatalog() {
+    const std::vector<CatalogEntry>& catalog = partCatalog();
+    bool bad = catalog.empty();
+    if (catalog.empty()) std::cout << "problem: no catalog (no parts/*.json next to the binary)\n";
+    for (const CatalogEntry& e : catalog) {
+        const RobotDesign& f = e.fragment;
+        std::cout << e.id << " | " << e.category << " | " << e.label << " | " << (e.root() ? "root" : "mounted")
+                  << (e.orientAway ? " away" : "") << " | cost " << (int)e.cost << " | parts "
+                  << f.parts.size() - (e.root() ? 0 : 1) << " joints " << f.joints.size() << " thrusters "
+                  << f.thrusters.size() << " sensors " << f.sensors.size() + f.raySensors.size() + f.scanners.size()
+                  << " outputs " << f.outputCountNeeded() << "\n";
+        if (!e.problem.empty()) {
+            std::cout << "problem: " << e.id << ": " << e.problem << "\n";
+            bad = true;
+        }
+        if (e.about.empty()) std::cout << "remark: " << e.id << ": no catAbout line\n";
+        for (const DesignPart& p : f.parts) {
+            if (p.id == e.hostId) continue;
+            if (p.art.empty())
+                std::cout << "remark: " << e.id << ": part " << p.name << " has no art\n";
+            else if (spriteFile(p.art).empty()) {
+                std::cout << "problem: " << e.id << ": art '" << p.art << "' has no gfx/parts/" << p.art << ".png\n";
+                bad = true;
+            }
+        }
+        for (const DesignJoint& j : f.joints)
+            if (!f.findPart(j.bodyA) || !f.findPart(j.bodyB)) {
+                std::cout << "problem: " << e.id << ": joint " << j.id << " names a part that is not there\n";
+                bad = true;
+            }
+    }
+    return bad ? 1 : 0;
+}
+
+int checkBiomes() {
+    bool bad = false;
+    int listed = 0;
+    for (const std::string& name : tilesetNames()) {
+        if (name.empty()) continue;
+        std::vector<std::string> problems;
+        std::cout << describeTileset(name, problems) << "\n";
+        for (const std::string& p : problems) std::cout << "problem: " << name << ": " << p << "\n";
+        bad = bad || !problems.empty();
+        ++listed;
+    }
+    if (listed == 0) {
+        std::cout << "problem: no tilesets (no gfx/*_tileset.png next to the binary)\n";
+        bad = true;
+    }
+    return bad ? 1 : 0;
 }
 
 }  // namespace mech
