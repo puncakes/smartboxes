@@ -1,5 +1,5 @@
 // Canvas hover highlighting, selection-priority hit tests, and the resize /
-// rotate handles drawn on a single selected part.
+// rotate handles drawn on the selected part or around a multi-selection.
 #include "editor/canvas/part_manipulator.h"
 #include "editor/editor.h"
 #include "editor/ui/ui_text.h"
@@ -59,7 +59,89 @@ void dashedLine(Renderer& r, Vec2 a, Vec2 b, double dash, const Color& color) {
     const Vec2 d = (b - a) * (1.0 / len);
     for (double t = 0; t < len; t += dash * 2.0) r.drawLine(a + d * t, a + d * std::min(len, t + dash), color, 1.5);
 }
+
+void dashedBox(Renderer& r, const DesignPart& b, double dash, const Color& color) {
+    const double hw = b.width * 0.5, hh = b.height * 0.5;
+    Vec2 c[4] = {Vec2(-hw, -hh), Vec2(hw, -hh), Vec2(hw, hh), Vec2(-hw, hh)};
+    for (auto& v : c) v = b.pos + v.rotated(b.angle);
+    for (int i = 0; i < 4; ++i) dashedLine(r, c[i], c[(i + 1) % 4], dash, color);
+}
+
+// A box's corner / edge handle (local axis signs `sign`) dragged from mStart to m, both in the box's
+// frame at the start pose: its new size, and its new centre in that frame. The grab offset (handles
+// sit outside the outline) is removed so the edge doesn't jump. Shift: symmetric about the centre,
+// and a corner keeps the aspect ratio; otherwise the opposite corner / edge stays put.
+void resizeBoxLocal(const DesignPart& p0, Vec2 sign, bool corner, Vec2 mStart, Vec2 m, bool shift, double& w,
+                    double& hgt, Vec2& centreLocal) {
+    const double hw0 = p0.width * 0.5, hh0 = p0.height * 0.5;
+    if (sign.x != 0) m.x += sign.x * hw0 - mStart.x;
+    if (sign.y != 0) m.y += sign.y * hh0 - mStart.y;
+    w = p0.width;
+    hgt = p0.height;
+    centreLocal = Vec2(0, 0);
+    if (shift) {
+        if (corner) {
+            const double k = std::max(std::fabs(m.x) / hw0, std::fabs(m.y) / hh0);
+            w = p0.width * k;
+            hgt = p0.height * k;
+        } else {
+            if (sign.x != 0) w = 2.0 * sign.x * m.x;
+            if (sign.y != 0) hgt = 2.0 * sign.y * m.y;
+        }
+        w = std::max(kMinSize, w);
+        hgt = std::max(kMinSize, hgt);
+        return;
+    }
+    if (sign.x != 0) {
+        const double fixed = -sign.x * hw0;
+        w = std::max(kMinSize, sign.x * (m.x - fixed));
+        centreLocal.x = fixed + sign.x * w * 0.5;
+    }
+    if (sign.y != 0) {
+        const double fixed = -sign.y * hh0;
+        hgt = std::max(kMinSize, sign.y * (m.y - fixed));
+        centreLocal.y = fixed + sign.y * hgt * 0.5;
+    }
+}
 }  // namespace
+
+bool PartManipulator::handleFrame(DesignPart& out) const {
+    if (_sel.type == SelType::Part) {
+        const DesignPart* p = _design.findPart(_sel.id);
+        if (!p) return false;
+        out = *p;
+        return true;
+    }
+    if (_sel.type != SelType::MultiPart) return false;
+    if (draggingPart && dragMode == DragMode::Rotate && !_dragStartGroup.empty()) {
+        out = _dragStartPart;  // the box at the press, turned with the parts
+        out.angle = _groupTurn;
+        return true;
+    }
+    SnapBox b;
+    bool any = false;
+    for (int pid : _sel.multiIds) {
+        const DesignPart* p = _design.findPart(pid);
+        if (!p) continue;
+        const SnapBox pb = boxOf(*p);
+        if (!any) b = pb;
+        b.minX = std::min(b.minX, pb.minX);
+        b.maxX = std::max(b.maxX, pb.maxX);
+        b.minY = std::min(b.minY, pb.minY);
+        b.maxY = std::max(b.maxY, pb.maxY);
+        any = true;
+    }
+    if (!any) return false;
+    out = DesignPart{};
+    out.id = -1;
+    out.shape = DesignPart::Box;
+    out.pos = Vec2((b.minX + b.maxX) * 0.5, (b.minY + b.maxY) * 0.5);
+    out.angle = 0.0;
+    out.width = std::max(kMinSize, b.maxX - b.minX);
+    out.height = std::max(kMinSize, b.maxY - b.minY);
+    out.verts.clear();
+    return true;
+}
 
 // Handle ids: box corners 0-3, edges 4-7, rotate 8; circle radius 9, rotate 8;
 // polygon vertices kVertexHandleBase+i (capsules/polygons also get the box handles).
@@ -142,11 +224,10 @@ int PartManipulator::pickHandle(Vec2 wp) const {
             return kThrusterRotateHandle;
         return -1;
     }
-    if (_sel.type != SelType::Part) return -1;
-    const DesignPart* p = _design.findPart(_sel.id);
-    if (!p) return -1;
+    DesignPart frame;
+    if (!handleFrame(frame)) return -1;
     const double r = kHandlePickPx * _ed.worldPerPixel();
-    auto hs = partHandles(*p);
+    auto hs = partHandles(frame);
     int best = -1;
     double bestD = r;
     for (auto& h : hs) {
@@ -363,33 +444,132 @@ void PartManipulator::beginHandleDrag(int handle, Vec2 wp) {
         _dragStartMouseAngle = std::atan2(wp.y - base.y, wp.x - base.x);
         return;
     }
-    auto* p = _design.findPart(_sel.id);
-    if (!p) return;
-    auto hs = partHandles(*p);
+    DesignPart frame;
+    if (!handleFrame(frame)) return;
+    auto hs = partHandles(frame);
     const PartHandle* h = findHandle(hs, handle);
     if (!h) return;
     draggingPart = true;
     dragHandle = handle;
     dragMode = h->kind == HandleKind::Rotate ? DragMode::Rotate : DragMode::Resize;
     dragStartWorld = wp;
-    _dragStartPart = *p;
-    _dragStartVerts = p->verts;
-    _dragStartMouseAngle = std::atan2(wp.y - p->pos.y, wp.x - p->pos.x);
+    _dragStartPart = frame;
+    _dragStartVerts = frame.verts;
+    _dragStartMouseAngle = std::atan2(wp.y - frame.pos.y, wp.x - frame.pos.x);
+    // The parts that change, their joints and attachments, as they are at the press.
+    _dragStartGroup.clear();
+    _groupTurn = 0.0;
+    if (_sel.type == SelType::MultiPart) {
+        for (int pid : _sel.multiIds)
+            if (const DesignPart* p = _design.findPart(pid)) _dragStartGroup[pid] = *p;
+    }
+    auto moving = [&](int body) {
+        return _sel.type == SelType::MultiPart ? _dragStartGroup.count(body) > 0 : body == frame.id;
+    };
     dragStartJointAnchors.clear();
     for (auto& j : _design.joints)
-        if (j.bodyA == p->id || j.bodyB == p->id) dragStartJointAnchors[j.id] = j.anchor;
+        if (moving(j.bodyA) || moving(j.bodyB)) dragStartJointAnchors[j.id] = j.anchor;
     _dragStartThrusterOff.clear();
     _dragStartSensorOff.clear();
     _dragStartRayOff.clear();
     _dragStartScanOff.clear();
     for (auto& t : _design.thrusters)
-        if (t.body == p->id) _dragStartThrusterOff[t.id] = t.localOffset;
+        if (moving(t.body)) _dragStartThrusterOff[t.id] = t.localOffset;
     for (auto& s : _design.sensors)
-        if (s.body == p->id) _dragStartSensorOff[s.id] = s.localOffset;
+        if (moving(s.body)) _dragStartSensorOff[s.id] = s.localOffset;
     for (auto& s : _design.raySensors)
-        if (s.body == p->id) _dragStartRayOff[s.id] = s.localOffset;
+        if (moving(s.body)) _dragStartRayOff[s.id] = s.localOffset;
     for (auto& s : _design.scanners)
-        if (s.body == p->id) _dragStartScanOff[s.id] = s.localOffset;
+        if (moving(s.body)) _dragStartScanOff[s.id] = s.localOffset;
+}
+
+// Multi-selection: the parts follow the box. A rotation turns each part about the box centre. A
+// resize maps every point by the box's scale (sx, sy); a part's own sides scale by how much the
+// box scale stretches its axes, so a part at an angle stays its shape (exact for uniform scaling
+// and for parts at multiples of 90 degrees). Joint anchors follow the map, attachments their part.
+void PartManipulator::updateGroupDrag(Vec2 wp, bool shift) {
+    const DesignPart& box0 = _dragStartPart;
+    const Vec2 c0 = box0.pos;
+    if (dragMode == DragMode::Rotate) {
+        double d = std::remainder(std::atan2(wp.y - c0.y, wp.x - c0.x) - _dragStartMouseAngle, 2.0 * M_PI);
+        if (shift) d = std::round(d / kSnap) * kSnap;
+        _groupTurn = d;
+        for (auto& [pid, p0] : _dragStartGroup) {
+            DesignPart* p = _design.findPart(pid);
+            if (!p) continue;
+            p->pos = c0 + (p0.pos - c0).rotated(d);
+            p->angle = std::remainder(p0.angle + d, 2.0 * M_PI);
+        }
+        for (auto& j : _design.joints) {
+            auto it = dragStartJointAnchors.find(j.id);
+            if (it == dragStartJointAnchors.end()) continue;
+            j.anchor = c0 + (it->second - c0).rotated(d);
+            refreshJointLocals(j, _design.findPart(j.bodyA), _design.findPart(j.bodyB));
+        }
+        return;
+    }
+    auto hs = partHandles(box0);
+    const PartHandle* h = findHandle(hs, dragHandle);
+    if (!h || h->kind == HandleKind::Rotate) return;
+    double w, hgt;
+    Vec2 centreLocal;
+    resizeBoxLocal(box0, h->sign, h->kind == HandleKind::Corner, dragStartWorld - c0, wp - c0, shift, w, hgt,
+                   centreLocal);
+    const double sx = w / box0.width, sy = hgt / box0.height;
+    const Vec2 c1 = c0 + centreLocal;
+    auto map = [&](Vec2 q) { return c1 + Vec2((q.x - c0.x) * sx, (q.y - c0.y) * sy); };
+
+    std::unordered_map<int, Vec2> partScale;  // part id -> scale of its local axes
+    for (auto& [pid, p0] : _dragStartGroup) {
+        DesignPart* p = _design.findPart(pid);
+        if (!p) continue;
+        p->pos = map(p0.pos);
+        p->angle = p0.angle;
+        if (p0.shape == DesignPart::Circle) {
+            p->radius = std::max(kMinSize, p0.radius * std::sqrt(sx * sy));
+            const double k = p->radius / std::max(1e-9, p0.radius);
+            partScale[pid] = Vec2(k, k);
+            continue;
+        }
+        const double c = std::cos(p0.angle), s = std::sin(p0.angle);
+        p->width = std::max(kMinSize, p0.width * std::hypot(sx * c, sy * s));
+        p->height = std::max(kMinSize, p0.height * std::hypot(sx * s, sy * c));
+        if (p0.shape == DesignPart::Capsule) p->width = std::max(p->width, p->height);  // length includes the caps
+        const Vec2 k(p->width / p0.width, p->height / p0.height);
+        partScale[pid] = k;
+        if (p0.shape == DesignPart::Polygon) {
+            p->verts = p0.verts;
+            for (auto& v : p->verts) v = Vec2(v.x * k.x, v.y * k.y);
+        }
+    }
+    auto scaled = [&](int body, Vec2 off) {
+        auto it = partScale.find(body);
+        return it == partScale.end() ? off : Vec2(off.x * it->second.x, off.y * it->second.y);
+    };
+    for (auto& t : _design.thrusters) {
+        auto it = _dragStartThrusterOff.find(t.id);
+        if (it == _dragStartThrusterOff.end()) continue;
+        t.localOffset = scaled(t.body, it->second);
+        _ed.syncLiveThruster(t.id);
+    }
+    for (auto& s : _design.sensors) {
+        auto it = _dragStartSensorOff.find(s.id);
+        if (it != _dragStartSensorOff.end()) s.localOffset = scaled(s.body, it->second);
+    }
+    for (auto& s : _design.raySensors) {
+        auto it = _dragStartRayOff.find(s.id);
+        if (it != _dragStartRayOff.end()) s.localOffset = scaled(s.body, it->second);
+    }
+    for (auto& s : _design.scanners) {
+        auto it = _dragStartScanOff.find(s.id);
+        if (it != _dragStartScanOff.end()) s.localOffset = scaled(s.body, it->second);
+    }
+    for (auto& j : _design.joints) {
+        auto it = dragStartJointAnchors.find(j.id);
+        if (it == dragStartJointAnchors.end()) continue;
+        j.anchor = map(it->second);
+        refreshJointLocals(j, _design.findPart(j.bodyA), _design.findPart(j.bodyB));
+    }
 }
 
 // Everything is recomputed from the start-of-drag snapshot so nothing drifts.
@@ -416,6 +596,10 @@ void PartManipulator::updateHandleDrag(Vec2 wp, bool shift) {
         if (shift) ang = std::round(ang / kSnap) * kSnap;
         t->localDirection = Vec2(std::cos(ang), std::sin(ang));
         _ed.syncLiveThruster(t->id);
+        return;
+    }
+    if (_sel.type == SelType::MultiPart) {
+        updateGroupDrag(wp, shift);
         return;
     }
     auto* p = _design.findPart(_sel.id);
@@ -454,45 +638,17 @@ void PartManipulator::updateHandleDrag(Vec2 wp, bool shift) {
         return;
     }
 
-    // Resize: work in the part's local frame at the start pose. The grab offset
-    // (handles sit outside the outline) is removed so the edge doesn't jump.
+    // Resize: work in the part's local frame at the start pose.
     const Vec2 mStart = toLocalSpace(dragStartWorld - p0.pos, p0.angle);
-    Vec2 m = toLocalSpace(wp - p0.pos, p0.angle);
+    const Vec2 m = toLocalSpace(wp - p0.pos, p0.angle);
     Vec2 centreLocal(0, 0);
     double rx = 1.0, ry = 1.0;
     if (p0.shape == DesignPart::Circle) {
         p->radius = std::max(kMinSize, m.length() + (p0.radius - mStart.length()));
         rx = ry = p->radius / std::max(1e-9, p0.radius);
     } else {
-        const double hw0 = p0.width * 0.5, hh0 = p0.height * 0.5;
-        if (h.sign.x != 0) m.x += h.sign.x * hw0 - mStart.x;
-        if (h.sign.y != 0) m.y += h.sign.y * hh0 - mStart.y;
-        double w = p0.width, hgt = p0.height;
-        if (shift) {
-            // Symmetric about the centre; corners also keep the aspect ratio.
-            if (h.kind == HandleKind::Corner) {
-                const double k = std::max(std::fabs(m.x) / hw0, std::fabs(m.y) / hh0);
-                w = p0.width * k;
-                hgt = p0.height * k;
-            } else {
-                if (h.sign.x != 0) w = 2.0 * h.sign.x * m.x;
-                if (h.sign.y != 0) hgt = 2.0 * h.sign.y * m.y;
-            }
-            w = std::max(kMinSize, w);
-            hgt = std::max(kMinSize, hgt);
-        } else {
-            // The opposite corner/edge stays put.
-            if (h.sign.x != 0) {
-                const double fixed = -h.sign.x * hw0;
-                w = std::max(kMinSize, h.sign.x * (m.x - fixed));
-                centreLocal.x = fixed + h.sign.x * w * 0.5;
-            }
-            if (h.sign.y != 0) {
-                const double fixed = -h.sign.y * hh0;
-                hgt = std::max(kMinSize, h.sign.y * (m.y - fixed));
-                centreLocal.y = fixed + h.sign.y * hgt * 0.5;
-            }
-        }
+        double w, hgt;
+        resizeBoxLocal(p0, h.sign, h.kind == HandleKind::Corner, mStart, m, shift, w, hgt, centreLocal);
         if (p0.shape == DesignPart::Capsule) w = std::max(w, hgt);  // length includes the caps
         p->width = w;
         p->height = hgt;
@@ -630,15 +786,15 @@ void PartManipulator::updateHover() {
 
     auto handleCursor = [&](int id) {
         if (id == kThrusterRotateHandle || id == kJointAxisHandle) return GLFW_CROSSHAIR_CURSOR;
-        auto* p = _design.findPart(_sel.id);
-        if (!p) return 0;
-        auto hs = partHandles(*p);
+        DesignPart frame;
+        if (!handleFrame(frame)) return 0;
+        auto hs = partHandles(frame);
         const PartHandle* hp = findHandle(hs, id);
         if (!hp) return 0;
         const PartHandle& h = *hp;
         if (h.kind == HandleKind::Rotate) return GLFW_CROSSHAIR_CURSOR;
         if (h.kind == HandleKind::Vertex) return GLFW_HAND_CURSOR;
-        const Vec2 d = h.world - p->pos;  // screen y-up has the same handedness as world
+        const Vec2 d = h.world - frame.pos;  // screen y-up has the same handedness as world
         if (h.kind == HandleKind::Corner) return d.x * d.y < 0 ? GLFW_RESIZE_NWSE_CURSOR : GLFW_RESIZE_NESW_CURSOR;
         return std::fabs(d.x) >= std::fabs(d.y) ? GLFW_RESIZE_EW_CURSOR : GLFW_RESIZE_NS_CURSOR;
     };
@@ -848,9 +1004,11 @@ void PartManipulator::drawPartHandles() {
         drawJointAxisHandle();
         return;
     }
-    if (_sel.type != SelType::Part || _ed.tools().tool != Tool::Select) return;
-    auto* p = _design.findPart(_sel.id);
-    if (!p) return;
+    if (_ed.tools().tool != Tool::Select) return;
+    DesignPart frame;
+    if (!handleFrame(frame)) return;
+    const bool group = _sel.type == SelType::MultiPart;
+    const DesignPart* p = &frame;
     const double wpp = _ed.worldPerPixel();
     const double hs = kHandlePx * wpp;
 
@@ -891,8 +1049,11 @@ void PartManipulator::drawPartHandles() {
         _renderer.drawPolyline(arc, Color{1.0, 0.85, 0.2}, 0.9, 0.9, 2.0);
     }
 
-    // Selection outline.
-    _ed.painter().drawDesignPartOutline(*p, Color{1, 0.95, 0.3, 1}, 2);
+    // Selection outline (a multi-selection's parts are outlined by the design painter: its box is dashed).
+    if (group)
+        dashedBox(_renderer, frame, 4.0 * wpp, Color{1, 0.95, 0.3, 0.85});
+    else
+        _ed.painter().drawDesignPartOutline(*p, Color{1, 0.95, 0.3, 1}, 2);
 
     auto handles = partHandles(*p);
     const int active = (_ed.leftMouseDown() && (dragMode == DragMode::Resize || dragMode == DragMode::Rotate))
@@ -940,6 +1101,23 @@ void PartManipulator::debugSelectThruster(int thrusterId, bool drag, Vec2 delta)
     _ed.debugHoldLeftMouse();
 }
 
+void PartManipulator::debugSelectGroup(const std::vector<int>& partIds, int handle, Vec2 delta) {
+    std::vector<int> ids;
+    for (int id : partIds)
+        if (_design.findPart(id)) ids.push_back(id);
+    if (ids.empty()) return;
+    _ed.selectPartIds(ids);
+    DesignPart frame;
+    if (handle < 0 || !handleFrame(frame)) return;
+    auto hs = partHandles(frame);
+    const PartHandle* h = findHandle(hs, handle);
+    if (!h) return;
+    const Vec2 start = h->world;
+    beginHandleDrag(handle, start);
+    updateHandleDrag(start + delta, false);
+    _ed.debugHoldLeftMouse();
+}
+
 void PartManipulator::debugSelectPart(int partId, int handle, Vec2 delta) {
     if (!_design.findPart(partId)) return;
     _ed.select(SelType::Part, partId);
@@ -975,6 +1153,16 @@ void PartManipulator::drawDragLabel() {
         if (!t) return;
         // Angle relative to the host part (0 = part's +x, 90 = part's up).
         std::snprintf(buf, sizeof buf, "%.1f deg", std::atan2(t->localDirection.y, t->localDirection.x) * 180.0 / M_PI);
+    } else if (_sel.type == SelType::MultiPart) {
+        DesignPart box;
+        if (dragMode == DragMode::Rotate)
+            std::snprintf(buf, sizeof buf, "%+.1f deg", _groupTurn * 180.0 / M_PI);
+        else if (handleFrame(box))
+            std::snprintf(buf, sizeof buf, "W %.2f  x  H %.2f  (%.0f%% x %.0f%%)", box.width, box.height,
+                          100.0 * box.width / std::max(1e-9, _dragStartPart.width),
+                          100.0 * box.height / std::max(1e-9, _dragStartPart.height));
+        else
+            return;
     } else if (!p) {
         return;
     } else if (dragMode == DragMode::Rotate) {

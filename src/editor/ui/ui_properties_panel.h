@@ -20,7 +20,36 @@ public:
     // Clipped layout at the tab's current scroll (also used for field focus / Tab cycling).
     PropertiesLayout::Layout layout(const LayoutMetrics& lm, Editor& editor, RightTab tab);
 
+    // Selecting in a list (the structure tree). A press on a row starts a gesture that is applied
+    // on release, so the page does not change under the mouse while it is dragged over rows:
+    // click = that row; Ctrl+click = toggle a part; Shift+click = the parts from the last clicked
+    // row to this one; a drag = the parts of the rows passed over (Ctrl: added to the selection).
+    bool rowGestureActive() const { return _gesture.active; }
+    void dragRows(Editor& editor, double mx, double my, const LayoutMetrics& lm, RightTab tab);
+    void endRowGesture(Editor& editor);
+
 private:
+    struct RowKey {
+        SelType type = SelType::None;
+        int id = -1;
+        bool is(const PropertiesLayout::ListRow& r) const { return r.type == type && r.id == id; }
+    };
+    struct RowGesture {
+        bool active = false;
+        RowKey press, from, cur;  // from = where the range starts (the anchor with Shift, else the press)
+        bool ctrl = false, shift = false, moved = false;
+        std::vector<int> base;  // parts selected at the press (kept with Ctrl)
+        std::vector<PropertiesLayout::ListRow> order;  // every row at the press, in list order
+    };
+    struct Pick {  // what the gesture selects if released now
+        bool single = true;  // the row `row` itself (any item kind)
+        RowKey row;
+        std::vector<int> parts;  // else these parts (none = nothing)
+    };
+    Pick pendingPick() const;
+    RowGesture _gesture;
+    RowKey _anchor;  // the last row clicked without Shift
+
     double _scroll[3] = {0, 0, 0};  // per tab (Robot, Train, Terrain)
     std::map<std::string, bool> _collapsed;  // section id -> collapsed
     ui::TooltipTimer _tip;  // field/button under the mouse

@@ -19,6 +19,7 @@ PropertiesLayout::Layout PropertiesLayout::build(const LayoutMetrics& lm, Editor
     auto erase = [](auto& v, auto pred) { v.erase(std::remove_if(v.begin(), v.end(), pred), v.end()); };
     erase(out.fields, [&](const Field& f) { return !inRect(f.rect); });
     erase(out.buttons, [&](const Button& b) { return !inRect(b.rect); });
+    out.allRows = out.rows;
     erase(out.rows, [&](const ListRow& r) { return !inRect(r.rect); });
     erase(out.headers, [&](const Header& h) { return !inRect(h.bgRect); });
     erase(out.statics,

@@ -113,9 +113,15 @@ Robots can train on more than flat ground. The default is the legacy flat 40 m g
   sensors, and chest height above the terrain. Networks saved by older builds (layout v1) are
   rejected on load and need retraining.
 - **Fitness on terrain**: height terms and the fall test are measured relative to the ground
-  under the chest. Terrain terms: *Course Progress* (fraction of spawn→finish covered), *Finish
-  Bonus*, *Stuck* (time without progress), *Chest Contact*. Use the *Terrain* preset. With *Stop scoring on fall*, a generation ends early once every robot
+  under the part they measure. Terrain terms: *Course Progress* (fraction of spawn→finish covered), *Finish
+  Bonus*, *Stuck* (time without progress), *Ground Contact*. Use the *Terrain* preset. With *Stop scoring on fall*, a generation ends early once every robot
   has fallen (scores are unaffected).
+- **Fitness on any part**: terms that measure a body (distance, speed, height, upright, spin, falling, ground
+  contact, idle death, …) have a *part* column in the fitness editor: the chest unless you pick another part, e.g.
+  *Max Height* of the head or *Ground Contact* of a foot (positive weight). Such a term can be added again to measure
+  several parts. The first *Fall Penalty* / *Survival Time* term's part decides when the robot has fallen (and so
+  *Stop scoring on fall*), *Idle Death* watches its own term's part. Fitness files store the part as `"part": id`;
+  a part the design does not have is measured on the chest (`--check-design` remarks on it).
 - **Going to a spot**: *Goal Proximity* (Terrain term) is the mean closeness to the finish line, 1 on it and 0.5
   at *half dist* metres away on either side (0 = the spawn-to-finish distance, at least 1 m), so it also works with
   the finish line at the spawn ("stay here"). Use the *Go To* preset. *Drift* (Stability term) is the mean

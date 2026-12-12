@@ -5,6 +5,7 @@
 #include "util/key_names.h"
 #include "util/profile.h"
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 
@@ -85,6 +86,18 @@ void applyScreenshotSelect(Editor& editor, std::string sel) {
     } else if (k == 't') {  // thruster: tID[:DX:DY] drags its rotate handle
         const int n = std::sscanf(rest, "%d:%lf:%lf", &id, &dx, &dy);
         if (n >= 1) editor.manipulator().debugSelectThruster(id, n >= 3, Vec2(dx, dy));
+    } else if (k == 'g') {  // multi-selection: gID,ID,...[:HANDLE:DX:DY] drags a handle of its box
+        std::vector<int> ids;
+        const char* s = rest;
+        while (*s && *s != ':') {
+            char* end = nullptr;
+            const long v = std::strtol(s, &end, 10);
+            if (end == s) break;
+            ids.push_back((int)v);
+            s = *end == ',' ? end + 1 : end;
+        }
+        if (*s == ':' && std::sscanf(s + 1, "%d:%lf:%lf", &handle, &dx, &dy) < 1) handle = -1;
+        editor.manipulator().debugSelectGroup(ids, handle, Vec2(dx, dy));
     } else if (std::sscanf(sel.c_str(), "%d:%d:%lf:%lf", &id, &handle, &dx, &dy) >= 1) {
         editor.manipulator().debugSelectPart(id, handle, Vec2(dx, dy));  // part: ID[:HANDLE:DX:DY]
     }

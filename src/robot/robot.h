@@ -69,7 +69,8 @@ public:
     void setFitness(double f) {
         if (_network) _network->setFitness(f);
     }
-    // Chest dropped below the fitness fall height at some point this episode.
+    // Fell at some point this episode: the fitness' fall part (the chest unless its first Fall
+    // Penalty / Survival Time term names one) dropped below that term's fall height.
     bool fallen() const { return _fallen; }
     // Fitness is frozen ("dead"): fallen with "stop scoring on fall" on, idle death, or the
     // level was won or lost.
@@ -154,6 +155,9 @@ private:
     RobotBrain _controller;
     double _currentFitness = 0.0;
     FitnessStats _stats;
+    FitnessSample _sample;  // reused by updateScore (no per-step allocation)
+    std::vector<int> _scoreParts;  // FitnessConfig::scoredParts() of the last updateScore
+    std::vector<int> _partIds;  // design part id of each body, parallel to _bodies
     bool _fallen = false;
     bool _scoringStopped = false;
 

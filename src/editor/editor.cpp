@@ -239,7 +239,7 @@ void Editor::setSelectionFromMarquee(Vec2 startScreen, Vec2 endScreen) {
     Vec2 w2 = screenToWorld(x2, y2);
     double minX = std::min(w1.x, w2.x), maxX = std::max(w1.x, w2.x);
     double minY = std::min(w1.y, w2.y), maxY = std::max(w1.y, w2.y);
-    _sel.multiIds.clear();
+    std::vector<int> ids;
     for (auto& p : _doc.design.parts) {
         bool inside = false;
         if (p.shape == DesignPart::Box) {
@@ -267,14 +267,12 @@ void Editor::setSelectionFromMarquee(Vec2 startScreen, Vec2 endScreen) {
                 }
             }
         }
-        if (inside) _sel.multiIds.push_back(p.id);
+        if (inside) ids.push_back(p.id);
     }
-    if (!_sel.multiIds.empty()) {
-        _sel.type = SelType::MultiPart;
-        _sel.id = -1;
-    } else {
+    if (!ids.empty())
+        selectPartIds(ids);  // a single part becomes a plain selection (its own handles)
+    else
         select(SelType::None, -1);
-    }
 }
 
 void Editor::newDesign() {

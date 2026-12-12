@@ -4,6 +4,7 @@
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 
 namespace mech {
@@ -30,8 +31,14 @@ void saveFramebuffer(GLFWwindow* window, const std::string& path) {
 }  // namespace
 
 void ScreenshotDriver::start(Editor& editor) {
-    // The preset first: a run started below uses it.
-    if (!fitness.empty() && fitness != "-") editor.training().fitness = FitnessConfig::preset(fitness);
+    // The preset first: a run started below uses it. "P:part:ROW" also opens term ROW's part chooser.
+    std::string preset = fitness;
+    int partRow = -1;
+    if (const size_t at = fitness.find(":part:"); at != std::string::npos) {
+        preset = fitness.substr(0, at);
+        partRow = std::atoi(fitness.c_str() + at + 6);
+    }
+    if (!preset.empty() && preset != "-") editor.training().fitness = FitnessConfig::preset(preset);
     if (attempt)
         editor.testDrive().start(true);
     else if (!testKeys.empty())
@@ -51,6 +58,7 @@ void ScreenshotDriver::start(Editor& editor) {
     }
     if (!skills.empty()) editor.slots().openSkillTrainer(skills == "-" ? "" : skills);
     if (!fitness.empty()) editor.ui().showFitnessEditor();
+    if (partRow >= 0) editor.ui().fitnessEditor().openPartChooser(partRow);
     _viewPending = viewSession > 0;
 }
 

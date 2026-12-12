@@ -62,6 +62,13 @@ PartManipulator::SnapBox shifted(PartManipulator::SnapBox b, Vec2 d) {
     b.maxY += d.y;
     return b;
 }
+}  // namespace
+
+PartManipulator::SnapBox PartManipulator::boxOf(const DesignPart& p) {
+    return partBox(p);
+}
+
+namespace {
 
 // Fewest decimals (0-3) that show the step exactly.
 int stepDecimals(double s) {

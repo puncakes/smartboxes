@@ -141,7 +141,12 @@ const char* fitnessButtonHelp(const std::string& key) {
     static const std::unordered_map<std::string, const char*> kHelp = {
         {"enable", "Include this term in the fitness. Unchecked terms are kept but ignored."},
         {"remove", "Remove this term from the fitness."},
-        {"stopOnFall", "Once a robot falls (chest below the fall height), freeze its score. Fallen robots stop earning "
+        {"part", "Which part of the robot this term measures: the chest (the design's first part) unless you pick "
+                 "another, e.g. Max Height of the head or Ground Contact of a foot. Add a term again from the list to "
+                 "measure it on several parts. The first Fall Penalty / Survival Time term's part decides when the "
+                 "robot has fallen, and Idle Death watches its own term's part."},
+        {"stopOnFall", "Once a robot falls (the chest, or the part of the first Fall Penalty / Survival Time term, below "
+                       "that term's fall height), freeze its score. Fallen robots stop earning "
                        "or losing points, and a generation ends early once all have fallen."},
         {"scoreDelay",
          "Seconds at the start of each episode that are not scored, so the robot can settle after spawning. "

@@ -58,6 +58,8 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
   piloted level (`TIME:[CONTROLLER/]SKILL`, `-` = hands off; marks the attempt as piloted). `--attempt` applies the
   design's test defaults (`td*`) like the game does.
 - `--fitness F`: a fitness file, or a preset's name (`--fitness Objectives`, `--fitness "Walk 1m/s"`).
+- `--es-rank-ties`, `--es-obs-norm`, `--hidden2 N`: the optional OpenAI-ES settings (all off by default; see
+  OpenAI-ES options below). A run without them must stay bit-identical.
 - `--terrain-gen "TYPE,items=N,goal=1,enemies=N,crates=N"`: generated course with N collectibles, a goal zone, N
   practice targets and N crates to deliver to the end (+ their objectives). The ground is the same as without them,
   and each kind has its own RNG stream.
@@ -89,6 +91,7 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
     `canvas/part_manipulator.h`), `[t|j|x|y|s]ID:m:DX:DY` snapped move drag of a part / thruster / joint anchor / sensor
     (`canvas/part_snap.cpp`), `tID[:DX:DY]` thruster rotate, `jID[:DX:DY]` piston/wheel axis,
     `xID`/`yID`/`sID` contact sensor / ray sensor / scanner, `cID` controller (0 = main),
+    `gID,ID,…[:HANDLE:DX:DY]` multi-selection of parts (optionally dragging a handle of the box around it),
     `zN` / `iN` / `eN` / `pN` level zone / item / enemy / prop by index (enters terrain edit mode).
     `:open` opens the parent chooser.
   - `--screenshot-edit "OP;OP;…"` — terrain edit mode gestures, in order (`TerrainEditor::debugScript`; positions are
@@ -111,7 +114,8 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
   - `--screenshot-test K1,K2` (start a test drive, press those test keys at evenly spaced frames)
   - `--screenshot-attempt` (attempt the terrain's level; `--load-network F` stands in for an empty slot. Give it
     enough `--screenshot-frames` to see the result banner: 60 frames = 1 s)
-  - `--screenshot-fitness P` (open the fitness editor; `P` = a preset to load first, e.g. `Jump`, or `-`)
+  - `--screenshot-fitness P[:part:ROW]` (open the fitness editor; `P` = a preset to load first, e.g. `Jump`, or `-`;
+    `:part:ROW` opens the part chooser of that term row; `--fitness F` loads a file first)
   - `--screenshot-screen menu|levels|brief:L|play:L` (a game screen; `L` = level id such as `campaign/01_first_steps`
     or its number in the list; `play` attempts it, so give it frames and usually `--attempt-seed`; briefing buttons
     to click first follow the level: `brief:1:starter`, `brief:2:course:0`, `play:1:starter`; `import:FILE` = Terrain > Import Level of that file,
@@ -313,6 +317,17 @@ needs a trained walker or a robot with two skills and test keys).
   robots per world (cost is ~quadratic per world). `stepBatch` / `stepWorlds(k)` must give the same
   fitness as k single steps.
 
+**OpenAI-ES options** (`EvolutionConfig::es`: `tieAwareRanks`, `obsNormalization`, `hiddenSize2`; all off by default)
+- With all three off, training and network files are bit-identical to before they existed (plain files stay
+  `"version": 1`). A network with a second hidden layer or input statistics is written as version 2.
+- Input statistics (`obsMean` / `obsStd` / `obsCount`) are part of an `MlpNetwork`: cloned and saved with it, so a
+  trained network behaves the same in replays, attempts and as a frozen slot. A generation runs on the statistics
+  frozen at its start; the strategy merges what its robots saw in index order afterwards (thread- and batch-safe).
+- Only the training population's robots collect: they get `INetwork::cloneForTraining()` (`rebuildFromGa`). Every
+  other copy (champion, validation, replay, frozen slot) must come from `clone()`, which never collects.
+- A seed network decides its own shape: `createPopulation` takes `hiddenSize`, `hiddenSize2` and whether inputs are
+  normalised from the seed file, whatever the Train tab says.
+
 **Simulation**
 - Per-step robot state (clock, energy, cooldowns, grips, joint breaking) advances in
   `Robot::applyOutputs()`, called once per step by every loop. `ChampionReplay` never calls `updateScore()`.
@@ -330,7 +345,15 @@ needs a trained walker or a robot with two skills and test keys).
   `reviveJoint()`.
 - Loaded NEAT genomes must go through `NEATGenome::claimFreshInnovations()` before joining a population.
 - Robots spawn at `TerrainDesign::spawnOffset()`; designs are authored relative to
-  `kLegacyGroundTop = -0.1`. Height/fall fitness is terrain-relative (`FitnessSample::groundOffset`).
+  `kLegacyGroundTop = -0.1`. Height/fall fitness is terrain-relative (`BodySample::groundOffset`).
+- Fitness terms per part: a term whose info has `perPart()` measures `FitnessTerm::part` (design part id; -1 = the
+  chest; JSON `"part"` written only when set, so older files round-trip unchanged). `FitnessConfig::scoredParts()`
+  lists the parts terms name (first-appearance order): index k is `FitnessSample::parts[k]` (filled by
+  `Robot::updateScore`; a part the robot lacks gets the chest's sample) and `FitnessStats::parts[k]` (`BodyStats`;
+  `bodyOf()` finds a term's). Per-body params (fall height, target speed, stuck window, goal scale) come from the
+  first term of that type on that part, else the first anywhere. The robot's fall (`FitnessStats::fallen`, stop on
+  fall, the Stuck remainder) is the body of `fallPart()` (first Fall Penalty / Survival Time term); idle death watches
+  the Idle term's part. With every term on the chest, `parts` is empty and results are bit-identical.
 - Direction: fitness has `move_right` / `move_left` (legacy `forward_distance` loads as `move_right`);
   course terms follow `FitnessStats::courseDir` (towards the finish). Mirror terrains with
   `TerrainDesign::mirrorX` / generator `dir=left`.

@@ -13,6 +13,8 @@ struct NetworkFileInfo {
     int inputs = 0;
     int outputs = 0;
     int hidden = 0;  // OpenAI-ES MLP hidden size (0 for NEAT)
+    int hidden2 = 0;  // its second hidden layer (0 = none)
+    bool obsNorm = false;  // the MLP carries input statistics (observation normalisation)
     double fitness = 0.0;
     int generation = -1;
     int inputLayout = 0;  // robot input layout version (robot/input_layout.h); files without it are v1

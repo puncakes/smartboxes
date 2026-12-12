@@ -311,7 +311,12 @@ const ItemField<EvolutionConfig> kTrainingFields[] = {
      "OpenAI-ES L2 penalty pulling weights towards 0 each step."},
     {"esHiddenSize", "Hidden Size:", -1, [](const EvolutionConfig& c) -> double { return c.es.hiddenSize; },
      [](EvolutionConfig& c, double v) { c.es.hiddenSize = std::clamp((int)v, 4, 256); },
-     "OpenAI-ES network: neurons in the single hidden layer."},
+     "OpenAI-ES network: neurons in the (first) hidden layer."},
+    {"esHiddenSize2", "Hidden 2:", -1, [](const EvolutionConfig& c) -> double { return c.es.hiddenSize2; },
+     [](EvolutionConfig& c, double v) { c.es.hiddenSize2 = std::clamp((int)v, 0, 256); },
+     "OpenAI-ES network: neurons in a second hidden layer. 0 = none (default). A deeper network can learn more "
+     "involved behaviour but has more parameters to search. Training that continues a saved network keeps that "
+     "network's layers."},
 };
 
 // ---- Terrain generator ----

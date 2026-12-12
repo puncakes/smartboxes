@@ -19,7 +19,9 @@ struct Selection;
 //
 // Handle ids: box corners 0-3, edges 4-7, rotate 8; circle radius 9; the selected thruster's
 // rotate handle and the selected piston/wheel joint's axis handle have their own ids below;
-// polygon vertex i is kVertexHandleBase + i.
+// polygon vertex i is kVertexHandleBase + i. A multi-selection gets the box handles on the box
+// around its parts: they scale the parts about the opposite side (Shift: about the centre, corners
+// keep the aspect ratio) and rotate them about the box centre (Shift: 15 degree steps).
 class PartManipulator {
 public:
     PartManipulator(Editor& editor, RobotDesign& design, Renderer& renderer, UIManager& ui, Selection& selection,
@@ -89,6 +91,7 @@ public:
     void debugMove(SelType t, int id, Vec2 delta);  // [t|j|x|y|s]ID:m:DX:DY (snapped move)
     void debugSelectThruster(int thrusterId, bool drag, Vec2 delta);  // tID[:DX:DY]
     void debugSelectJoint(int jointId, bool drag, Vec2 delta);  // jID[:DX:DY]
+    void debugSelectGroup(const std::vector<int>& partIds, int handle, Vec2 delta);  // gID,ID,...[:HANDLE:DX:DY]
 
 private:
     Editor& _ed;
@@ -115,6 +118,11 @@ private:
     };
     std::vector<PartHandle> partHandles(const DesignPart& p) const;
     static const PartHandle* findHandle(const std::vector<PartHandle>& hs, int id);
+    // What the box handles sit on: the selected part, or for a multi-selection a box part around
+    // its parts (axis-aligned; turned by the rotation so far while its rotate handle is dragged).
+    bool handleFrame(DesignPart& out) const;
+    void updateGroupDrag(Vec2 worldPos, bool shift);  // resize / rotate of a multi-selection
+    static SnapBox boxOf(const DesignPart& p);  // part_snap.cpp
     bool thrusterRotateHandle(Vec2& base, Vec2& tip, Vec2& handle) const;  // world positions
     bool jointAxisHandle(Vec2& anchor, Vec2& handle) const;  // world positions
 
@@ -125,6 +133,8 @@ private:
     Vec2 _dragStartThrusterDir;
     std::vector<Vec2> _dragStartVerts;
     std::unordered_map<int, Vec2> _dragStartThrusterOff, _dragStartSensorOff, _dragStartRayOff, _dragStartScanOff;
+    std::unordered_map<int, DesignPart> _dragStartGroup;  // multi-selection: part id -> part at press
+    double _groupTurn = 0.0;  // multi-selection rotate drag: rotation so far
 
     // Snapping
     struct SnapGuide {

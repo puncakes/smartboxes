@@ -16,7 +16,15 @@ namespace mech {
 namespace {
 
 constexpr const char* kFormat = "neuralmech-network";
-constexpr int kVersion = 1;
+// Version 2 = an MLP with a second hidden layer or input statistics. Files without either are still written as
+// version 1 (unchanged, and readable by older builds, which must refuse the rest rather than mis-run them).
+constexpr int kVersion = 2;
+
+void writeNumberArray(std::ostream& o, const std::vector<double>& v) {
+    o << '[';
+    for (size_t i = 0; i < v.size(); ++i) o << (i ? "," : "") << (i % 8 ? " " : "\n    ") << v[i];
+    o << "\n  ]";
+}
 
 void setErr(std::string* err, const std::string& msg) {
     if (err) *err = msg;
@@ -134,7 +142,7 @@ bool saveNetwork(const std::string& path, const INetwork& net, const NetworkFile
     o.precision(std::numeric_limits<double>::max_digits10);
     o << "{\n"
       << "  \"format\": \"" << kFormat << "\",\n"
-      << "  \"version\": " << kVersion << ",\n"
+      << "  \"version\": " << (mlp && (mlp->hidden2Size() > 0 || mlp->hasObsStats()) ? 2 : 1) << ",\n"
       << "  \"strategy\": \"" << strategyName(neat ? EvoStrategyType::NEAT : EvoStrategyType::OpenAI_ES) << "\",\n"
       << "  \"inputLayout\": " << kInputLayoutVersion << ",\n"
       << "  \"inputs\": " << net.inputCount() << ",\n"
@@ -154,7 +162,16 @@ bool saveNetwork(const std::string& path, const INetwork& net, const NetworkFile
     if (neat) {
         writeNeat(o, neat->genome());
     } else {
-        o << "  \"hidden\": " << mlp->hiddenSize() << ",\n  \"params\": [";
+        o << "  \"hidden\": " << mlp->hiddenSize() << ",\n";
+        if (mlp->hidden2Size() > 0) o << "  \"hidden2\": " << mlp->hidden2Size() << ",\n";
+        if (mlp->hasObsStats()) {
+            o << "  \"obsCount\": " << mlp->obsCount() << ",\n  \"obsMean\": ";
+            writeNumberArray(o, mlp->obsMean());
+            o << ",\n  \"obsStd\": ";
+            writeNumberArray(o, mlp->obsStd());
+            o << ",\n";
+        }
+        o << "  \"params\": [";
         auto params = mlp->getFlatParams();
         for (size_t i = 0; i < params.size(); ++i) o << (i ? "," : "") << (i % 8 ? " " : "\n    ") << params[i];
         o << "\n  ]\n";
@@ -223,6 +240,7 @@ std::unique_ptr<INetwork> loadNetwork(const std::string& path, NetworkFileInfo* 
     meta.inputs = json::toInt(json::extractValue(text, "inputs"), 0);
     meta.outputs = json::toInt(json::extractValue(text, "outputs"), 0);
     meta.hidden = json::toInt(json::extractValue(text, "hidden"), 0);
+    meta.hidden2 = std::max(0, json::toInt(json::extractValue(text, "hidden2"), 0));
     meta.fitness = json::toDouble(json::extractValue(text, "fitness"), 0.0);
     meta.generation = json::toInt(json::extractValue(text, "generation"), -1);
     meta.design = json::extractValue(text, "design");
@@ -252,11 +270,23 @@ std::unique_ptr<INetwork> loadNetwork(const std::string& path, NetworkFileInfo* 
     } else {
         auto params = json::parseNumberArray(text, "params");
         if (meta.hidden <= 0 ||
-            (int)params.size() != MlpNetwork::paramCountFor(meta.inputs, meta.outputs, meta.hidden)) {
+            (int)params.size() != MlpNetwork::paramCountFor(meta.inputs, meta.outputs, meta.hidden, meta.hidden2)) {
             setErr(err, "MLP parameter count does not match its layer sizes");
             return nullptr;
         }
-        net = std::make_unique<MlpNetwork>(meta.inputs, meta.outputs, meta.hidden, params, meta.fitness);
+        auto mlp =
+            std::make_unique<MlpNetwork>(meta.inputs, meta.outputs, meta.hidden, params, meta.fitness, meta.hidden2);
+        const auto mean = json::parseNumberArray(text, "obsMean");
+        if (!mean.empty()) {
+            const auto stdDev = json::parseNumberArray(text, "obsStd");
+            if ((int)mean.size() != meta.inputs || stdDev.size() != mean.size()) {
+                setErr(err, "MLP input statistics do not match its input count");
+                return nullptr;
+            }
+            mlp->setObsStats(json::toDouble(json::extractValue(text, "obsCount"), 0.0), mean, stdDev);
+            meta.obsNorm = true;
+        }
+        net = std::move(mlp);
     }
     if (net && metaOut) *metaOut = meta;
     return net;

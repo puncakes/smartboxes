@@ -2,6 +2,7 @@
 // frame (SkillTrainer::build and the details column of the selected network or session).
 // Drawing and input are in ui_skill_trainer.cpp.
 #include "editor/ui/ui_skill_trainer.h"
+#include "editor/ui/ui_fitness_editor.h"
 #include "editor/ui/ui_widgets.h"
 #include "editor/ui/ui_text.h"
 #include "editor/editor.h"
@@ -356,7 +357,7 @@ void SkillTrainer::detailsGoal(DetailsColumn& c, Editor& editor, const TrainTarg
     c.heading("GOAL (FITNESS)");
     const FitnessConfig fit = editor.slots().slotFitness(t);
     const bool own = editor.slots().slotHasOwnFitness(t);
-    c.text(c.x, c.y, c.fs, fit.formula(), Color{0.65, 0.85, 0.55});
+    c.text(c.x, c.y, c.fs, FitnessEditor::formula(fit, editor.design()), Color{0.65, 0.85, 0.55});
     c.y -= c.lm.hPct(18);
     c.text(c.x, c.y, c.ft,
            own ? "This skill's own fitness."

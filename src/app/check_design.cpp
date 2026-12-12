@@ -1,5 +1,6 @@
 // --check-design: a design's network channels and controllers (stderr) and its re-saved JSON (stdout).
 #include "app/modes.h"
+#include "evolution/fitness_config.h"
 #include "robot/controller_layout.h"
 #include "robot/input_layout.h"
 #include "robot/robot_brain.h"
@@ -87,6 +88,16 @@ void printControllers(const RobotDesign& d) {
     std::cerr << "\n";
 }
 
+// Fitness terms that name a part the design does not have (they are measured on the chest).
+void checkFitnessParts(const RobotDesign& d, const std::string& json, const std::string& where) {
+    FitnessConfig f;
+    if (json.empty() || !f.fromJson(json)) return;
+    for (const FitnessTerm& t : f.terms)
+        if (t.part >= 0 && fitnessTermInfo(t.type).perPart() && !d.findPart(t.part))
+            std::cerr << "remark: " << where << " fitness: " << fitnessTermInfo(t.type).name << " measures part #"
+                      << t.part << ", which the design does not have (measured on the chest)\n";
+}
+
 }  // namespace
 
 int checkDesign(const std::string& path) {
@@ -104,6 +115,10 @@ int checkDesign(const std::string& path) {
     std::cerr << "outputs " << out.size() << " (network " << std::max(1, d.outputCountNeeded()) << ")\n";
     for (auto& c : out) std::cerr << "  out " << c.name << "\n";
     if (!d.classicController()) printControllers(d);
+    checkFitnessParts(d, links.fitnessJson, "design");
+    for (int id : d.subsystemIds())
+        for (const DesignSkill& sk : d.findSubsystem(id)->skills)
+            checkFitnessParts(d, sk.fitnessJson, "skill '" + sk.name + "'");
     std::cerr << "cost " << (int)designCost(d) << "\n";
     std::cout << d.toJsonString();
     return 0;

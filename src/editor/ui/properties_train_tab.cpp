@@ -1,5 +1,6 @@
 // Train tab: training parameters, fitness summary, run statistics and the train target.
 #include "editor/ui/properties_builder.h"
+#include "editor/ui/ui_fitness_editor.h"
 
 namespace mech {
 namespace props {
@@ -47,15 +48,19 @@ void Builder::trainTab() {
         fieldRow(training, "esSigma");
         fieldRow(training, "esWeightDecay");
         fieldRow(training, "esHiddenSize");
+        fieldRow(training, "esHiddenSize2");
         buttonPair("esMirroredToggle", training.es.mirroredSampling ? "Mirrored: On" : "Mirrored: Off", "esAdamToggle",
                    training.es.useAdam ? "Adam: On" : "SGD");
-        fullButton("esRankNormToggle", training.es.rankNormalization ? "RankNorm: On" : "RankNorm: Off");
-        note("MLP: in -> hidden(tanh) -> out(tanh)");
+        buttonPair("esRankNormToggle", training.es.rankNormalization ? "RankNorm: On" : "RankNorm: Off",
+                   "esRankTiesToggle", training.es.tieAwareRanks ? "Ties: Shared" : "Ties: Off");
+        fullButton("esObsNormToggle", training.es.obsNormalization ? "Input Norm: On" : "Input Norm: Off");
+        note(training.es.hiddenSize2 > 0 ? "MLP: in -> hidden -> hidden 2 -> out (tanh)"
+                                         : "MLP: in -> hidden(tanh) -> out(tanh)");
     }
     curY -= lm.gapXS();
     if (section("fitness", "Fitness")) {
         {
-            std::string f = training.fitness.formula();
+            std::string f = FitnessEditor::formula(training.fitness, editor.design());
             if (training.fitness.stopScoringOnFall) f += "  [stop on fall]";
             if (training.fitness.scoreDelay > 0.0) f += "  [delay " + formatFixed(training.fitness.scoreDelay) + "s]";
             if (training.fitness.handsOffDelay && training.fitness.scoreDelay > 0.0) f += "  [hands-off]";

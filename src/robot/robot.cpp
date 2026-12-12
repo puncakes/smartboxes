@@ -265,6 +265,8 @@ void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& desig
     for (const auto& dp : design.parts) _partHp.push_back(dp.hitPoints());
     _partHp.resize(_bodies.size(), kPartHpBase);
     _partHpMax = _partHp;
+    _partIds.clear();
+    for (const auto& dp : design.parts) _partIds.push_back(dp.id);
     _partArt.clear();
     if (std::any_of(design.parts.begin(), design.parts.end(), [](const DesignPart& p) { return !p.art.empty(); }))
         for (const auto& dp : design.parts) _partArt.push_back(dp.art);
@@ -990,14 +992,40 @@ void Robot::stepLevel(double dt) {
 // Scoring
 // ---------------------------------------------------------------------------
 
+// What the fitness sees of one body this step.
+static BodySample bodySample(const Body& b, const TerrainDesign* terrain) {
+    BodySample s;
+    s.pos = b.position;
+    s.vel = b.velocity;
+    s.angle = b.angle;
+    s.angVel = b.angularVelocity;
+    s.contact = b.groundContacts > 0;
+    if (terrain) {
+        const double g = terrain->heightAt(b.position.x);
+        s.hasGround = g > terrain->killY;
+        s.groundOffset = s.hasGround ? g - kLegacyGroundTop : 0.0;
+        s.belowKill = b.position.y < terrain->killY;
+    }
+    return s;
+}
+
 void Robot::updateScore(const FitnessConfig& cfg, const TerrainDesign* terrain) {
     const Body* chest = _chest;
     if (!chest) return;
-    FitnessSample in;
-    in.chestPos = chest->position;
-    in.chestVel = chest->velocity;
-    in.chestAngle = chest->angle;
-    in.chestAngVel = chest->angularVelocity;
+    // Reuse the sample's part vector; every other field starts from its default.
+    std::vector<BodySample> parts = std::move(_sample.parts);
+    _sample = FitnessSample{};
+    FitnessSample& in = _sample;
+    in.chest = bodySample(*chest, terrain);
+    cfg.scoredParts(_scoreParts);
+    parts.clear();
+    for (int id : _scoreParts) {
+        const Body* b = chest;  // a part the robot does not have: measured on the chest
+        for (size_t k = 0; k < _partIds.size() && k < _bodies.size(); ++k)
+            if (_partIds[k] == id) b = _bodies[k];
+        parts.push_back(b == chest ? in.chest : bodySample(*b, terrain));
+    }
+    in.parts = std::move(parts);
     in.dt = world ? world->timeStep : 1.0 / 60.0;
 
     int nJ = 0;
@@ -1024,15 +1052,10 @@ void Robot::updateScore(const FitnessConfig& cfg, const TerrainDesign* terrain) 
             break;
         }
     }
-    in.chestContact = chest->groundContacts > 0;
     in.energyUsed = _energyUsedStep;
     in.jointsBroken = _jointsBroken;
     in.gripping = !grippingBodies().empty();
     if (terrain) {
-        const double g = terrain->heightAt(chest->position.x);
-        in.hasGround = g > terrain->killY;
-        in.groundOffset = in.hasGround ? g - kLegacyGroundTop : 0.0;
-        in.belowKill = chest->position.y < terrain->killY;
         in.startX = terrain->spawnX;
         in.finishX = terrain->finishX;
     }

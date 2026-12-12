@@ -62,6 +62,7 @@ public:
         std::vector<Field> fields;
         std::vector<Button> buttons;
         std::vector<ListRow> rows;
+        std::vector<ListRow> allRows;  // every list row in order, scrolled out of view or not (range selection)
         std::vector<Header> headers;
         std::vector<StaticText> statics;
         std::vector<Line> lines;

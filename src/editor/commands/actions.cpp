@@ -366,6 +366,17 @@ const ActionSpec kActions[] = {
      [](Editor& e, const std::string&) { e.training().es.rankNormalization = !e.training().es.rankNormalization; },
      [](const Editor& e, const std::string&) { return e.training().es.rankNormalization; },
      "OpenAI-ES: use fitness ranks instead of raw values when estimating the gradient. More robust to outliers."},
+    {"esRankTiesToggle", false,
+     [](Editor& e, const std::string&) { e.training().es.tieAwareRanks = !e.training().es.tieAwareRanks; },
+     [](const Editor& e, const std::string&) { return e.training().es.tieAwareRanks; },
+     "OpenAI-ES, with RankNorm: robots with the same fitness share one rank. Without it their order is arbitrary, "
+     "so a generation in which many robots score alike (all fall, all stand still) moves the network at random."},
+    {"esObsNormToggle", false,
+     [](Editor& e, const std::string&) { e.training().es.obsNormalization = !e.training().es.obsNormalization; },
+     [](const Editor& e, const std::string&) { return e.training().es.obsNormalization; },
+     "OpenAI-ES: scale every network input by its running mean and spread, measured over what the robots sense "
+     "while training and saved with the network. Helps when inputs differ a lot in size. Training that continues "
+     "a saved network follows that network: with it if it was trained so, without if not."},
     {"openFitness", false, [](Editor& e, const std::string&) { e.ui().showFitnessEditor(); }, nullptr,
      "Open the fitness editor: choose what 'good' means for evolution (distance, speed, staying upright, ...)."},
     {"clearSeed", false, [](Editor& e, const std::string&) { e.clearNetwork(); }, nullptr,

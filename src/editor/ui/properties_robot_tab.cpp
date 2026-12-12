@@ -175,6 +175,8 @@ void Builder::partProps() {
     }
     curY -= lm.gapS();
     deleteButton("deletePart", "Delete Part");
+    curY -= lm.gapL() + lm.gapS();  // the button does not advance
+    structureTree();  // Ctrl / Shift+click or drag over its rows to select more parts
 }
 
 void Builder::multiPartProps() {
@@ -187,11 +189,15 @@ void Builder::multiPartProps() {
     curY -= lm.gapL();
     fieldRow("multiMass", "Mass:", "");
     fieldRow("multiFriction", "Friction:", "");
-    deleteButton("deleteMulti", "Delete Selected (" + n + ")");
     curY -= lm.gapS();
-    label("Drag to move together", lm.fontTiny(), Theme::MutedText);
-    curY -= lm.gapM();
-    label("Shift+click to toggle", lm.fontTiny(), Theme::MutedText);
+    note("Drag to move together; the box");
+    note("handles resize / rotate them.");
+    note("Ctrl+click toggles a part. In the");
+    note("list: Shift+click or drag = range.");
+    curY -= lm.gapS();
+    deleteButton("deleteMulti", "Delete Selected (" + n + ")");
+    curY -= lm.gapL() + lm.gapS();  // the button does not advance
+    structureTree();
 }
 
 void Builder::jointProps() {

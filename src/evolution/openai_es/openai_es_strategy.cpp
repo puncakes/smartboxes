@@ -22,12 +22,29 @@ void OpenAI_ES_Strategy::initialize(int inputCount, int outputCount, const Evolu
     _hidden = cfg.es.hiddenSize;
     if (_hidden < 1) _hidden = 1;
     if (_hidden > 256) _hidden = 256;
-    _paramDim = MlpNetwork::paramCountFor(_in, _out, _hidden);
+    _hidden2 = std::clamp(cfg.es.hiddenSize2, 0, 256);
+    _paramDim = MlpNetwork::paramCountFor(_in, _out, _hidden, _hidden2);
 
     _theta.assign(_paramDim, 0.0);
     // Xavier-ish init
     double scale = std::sqrt(1.0 / std::max(1, _in));
-    for (int i = 0; i < _paramDim; ++i) _theta[i] = sampleGaussian() * scale * 0.5;
+    if (_hidden2 == 0) {
+        for (int i = 0; i < _paramDim; ++i) _theta[i] = sampleGaussian() * scale * 0.5;
+    } else {
+        // Deeper network: each layer by its own fan-in, or the signal fades on the way through.
+        const int layer1 = _hidden * _in + _hidden;
+        const int layer2 = _hidden2 * _hidden + _hidden2;
+        const double scale2 = std::sqrt(1.0 / _hidden), scaleOut = std::sqrt(1.0 / _hidden2);
+        for (int i = 0; i < _paramDim; ++i) {
+            const double s = i < layer1 ? scale : i < layer1 + layer2 ? scale2 : scaleOut;
+            _theta[i] = sampleGaussian() * s * 0.5;
+        }
+    }
+
+    _obsCount = 0.0;
+    _obsSum.assign(_in, 0.0);
+    _obsSumSq.assign(_in, 0.0);
+    _obsFrozen = false;
 
     _m.assign(_paramDim, 0.0);
     _v.assign(_paramDim, 0.0);
@@ -46,8 +63,23 @@ void OpenAI_ES_Strategy::initialize(int inputCount, int outputCount, const Evolu
 bool OpenAI_ES_Strategy::seedFrom(const INetwork& net) {
     const auto* mlp = dynamic_cast<const MlpNetwork*>(&net);
     if (!mlp || mlp->inputCount() != _in || mlp->outputCount() != _out || mlp->hiddenSize() != _hidden ||
-        mlp->paramCount() != _paramDim)
+        mlp->hidden2Size() != _hidden2 || mlp->paramCount() != _paramDim)
         return false;
+    // The seed's input statistics are part of what it learned: go on from them (or, with the setting off, keep
+    // them as they are). A seed without any starts collecting only if the setting is on.
+    _obsCount = 0.0;
+    _obsSum.assign(_in, 0.0);
+    _obsSumSq.assign(_in, 0.0);
+    _obsFrozen = false;
+    if (mlp->hasObsStats()) {
+        _obsCount = std::max(1.0, mlp->obsCount());
+        for (int i = 0; i < _in; ++i) {
+            const double m = mlp->obsMean()[i], s = mlp->obsStd()[i];
+            _obsSum[i] = m * _obsCount;
+            _obsSumSq[i] = (s * s + m * m) * _obsCount;
+        }
+        _obsFrozen = !_cfg.es.obsNormalization;
+    }
     _theta = mlp->getFlatParams();
     _bestTheta = _theta;
     _bestFitnessEver = -1e100;
@@ -86,8 +118,37 @@ void OpenAI_ES_Strategy::resamplePopulation() {
         std::vector<double> params(_paramDim);
         for (int d = 0; d < _paramDim; ++d) params[d] = _theta[d] + sigma * eps[d];
 
-        auto net = std::make_unique<MlpNetwork>(_in, _out, _hidden, params, 0.0);
+        auto net = std::make_unique<MlpNetwork>(_in, _out, _hidden, params, 0.0, _hidden2);
+        applyObsStats(*net);
         _population.push_back(std::move(net));
+    }
+}
+
+// The statistics as they stand, frozen into `net` for the generation it is about to run, plus a fresh collector
+// for what its robot sees meanwhile.
+void OpenAI_ES_Strategy::applyObsStats(MlpNetwork& net) const {
+    const bool collecting = _cfg.es.obsNormalization && !_obsFrozen;
+    if (_obsCount > 0.0 && (collecting || _obsFrozen)) {
+        std::vector<double> mean(_in), stdDev(_in);
+        for (int i = 0; i < _in; ++i) {
+            mean[i] = _obsSum[i] / _obsCount;
+            const double var = _obsSumSq[i] / _obsCount - mean[i] * mean[i];
+            stdDev[i] = std::sqrt(std::max(var, 0.0));  // floored by setObsStats
+        }
+        net.setObsStats(_obsCount, mean, stdDev);
+    }
+    if (collecting) net.setCollector(std::make_shared<ObsAccumulator>());
+}
+
+void OpenAI_ES_Strategy::mergeCollectors() {
+    for (auto& p : _population) {
+        const auto& acc = p->collector();
+        if (!acc || acc->count <= 0.0 || (int)acc->sum.size() != _in) continue;
+        _obsCount += acc->count;
+        for (int i = 0; i < _in; ++i) {
+            _obsSum[i] += acc->sum[i];
+            _obsSumSq[i] += acc->sumSq[i];
+        }
     }
 }
 
@@ -118,6 +179,19 @@ std::vector<double> OpenAI_ES_Strategy::normalizeFitness(const std::vector<doubl
         double r = (double)rank / (double)(n - 1);  // 0..1
         ranked[idx[rank]] = r - 0.5;  // -0.5..0.5
     }
+    if (_cfg.es.tieAwareRanks) {
+        // Equal fitnesses share the mean of their ranks: the sort's arbitrary order among them would otherwise
+        // be a gradient made of noise (a whole population scoring alike now gives none at all).
+        for (size_t a = 0; a < n;) {
+            size_t b = a + 1;
+            while (b < n && fits[idx[b]] == fits[idx[a]]) ++b;
+            if (b - a > 1) {
+                const double shared = 0.5 * (ranked[idx[a]] + ranked[idx[b - 1]]);
+                for (size_t k = a; k < b; ++k) ranked[idx[k]] = shared;
+            }
+            a = b;
+        }
+    }
     // Optional: also scale by std if needed but centered is enough
     return ranked;
 }
@@ -141,6 +215,7 @@ std::vector<double> OpenAI_ES_Strategy::computeGradients(const std::vector<doubl
 }
 
 void OpenAI_ES_Strategy::nextGeneration() {
+    mergeCollectors();  // what this generation's robots saw scales the next one's inputs
     // compute normalized fitness
     auto norm = normalizeFitness(_fitnesses);
     auto grad = computeGradients(norm);

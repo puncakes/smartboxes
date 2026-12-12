@@ -3,6 +3,7 @@
 #include "editor/ui/ui_widgets.h"
 #include "editor/ui/ui_text.h"
 #include "editor/editor.h"
+#include "robot/robot_design.h"
 #include "render/renderer.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -55,7 +56,19 @@ std::vector<FitnessEditor::CatalogRow> FitnessEditor::allCatalogRows() {
     return rows;
 }
 
-FitnessEditor::Geometry FitnessEditor::build(const LayoutMetrics& lm, const FitnessConfig& cfg) const {
+std::string FitnessEditor::partLabel(const RobotDesign& design, int partId) {
+    if (partId < 0) return "chest";
+    const DesignPart* p = design.findPart(partId);
+    if (!p) return "#" + std::to_string(partId) + " missing";
+    return p->name.empty() ? "part" + std::to_string(partId) : p->name;
+}
+
+std::string FitnessEditor::formula(const FitnessConfig& cfg, const RobotDesign& design) {
+    return cfg.formula([&design](int id) { return partLabel(design, id); });
+}
+
+FitnessEditor::Geometry FitnessEditor::build(const LayoutMetrics& lm, const FitnessConfig& cfg,
+                                             const RobotDesign& design) const {
     Geometry g;
     double dw = std::min(lm.wPct(780), lm.winW - lm.wPct(20));
     double dh = std::min(lm.hPct(540), lm.winH - lm.hPct(20));
@@ -85,6 +98,7 @@ FitnessEditor::Geometry FitnessEditor::build(const LayoutMetrics& lm, const Fitn
     double removeW = lm.wPct(20);
     double paramW = lm.wPct(56);
     double weightW = lm.wPct(62);
+    double partW = lm.wPct(100);
     for (int i = first; i < (int)cfg.terms.size() && i < first + g.visibleTermRows; ++i) {
         TermRow tr;
         tr.termIndex = i;
@@ -108,8 +122,12 @@ FitnessEditor::Geometry FitnessEditor::build(const LayoutMetrics& lm, const Fitn
         }
         x -= lm.wPct(6) + weightW;
         tr.weight = UIRect{x, cy, weightW, fieldH};
+        x -= lm.wPct(6) + partW;
+        tr.hasPart = info.perPart();
+        tr.part = UIRect{x, cy, partW, fieldH};
         g.termRows.push_back(tr);
     }
+    buildPartChooser(g, lm, cfg, design);
 
     // --- Catalog rows (category headers + items) ---
     double catRowH = lm.hPct(18);
@@ -156,11 +174,64 @@ FitnessEditor::Geometry FitnessEditor::build(const LayoutMetrics& lm, const Fitn
     return g;
 }
 
+// The chooser hangs below the part cell (above it when there is more room there), inside the dialog;
+// entries past what fits scroll.
+void FitnessEditor::buildPartChooser(Geometry& g, const LayoutMetrics& lm, const FitnessConfig& cfg,
+                                     const RobotDesign& design) const {
+    if (_partChooser < 0 || _partChooser >= (int)cfg.terms.size()) return;
+    const TermRow* row = nullptr;
+    for (auto& tr : g.termRows)
+        if (tr.termIndex == _partChooser && tr.hasPart) row = &tr;
+    if (!row) return;
+
+    std::vector<PartItem> all;
+    const std::string chestName = design.parts.empty() ? std::string() : partLabel(design, design.parts.front().id);
+    all.push_back({-1, chestName.empty() ? "chest" : "chest (" + chestName + ")", {}});
+    for (size_t i = 1; i < design.parts.size(); ++i) {
+        const int id = design.parts[i].id;
+        all.push_back({id, partLabel(design, id) + " (#" + std::to_string(id) + ")", {}});
+    }
+
+    const double itemH = lm.hPct(18);
+    const double margin = lm.hPct(6);
+    const UIRect& cell = row->part;
+    const double below = cell.y - (g.dialog.y + margin);
+    const double above = g.dialog.y + g.dialog.h - margin - (cell.y + cell.h);
+    const int n = (int)all.size();
+    const bool down = below >= n * itemH || below >= above;
+    const int fit = std::max(1, (int)((down ? below : above) / itemH));
+    const int visible = std::min(n, fit);
+    const int first = std::clamp(_partChooserScroll, 0, n - visible);
+
+    double w = cell.w;
+    for (auto& it : all) w = std::max(w, measureText(it.label, lm.fontSmall()) + lm.wPct(16));
+    w = std::min(w, g.dialog.x + g.dialog.w - margin - cell.x);
+    const double top = down ? cell.y : cell.y + cell.h + visible * itemH;
+    g.chooser = UIRect{cell.x, top - visible * itemH, w, visible * itemH};
+    g.chooserOpen = true;
+    g.chooserCount = n;
+    g.chooserVisible = visible;
+    for (int i = first; i < first + visible; ++i) {
+        PartItem it = all[i];
+        it.rect = UIRect{g.chooser.x, top - (i - first + 1) * itemH, w, itemH};
+        g.partItems.push_back(it);
+    }
+}
+
 FitnessEditor::Hit FitnessEditor::hitTest(const Geometry& g, double mx, double uiY, int& index) const {
     index = -1;
+    if (g.chooserOpen) {  // on top of everything: its entries, else the click just closes it
+        for (size_t i = 0; i < g.partItems.size(); ++i)
+            if (g.partItems[i].rect.contains(mx, uiY)) {
+                index = (int)i;
+                return Hit::PartItem;
+            }
+        return g.chooser.contains(mx, uiY) ? Hit::Panel : Hit::None;
+    }
     for (auto& tr : g.termRows) {
         index = tr.termIndex;
         if (tr.toggle.contains(mx, uiY)) return Hit::Toggle;
+        if (tr.hasPart && tr.part.contains(mx, uiY)) return Hit::Part;
         if (tr.weight.contains(mx, uiY)) return Hit::Weight;
         if (tr.hasParam && tr.param.contains(mx, uiY)) return Hit::Param;
         if (tr.hasParam2 && tr.param2.contains(mx, uiY)) return Hit::Param2;
@@ -191,11 +262,15 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
     auto* sp = &editor.training();
     if (!sp) return;
     FitnessConfig& cfg = sp->fitness;
-    Geometry g = build(lm, cfg);
+    const RobotDesign& design = editor.design();
+    Geometry g = build(lm, cfg, design);
     const UIRect& d = g.dialog;
     double pad = lm.wPct(14);
 
-    const auto [mx, uiY] = ui::mousePos(r, lm.winH);
+    // While the part chooser is open, nothing under it reacts to hovering.
+    const auto [mouseX, mouseY] = ui::mousePos(r, lm.winH);
+    const bool chooserHover = g.chooserOpen;
+    const double mx = chooserHover ? -1e9 : mouseX, uiY = chooserHover ? -1e9 : mouseY;
 
     drawUIRect(r, 0, 0, lm.winW, lm.winH, Color{0, 0, 0, 0.45});
     drawUIRect(r, d, Theme::DialogBg);
@@ -207,7 +282,7 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
         double fs = lm.fontTiny();
         drawText(r, d.x + d.w - pad - measureText(sub, fs), g.titleY, fs, sub, Theme::HintText);
     }
-    drawText(r, d.x + pad, g.formulaY, lm.fontSmall(), fitText(cfg.formula(), lm.fontSmall(), d.w - 2 * pad),
+    drawText(r, d.x + pad, g.formulaY, lm.fontSmall(), fitText(formula(cfg, design), lm.fontSmall(), d.w - 2 * pad),
              Color{0.65, 0.85, 0.55});
     double sepY = g.formulaY - lm.hPct(10);
     drawUILine(r, d.x + lm.wPct(12), sepY, d.x + d.w - lm.wPct(12), sepY, Theme::Divider);
@@ -220,6 +295,7 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
         std::string hw = "weight", hp = "param";
         if (!g.termRows.empty()) {
             auto& tr = g.termRows.front();
+            drawText(r, tr.part.x, hdrY, fs, "part", Theme::MutedText);
             drawText(r, tr.weight.x, hdrY, fs, hw, Theme::MutedText);
             drawText(r, tr.param.x, hdrY, fs, hp, Theme::MutedText);
         }
@@ -243,16 +319,37 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
         const FitnessTerm& t = cfg.terms[tr.termIndex];
         const FitnessTermInfo& info = fitnessTermInfo(t.type);
         bool rowHover = tr.row.contains(mx, uiY);
+        const std::string part = tr.hasPart ? partLabel(design, t.part) : std::string();
         if (rowHover) {
             drawUIRect(r, tr.row.x + 1, tr.row.y, tr.row.w - 2, tr.row.h, Color{0.17, 0.18, 0.23});
-            hint = std::string(info.name) + " [" + info.unit + "]: " + info.description;
+            hint = std::string(info.name) + " [" + info.unit + "]" + (tr.hasPart ? " on " + part : "") + ": " +
+                   info.description;
         }
         drawTermCheckbox(r, tr.toggle, t.enabled, tr.toggle.contains(mx, uiY));
         double nameX = tr.toggle.x + tr.toggle.w + lm.wPct(8);
-        double nameMaxW = tr.weight.x - nameX - lm.wPct(6);
+        double nameMaxW = (tr.hasPart ? tr.part.x : tr.weight.x) - nameX - lm.wPct(6);
         double c = t.enabled ? 0.90 : 0.50;
         drawText(r, nameX, tr.row.y + (tr.row.h - 7 * lm.fontSmall()) * 0.5, lm.fontSmall(),
                  fitText(info.name, lm.fontSmall(), nameMaxW), Color{c, c, c + 0.03});
+
+        if (tr.hasPart) {  // part cell: a small drop-down button
+            const bool open = g.chooserOpen && _partChooser == tr.termIndex;
+            const bool hov = tr.part.contains(mx, uiY);
+            const bool missing = t.part >= 0 && !design.findPart(t.part);
+            drawUIRect(r, tr.part, open ? Theme::FieldActive : hov ? Theme::BtnHover : Theme::BtnBg);
+            drawUIRectOutline(r, tr.part, open ? Theme::FieldActiveBorder : Theme::BtnBorder);
+            const double fs = lm.fontSmall(), inset = lm.wPct(5);
+            const std::string arrow = open ? "^" : "v";
+            const double arrowW = measureText(arrow, fs);
+            const Color tc = missing           ? Color{0.95, 0.55, 0.45}
+                             : t.part < 0      ? Color{0.62, 0.64, 0.70}  // the default: quieter
+                                               : Color{0.90, 0.90, 0.80};
+            const double ty = tr.part.y + (tr.part.h - 7 * fs) * 0.5;
+            drawText(r, tr.part.x + inset, ty, fs, fitText(part, fs, tr.part.w - 3 * inset - arrowW), tc);
+            drawText(r, tr.part.x + tr.part.w - inset - arrowW, ty, fs, arrow, Theme::MutedText);
+            if (hov) hint = "Part: which part of the robot " + std::string(info.name) + " measures (now " + part +
+                            "). Click to choose.";
+        }
 
         auto editing = [&](int f) { return _editRow == tr.termIndex && _editField == f; };
         ui::drawTextField(r, tr.weight, formatFixed(t.weight), editing(FieldWeight) ? &_edit : nullptr, lm.winH,
@@ -285,19 +382,34 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
             continue;
         }
         const auto& info = cat[cr.catalogIndex];
-        bool added = hasTerm(cfg, info.type);
+        const bool added = hasTerm(cfg, info.type);
+        const bool addable = !added || info.perPart();  // a per-part term can be added again, for another part
         bool hov = cr.rect.contains(mx, uiY);
         if (hov) {
-            if (!added) drawUIRect(r, cr.rect.x + 1, cr.rect.y, cr.rect.w - 2, cr.rect.h, Color{0.22, 0.24, 0.31});
+            if (addable) drawUIRect(r, cr.rect.x + 1, cr.rect.y, cr.rect.w - 2, cr.rect.h, Color{0.22, 0.24, 0.31});
             hint = std::string(info.name) + " [" + info.unit + "]: " + info.description;
+            if (added && addable) hint = "Add another " + std::string(info.name) + " (pick its part in the list). " + hint;
         }
-        double c = added ? 0.42 : (hov ? 0.98 : 0.84);
-        std::string label = added ? std::string("  ") + info.name + " (added)" : cr.label;
-        drawText(r, cr.rect.x + lm.wPct(12), ty, lm.fontSmall(),
-                 fitText(label, lm.fontSmall(), cr.rect.w - lm.wPct(16)), Color{c, c, c + 0.03});
+        double c = !addable ? 0.42 : (hov ? 0.98 : 0.84);
+        std::string label = !addable ? std::string("  ") + info.name + " (added)" : cr.label;
+        const double fs = lm.fontSmall(), lx = cr.rect.x + lm.wPct(12), maxW = cr.rect.w - lm.wPct(16);
+        const std::string shown = fitText(label, fs, maxW);
+        drawText(r, lx, ty, fs, shown, Color{c, c, c + 0.03});
+        if (added && addable && shown == label) {  // dim note after the label, where it fits
+            const std::string note = " (added)";
+            if (measureText(label + note, fs) <= maxW)
+                drawText(r, lx + measureText(label, fs), ty, fs, note, Color{0.45, 0.46, 0.52});
+        }
     }
 
     // Hint line
+    if (g.chooserOpen) {
+        hint = "Pick the part this term measures. Esc or a click outside closes the list.";
+        for (auto& it : g.partItems)
+            if (it.rect.contains(mouseX, mouseY))
+                hint = "Measure " + std::string(fitnessTermInfo(cfg.terms[_partChooser].type).name) + " on " +
+                       it.label + ".";
+    }
     if (hint.empty())
         hint = "Click a term to add it. Click a value to edit (Tab moves, Esc cancels). Negative weights = penalties.";
     drawText(r, d.x + pad, g.footerHintY, lm.fontTiny(), fitText(hint, lm.fontTiny(), d.w - 2 * pad),
@@ -361,6 +473,30 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
         }
     }
 
+    // Part chooser, on top of everything.
+    if (g.chooserOpen) {
+        const FitnessTerm& t = cfg.terms[_partChooser];
+        const UIRect& c = g.chooser;
+        drawUIRect(r, c.x - 1, c.y - 1, c.w + 2, c.h + 2, Color{0, 0, 0, 0.35});
+        drawUIRect(r, c, Theme::PanelBg2);
+        drawUIRectOutline(r, c, Theme::FieldActiveBorder);
+        for (auto& it : g.partItems) {
+            const bool cur = (it.partId < 0 ? -1 : it.partId) == (t.part < 0 ? -1 : t.part);
+            const bool hov = it.rect.contains(mouseX, mouseY);
+            if (hov || cur)
+                drawUIRect(r, it.rect.x + 1, it.rect.y, it.rect.w - 2, it.rect.h,
+                           hov ? Theme::BtnHover : Color{0.18, 0.26, 0.22});
+            const double fs = lm.fontSmall();
+            drawText(r, it.rect.x + lm.wPct(8), it.rect.y + (it.rect.h - 7 * fs) * 0.5, fs,
+                     fitText(it.label, fs, it.rect.w - lm.wPct(12)), cur ? Theme::ActiveText : Color{0.88, 0.89, 0.92});
+        }
+        if (g.chooserVisible < g.chooserCount) {
+            const std::string more = "scroll";
+            const double fs = lm.fontTiny();
+            drawText(r, c.x + c.w - measureText(more, fs) - lm.wPct(4), c.y + lm.hPct(3), fs, more, Theme::HintText);
+        }
+    }
+
     // Tooltips for the buttons and checkboxes (terms have the hint line instead).
     std::string tipKey;
     for (auto& tr : g.termRows) {
@@ -368,6 +504,8 @@ void FitnessEditor::render(Renderer& r, const LayoutMetrics& lm, Editor& editor)
             tipKey = "enable";
         else if (tr.remove.contains(mx, uiY))
             tipKey = "remove";
+        else if (tr.hasPart && tr.part.contains(mx, uiY))
+            tipKey = "part";
     }
     for (auto& w : g.widgets) {
         if (!w.rect.contains(mx, uiY)) continue;
@@ -463,10 +601,18 @@ bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, in
     auto* sp = &editor.training();
     if (!sp) return true;
     FitnessConfig& cfg = sp->fitness;
-    Geometry g = build(lm, cfg);
+    Geometry g = build(lm, cfg, editor.design());
     double uiY = lm.winH - my;
     int idx = -1;
     Hit hit = hitTest(g, mx, uiY, idx);
+
+    if (g.chooserOpen) {  // the open part chooser takes the click: pick an entry, or close it
+        if (isEditing()) commitEdit(cfg);
+        if (hit == Hit::PartItem) cfg.terms[_partChooser].part = g.partItems[idx].partId;
+        if (hit != Hit::Panel) _partChooser = -1;
+        return true;
+    }
+    _partChooser = -1;  // open but scrolled out of view: any click closes it
 
     const int hitField = hit == Hit::Weight   ? FieldWeight
                          : hit == Hit::Param  ? FieldParam
@@ -496,13 +642,14 @@ bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, in
     };
     switch (hit) {
         case Hit::Toggle: cfg.terms[idx].enabled = !cfg.terms[idx].enabled; break;
+        case Hit::Part: openPartChooser(idx); break;
         case Hit::Weight: startEdit(FieldWeight); break;
         case Hit::Param: startEdit(FieldParam); break;
         case Hit::Param2: startEdit(FieldParam2); break;
         case Hit::Remove: cfg.terms.erase(cfg.terms.begin() + idx); break;
         case Hit::CatalogItem: {
             auto type = fitnessTermCatalog()[idx].type;
-            if (!hasTerm(cfg, type)) {
+            if (!hasTerm(cfg, type) || fitnessTermInfo(type).perPart()) {
                 cfg.terms.push_back(FitnessConfig::makeTerm(type));
                 _termScroll = std::max(0, (int)cfg.terms.size() - g.visibleTermRows);
             }
@@ -534,6 +681,10 @@ bool FitnessEditor::handleMouseButton(Editor& editor, int button, int action, in
 bool FitnessEditor::handleKey(Editor& editor, int key, int mods, GLFWwindow* window) {
     if (!_visible) return false;
     auto* sp = &editor.training();
+    if (_partChooser >= 0 && key == GLFW_KEY_ESCAPE) {  // Esc closes the part chooser first
+        _partChooser = -1;
+        return true;
+    }
     if (isEditing()) {
         if (!sp) {
             cancelEdit();
@@ -572,8 +723,13 @@ bool FitnessEditor::handleScroll(Editor& editor, double yoff, double mx, double 
     if (!sp) return true;
     const FitnessConfig& cfg = sp->fitness;
     double uiY = lm.winH - my;
-    Geometry g = build(lm, cfg);
+    Geometry g = build(lm, cfg, editor.design());
     int step = yoff > 0 ? -1 : (yoff < 0 ? 1 : 0);
+    if (g.chooserOpen) {  // the open part chooser scrolls; nothing under it does
+        if (g.chooser.contains(mx, uiY))
+            _partChooserScroll = std::clamp(_partChooserScroll + step, 0, g.chooserCount - g.chooserVisible);
+        return true;
+    }
     if (g.termList.contains(mx, uiY)) {
         int maxScroll = std::max(0, (int)cfg.terms.size() - g.visibleTermRows);
         _termScroll = std::clamp(_termScroll + step, 0, maxScroll);

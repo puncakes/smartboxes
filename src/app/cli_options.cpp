@@ -50,6 +50,14 @@ CliAction parseCliOptions(int argc, char** argv, CliOptions& o) {
             o.terrainRandom = true;
             continue;
         }
+        if (arg == "--es-rank-ties") {
+            cfg.es.tieAwareRanks = true;
+            continue;
+        }
+        if (arg == "--es-obs-norm") {
+            cfg.es.obsNormalization = true;
+            continue;
+        }
         if (arg == "--edit-terrain") {
             o.editTerrain = true;
             continue;
@@ -117,6 +125,7 @@ CliAction parseCliOptions(int argc, char** argv, CliOptions& o) {
         if (is("--lr")) cfg.es.learningRate = std::stod(value);
         if (is("--sigma")) cfg.es.sigma = std::stod(value);
         if (is("--hidden")) cfg.es.hiddenSize = std::stoi(value);
+        if (is("--hidden2")) cfg.es.hiddenSize2 = std::clamp(std::stoi(value), 0, 256);
         if (is("--duration")) cfg.duration = std::max(0.5, std::stod(value));
         if (is("--population")) cfg.population = std::max(2, std::stoi(value));
         if (is("--mutation")) cfg.neat.mutationChance = std::clamp(std::stod(value), 0.0, 1.0);
@@ -153,6 +162,9 @@ void printUsage() {
               << "  --lr V           ES learning rate (default 0.02)\n"
               << "  --sigma V        ES noise sigma (default 0.1)\n"
               << "  --hidden N       ES hidden size (default 32)\n"
+              << "  --hidden2 N      ES second hidden layer (default 0 = none)\n"
+              << "  --es-rank-ties   ES: equal fitnesses share one rank (no noise step on a plateau)\n"
+              << "  --es-obs-norm    ES: scale inputs by their running mean / std (saved with the network)\n"
               << "  --threads N      Simulation threads (default: performance cores)\n"
               << "  --bench-sessions N  Benchmark N concurrent training sessions (--population each) against\n"
               << "                   one run of their total population; --bench-seconds S (default 20)\n"
@@ -206,7 +218,8 @@ void printUsage() {
               << "  --screenshot-view K  View session K in the main window (halfway through)\n"
               << "  --screenshot-skills SEL  Open the Skills & Sessions window; SEL = a slot (main:skill:walk), sK "
                  "(session K) or -\n"
-              << "  --screenshot-fitness P  Open the fitness editor; P = a preset to load first (Jump) or -\n"
+              << "  --screenshot-fitness P  Open the fitness editor; P = a preset to load first (Jump) or -,\n"
+              << "                     P:part:ROW also opens the part chooser of term row ROW\n"
               << "  --screenshot-menu M  Open top menu M: file | edit | simulate | view | terrain\n"
               << "  --screenshot-screen S    Open a game screen: menu, levels, brief:L or play:L (L = level id or number)\n"
               << "  --screenshot-attempt     Attempt the terrain's level (Simulate > Attempt Level) before the screenshot\n"

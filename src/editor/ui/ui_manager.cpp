@@ -293,6 +293,12 @@ bool UIManager::onMouseButton(int button, int action, int mods, double mx, doubl
         return true;
     }
 
+    // A selection gesture in the properties list ends on release wherever the cursor is.
+    if (_propertiesPanel.rowGestureActive() && action == GLFW_RELEASE && button == GLFW_MOUSE_BUTTON_LEFT) {
+        if (_editor) _propertiesPanel.endRowGesture(*_editor);
+        return true;
+    }
+
     // Unsaved-changes prompt sits above everything else.
     if (_confirmDialog.isVisible()) {
         auto choice = _confirmDialog.handleMouseButton(button, action, mx, my, lm);
@@ -492,6 +498,10 @@ bool UIManager::onCursorPos(double mx, double my) {
                              1.0 - RenderSettings::kMinCanvasFrac - (rs.leftPanelCollapsed ? 0.0 : rs.leftPanelFrac)));
         }
         _editor->markRenderSettingsChanged();
+        return true;
+    }
+    if (_editor && _propertiesPanel.rowGestureActive()) {
+        _propertiesPanel.dragRows(*_editor, mx, my, layout(), _rightTab);
         return true;
     }
     if (!_editor || !_renderPanel.isDragging()) return false;

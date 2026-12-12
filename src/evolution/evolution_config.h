@@ -62,6 +62,10 @@ struct EvolutionConfig {
         bool useAdam = true;
         bool rankNormalization = true;
         int hiddenSize = 32;  // MLP hidden neurons
+        // Optional, all off by default (a run without them is bit-identical to older builds):
+        bool tieAwareRanks = false;  // equal fitnesses share the mean of their ranks (no noise step on a plateau)
+        bool obsNormalization = false;  // inputs scaled by their running mean / std, saved with the network
+        int hiddenSize2 = 0;  // second hidden layer's neurons (0 = one hidden layer)
     } es;
 };
 

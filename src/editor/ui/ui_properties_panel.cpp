@@ -11,9 +11,12 @@
 #include <sstream>
 #include <iomanip>
 #include <algorithm>
+#include <cmath>
 #include <GLFW/glfw3.h>
 
 namespace mech {
+
+using ListRow = PropertiesLayout::ListRow;
 
 PropertiesLayout::Layout PropertiesPanel::layout(const LayoutMetrics& lm, Editor& editor, RightTab tab) {
     double& scroll = _scroll[tabIndex(tab)];
@@ -82,8 +85,17 @@ void PropertiesPanel::render(Renderer& renderer, const LayoutMetrics& layout, Ed
                      "(set all)", Color{0.5, 0.51, 0.55});
         }
     }
+    // While a list gesture runs, rows show what it would select.
+    const Pick pick = _gesture.active ? pendingPick() : Pick{};
+    const Selection& cur = editor.selection();
     for (auto& r : lyt.rows) {
-        const bool sel = editor.selection().type == r.type && editor.selection().id == r.id;
+        const bool sel =
+            _gesture.active
+                ? (pick.single ? pick.row.is(r)
+                               : r.type == SelType::Part &&
+                                     std::find(pick.parts.begin(), pick.parts.end(), r.id) != pick.parts.end())
+                : (cur.type == r.type && cur.id == r.id) ||
+                      (r.type == SelType::Part && cur.type == SelType::MultiPart && cur.hasMultiPart(r.id));
         const bool under = r.rect.contains(mx, uiY);
         if (under) editor.manipulator().setUiHover(r.type, r.id);  // highlights the item in the canvas
         const bool canvasHov = editor.manipulator().hoverType() == r.type && editor.manipulator().hoverId() == r.id;
@@ -180,7 +192,21 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button, int action, 
     for (auto& r : lyt.rows) {
         if (running) break;
         if (r.rect.contains(mx, uiY)) {
-            editor.select(r.type, r.id);
+            const RowKey key{r.type, r.id};
+            _gesture = RowGesture{};
+            _gesture.active = true;
+            _gesture.press = _gesture.cur = key;
+            _gesture.ctrl = (mods & (GLFW_MOD_CONTROL | GLFW_MOD_SUPER)) != 0;
+            _gesture.shift = (mods & GLFW_MOD_SHIFT) != 0;
+            _gesture.order = lyt.allRows;
+            const bool anchorListed = std::any_of(lyt.allRows.begin(), lyt.allRows.end(),
+                                                  [&](const ListRow& row) { return _anchor.is(row); });
+            _gesture.from = _gesture.shift && anchorListed ? _anchor : key;
+            const Selection& sel = editor.selection();
+            if (sel.type == SelType::Part)
+                _gesture.base = {sel.id};
+            else if (sel.type == SelType::MultiPart)
+                _gesture.base = sel.multiIds;
             return true;
         }
     }
@@ -188,6 +214,83 @@ bool PropertiesPanel::handleMouseButton(Editor& editor, int button, int action, 
         if (b.rect.contains(mx, uiY) && runAction(editor, b.id)) return true;
     // Click in right panel but not on interactive element still consumes
     return true;
+}
+
+PropertiesPanel::Pick PropertiesPanel::pendingPick() const {
+    const RowGesture& g = _gesture;
+    Pick out;
+    out.row = g.cur;
+    if (!g.moved && !g.shift) {
+        if (!g.ctrl || g.cur.type != SelType::Part) return out;  // a plain click: that row
+        out.single = false;
+        out.parts = g.base;
+        auto it = std::find(out.parts.begin(), out.parts.end(), g.cur.id);
+        if (it != out.parts.end())
+            out.parts.erase(it);
+        else
+            out.parts.push_back(g.cur.id);
+        return out;
+    }
+    // A range: every part row from `from` to `cur`, in list order.
+    int a = -1, b = -1;
+    for (int i = 0; i < (int)g.order.size(); ++i) {
+        if (a < 0 && g.from.is(g.order[i])) a = i;
+        if (b < 0 && g.cur.is(g.order[i])) b = i;
+    }
+    if (b < 0) return out;
+    if (a < 0) a = b;
+    std::vector<int> ids = g.ctrl ? g.base : std::vector<int>{};
+    for (int i = std::min(a, b); i <= std::max(a, b); ++i) {
+        const ListRow& r = g.order[i];
+        if (r.type == SelType::Part && std::find(ids.begin(), ids.end(), r.id) == ids.end()) ids.push_back(r.id);
+    }
+    if (ids.empty()) return out;  // no part in the range: just the row
+    out.single = false;
+    out.parts = std::move(ids);
+    return out;
+}
+
+// The row nearest the mouse (vertically) becomes the end of the range. Past the top or bottom of
+// the panel the list scrolls, and the first / last row in view is taken.
+void PropertiesPanel::dragRows(Editor& editor, double mx, double my, const LayoutMetrics& lm, RightTab tab) {
+    (void)mx;
+    if (!_gesture.active) return;
+    const double uiY = lm.winH - my;
+    auto lyt = layout(lm, editor, tab);
+    double& scroll = _scroll[tabIndex(tab)];
+    if (uiY > lyt.clip.y + lyt.clip.h && scroll > 0) {
+        scroll = std::max(0.0, scroll - lm.rowH() * 0.5);
+        lyt = layout(lm, editor, tab);
+    } else if (uiY < lyt.clip.y) {
+        scroll += lm.rowH() * 0.5;
+        lyt = layout(lm, editor, tab);  // clamps
+    }
+    const ListRow* best = nullptr;
+    double bestD = 1e18;
+    for (auto& r : lyt.rows) {
+        const double d = std::fabs(r.rect.y + r.rect.h * 0.5 - uiY);
+        if (d < bestD) {
+            bestD = d;
+            best = &r;
+        }
+    }
+    if (!best || _gesture.cur.is(*best)) return;
+    _gesture.cur = RowKey{best->type, best->id};
+    _gesture.moved = true;
+}
+
+void PropertiesPanel::endRowGesture(Editor& editor) {
+    if (!_gesture.active) return;
+    const Pick pick = pendingPick();
+    if (!_gesture.shift) _anchor = _gesture.press;
+    _gesture = RowGesture{};
+    if (editor.isSimRunning()) return;
+    if (pick.single)
+        editor.select(pick.row.type, pick.row.id);
+    else if (pick.parts.empty())
+        editor.select(SelType::None, -1);
+    else
+        editor.selectPartIds(pick.parts);
 }
 
 }  // namespace mech

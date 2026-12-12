@@ -86,6 +86,7 @@ public:
         applyEditBuffer();
         _fitnessEditor.show();
     }
+    FitnessEditor& fitnessEditor() { return _fitnessEditor; }
     // Skills & Sessions window; `select` preselects a row (see SlotController::openSkillTrainer).
     void showSkillTrainer(const std::string& select) {
         _openMenu = OpenMenu::None;

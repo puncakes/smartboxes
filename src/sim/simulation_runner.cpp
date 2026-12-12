@@ -113,7 +113,12 @@ void SimulationRunner::createPopulation() {
         } else {
             // The saved network decides the strategy (and MLP size).
             _config.strategy = _seedInfo.strategy;
-            if (_seedInfo.strategy == EvoStrategyType::OpenAI_ES) _config.es.hiddenSize = _seedInfo.hidden;
+            if (_seedInfo.strategy == EvoStrategyType::OpenAI_ES) {
+                _config.es.hiddenSize = _seedInfo.hidden;
+                _config.es.hiddenSize2 = _seedInfo.hidden2;
+                // A network trained on normalised inputs needs them; one trained without must not get them.
+                _config.es.obsNormalization = _seedInfo.obsNorm;
+            }
             seeded = true;
         }
     }
@@ -199,7 +204,7 @@ void SimulationRunner::rebuildFromGa() {
     for (int s = 0; s < k; ++s) {
         for (size_t i = _worldBegin[s]; i < _worldBegin[s + 1]; ++i) {
             Robot r(_inputCount, _outputCount);
-            r.setNetwork(_strategy->networkAt(i).clone());
+            r.setNetwork(_strategy->networkAt(i).cloneForTraining());
             r.setBrain(_brainTpl);
             r.buildFromDesignOffset(*_worlds[s], _design, spawn, (int)i, (int)(i - _worldBegin[s]), &_terrain);
             r.setEpisode(_config.fitness, _config.duration);

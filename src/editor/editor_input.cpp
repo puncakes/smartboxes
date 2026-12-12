@@ -84,15 +84,15 @@ void Editor::canvasLeftPress(Vec2 worldPos, int mods, Vec2 mouseScreen) {
     }
 
     // The current selection gets first claim on the click: its resize/rotate
-    // handles, then the item itself (so overlapping parts can't steal it).
-    if (_tools.tool == Tool::Select && !(mods & (GLFW_MOD_SHIFT | GLFW_MOD_CONTROL)) &&
-        _sel.type != SelType::MultiPart) {
+    // handles (a multi-selection's are on the box around it), then the item itself
+    // (so overlapping parts can't steal it).
+    if (_tools.tool == Tool::Select && !(mods & (GLFW_MOD_SHIFT | GLFW_MOD_CONTROL))) {
         int h = _manip.pickHandle(worldPos);
         if (h >= 0) {
             _manip.beginHandleDrag(h, worldPos);
             return;
         }
-        if (_manip.hitSelected(worldPos)) {
+        if (_sel.type != SelType::MultiPart && _manip.hitSelected(worldPos)) {
             _manip.beginMoveDrag(worldPos);
             return;
         }

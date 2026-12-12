@@ -22,7 +22,9 @@ std::string trainingParamsToJson(const EvolutionConfig& c, bool withGravity) {
       << "  \"esLearningRate\": " << c.es.learningRate << ", \"esSigma\": " << c.es.sigma
       << ", \"esWeightDecay\": " << c.es.weightDecay << ", \"esMirrored\": " << (c.es.mirroredSampling ? 1 : 0)
       << ", \"esAdam\": " << (c.es.useAdam ? 1 : 0) << ", \"esRankNorm\": " << (c.es.rankNormalization ? 1 : 0)
-      << ", \"esHidden\": " << c.es.hiddenSize << "\n"
+      << ", \"esHidden\": " << c.es.hiddenSize << ",\n"
+      << "  \"esRankTies\": " << (c.es.tieAwareRanks ? 1 : 0) << ", \"esObsNorm\": " << (c.es.obsNormalization ? 1 : 0)
+      << ", \"esHidden2\": " << c.es.hiddenSize2 << "\n"
       << "}\n";
     return o.str();
 }
@@ -53,6 +55,9 @@ bool trainingParamsFromJson(const std::string& text, EvolutionConfig& c) {
     c.es.useAdam = flag("esAdam", c.es.useAdam);
     c.es.rankNormalization = flag("esRankNorm", c.es.rankNormalization);
     c.es.hiddenSize = std::max(1, toInt(extractValue(text, "esHidden"), c.es.hiddenSize));
+    c.es.tieAwareRanks = flag("esRankTies", c.es.tieAwareRanks);
+    c.es.obsNormalization = flag("esObsNorm", c.es.obsNormalization);
+    c.es.hiddenSize2 = std::clamp(toInt(extractValue(text, "esHidden2"), c.es.hiddenSize2), 0, 256);
     return true;
 }
 
