@@ -222,6 +222,7 @@ std::string TerrainDesign::toJson() const {
     if (generator.goalZone) o << "  \"genGoal\": 1,\n";
     if (generator.enemies > 0) o << "  \"genEnemies\": " << generator.enemies << ",\n";
     if (generator.crates > 0) o << "  \"genCrates\": " << generator.crates << ",\n";
+    if (generator.spawners > 0) o << "  \"genSpawners\": " << generator.spawners << ",\n";
     o << "  \"surfaces\": [\n";
     for (size_t i = 0; i < surfaces.size(); ++i) {
         const auto& s = surfaces[i];
@@ -271,6 +272,7 @@ bool TerrainDesign::fromJson(const std::string& text, std::string* err) {
     t.generator.goalZone = toInt(extractValue(text, "genGoal"), 0) != 0;
     t.generator.enemies = std::max(0, toInt(extractValue(text, "genEnemies"), 0));
     t.generator.crates = std::max(0, toInt(extractValue(text, "genCrates"), 0));
+    t.generator.spawners = std::max(0, toInt(extractValue(text, "genSpawners"), 0));
     t.level.fromJson(text);
 
     forEachArrayObject(text, "surfaces", [&](const std::string& obj) {

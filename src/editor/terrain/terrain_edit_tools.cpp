@@ -19,7 +19,8 @@ using Ref = TerrainEditor::Ref;
 
 // Zones, items, enemies and props are simulated with the robot and drawn at its depth.
 bool designSpace(Sel t) {
-    return t == Sel::Zone || t == Sel::Item || t == Sel::Enemy || t == Sel::Prop;
+    return t == Sel::Zone || t == Sel::Item || t == Sel::Enemy || t == Sel::Prop || t == Sel::Spawner ||
+           t == Sel::Event || t == Sel::Npc;
 }
 
 bool exists(const TerrainDesign& t, const Ref& r) {
@@ -34,6 +35,9 @@ bool exists(const TerrainDesign& t, const Ref& r) {
         case Sel::Item: return r.a >= 0 && r.a < (int)lv.items.size();
         case Sel::Enemy: return r.a >= 0 && r.a < (int)lv.enemies.size();
         case Sel::Prop: return r.a >= 0 && r.a < (int)lv.props.size();
+        case Sel::Spawner: return r.a >= 0 && r.a < (int)lv.spawners.size();
+        case Sel::Event: return r.a >= 0 && r.a < (int)lv.events.size();
+        case Sel::Npc: return r.a >= 0 && r.a < (int)lv.npcs.size();
         default: return false;
     }
 }
@@ -49,6 +53,9 @@ Vec2 posOf(const TerrainDesign& t, const Ref& r) {
         case Sel::Item: return t.level.items[r.a].pos;
         case Sel::Enemy: return t.level.enemies[r.a].pos;
         case Sel::Prop: return t.level.props[r.a].pos;
+        case Sel::Spawner: return t.level.spawners[r.a].pos;
+        case Sel::Event: return t.level.events[r.a].pos;
+        case Sel::Npc: return t.level.npcs[r.a].pos;
         default: return Vec2();
     }
 }
@@ -63,9 +70,18 @@ void setPos(TerrainDesign& t, const Ref& r, Vec2 p) {
         case Sel::Item: t.level.items[r.a].pos = p; break;
         case Sel::Enemy: t.level.enemies[r.a].pos = p; break;
         case Sel::Prop: t.level.props[r.a].pos = p; break;
+        case Sel::Spawner: t.level.spawners[r.a].pos = p; break;
+        case Sel::Event: t.level.events[r.a].pos = p; break;
+        case Sel::Npc: t.level.npcs[r.a].pos = p; break;
         default: break;
     }
 }
+
+// An event is a round marker of this size (m); its link handle stands this far to its right.
+constexpr double kEventRadius = 0.3;
+constexpr double kLinkReach = 0.75;
+const Color kEventColor{0.72, 0.5, 1.0, 1.0};
+const Color kSpawnerColor{0.95, 0.5, 0.75, 1.0};
 
 struct Box {
     Vec2 c;
@@ -84,6 +100,12 @@ bool boxOf(const TerrainDesign& t, const Ref& r, Box& b) {
     } else if (r.type == Sel::Prop) {
         const LevelProp& p = t.level.props[r.a];
         b = Box{p.pos, p.w, p.h, 0.0};
+    } else if (r.type == Sel::Spawner) {
+        const LevelSpawner& s = t.level.spawners[r.a];
+        b = Box{s.pos, s.w, s.h, 0.0};
+    } else if (r.type == Sel::Npc) {  // its place is its feet
+        const LevelNpc& c = t.level.npcs[r.a];
+        b = Box{c.pos + Vec2(0.0, c.height * 0.5), c.height * 0.54, c.height, 0.0};
     } else
         return false;
     return true;
@@ -97,6 +119,9 @@ bool circleOf(const TerrainDesign& t, const Ref& r, Vec2& c, double& radius) {
     } else if (r.type == Sel::Enemy) {
         c = t.level.enemies[r.a].pos;
         radius = t.level.enemies[r.a].radius;
+    } else if (r.type == Sel::Event) {
+        c = t.level.events[r.a].pos;
+        radius = kEventRadius;
     } else
         return false;
     return true;
@@ -113,6 +138,9 @@ void setBoxSize(TerrainDesign& t, const Ref& r, double w, double h) {
     } else if (r.type == Sel::Prop) {
         setField(t.level.props[r.a], "tPropW", w);
         setField(t.level.props[r.a], "tPropH", h);
+    } else if (r.type == Sel::Spawner) {
+        setField(t.level.spawners[r.a], "tSpnW", w);
+        setField(t.level.spawners[r.a], "tSpnH", h);
     }
 }
 
@@ -196,6 +224,14 @@ TerrainEditor::Ref TerrainEditor::pick(Vec2 wp) const {
     const LevelData& lv = _terrain.level;
     const Vec2 ap = toOwn(Sel::Zone, wp);
     const double ar = r * ownScale(Sel::Zone);
+    for (int i = (int)lv.events.size() - 1; i >= 0; --i)
+        if ((lv.events[i].pos - ap).length() <= kEventRadius + ar * 0.5) return Ref{Sel::Event, i};
+    for (int i = (int)lv.npcs.size() - 1; i >= 0; --i) {
+        const LevelNpc& c = lv.npcs[i];
+        if (std::fabs(ap.x - c.pos.x) <= c.height * 0.27 + ar * 0.25 && ap.y >= c.pos.y - ar * 0.25 &&
+            ap.y <= c.pos.y + c.height + ar * 0.25)
+            return Ref{Sel::Npc, i};
+    }
     for (int i = (int)lv.enemies.size() - 1; i >= 0; --i)
         if ((lv.enemies[i].pos - ap).length() <= lv.enemies[i].radius + ar * 0.5) return Ref{Sel::Enemy, i};
     for (int i = (int)lv.props.size() - 1; i >= 0; --i) {
@@ -207,6 +243,10 @@ TerrainEditor::Ref TerrainEditor::pick(Vec2 wp) const {
         if ((lv.items[i].pos - ap).length() <= lv.items[i].radius + ar * 0.5) return Ref{Sel::Item, i};
     for (int i = (int)_terrain.obstacles.size() - 1; i >= 0; --i)
         if (obstacleContains(_terrain.obstacles[i], wp)) return Ref{Sel::Obstacle, i};
+    for (int i = (int)lv.spawners.size() - 1; i >= 0; --i) {
+        const LevelSpawner& s = lv.spawners[i];
+        if (std::fabs(ap.x - s.pos.x) <= s.w * 0.5 && std::fabs(ap.y - s.pos.y) <= s.h * 0.5) return Ref{Sel::Spawner, i};
+    }
     for (int i = (int)lv.zones.size() - 1; i >= 0; --i)
         if (lv.zones[i].contains(ap)) return Ref{Sel::Zone, i};
     return Ref{};
@@ -215,6 +255,18 @@ TerrainEditor::Ref TerrainEditor::pick(Vec2 wp) const {
 // Handles of one element, in its own coordinates. `gap`: how far the rotate knob stands off.
 std::vector<TerrainEditor::HandlePos> TerrainEditor::handlesOf(const TerrainDesign& t, const Ref& r, double gap) {
     std::vector<HandlePos> out;
+    if (r.type == Sel::Event) {  // its only handle: the link, dragged onto what the event acts on
+        if (!exists(t, r)) return out;
+        const LevelEvent& e = t.level.events[r.a];
+        out.push_back({Handle::Link, e.pos + Vec2(kLinkReach, 0.0)});
+        // One per action that has a point: where the camera looks, where a move ends.
+        for (int k = 0; k < (int)e.actions.size(); ++k)
+            if (e.actions[k].hasPoint()) out.push_back({Handle::Point, e.actions[k].pos, k});
+        return out;
+    }
+    if (r.type == Sel::Npc) {  // moved as a whole, sized by its Height field
+        return out;
+    }
     Box b;
     if (boxOf(t, r, b)) {
         const double hw = b.w * 0.5, hh = b.h * 0.5;
@@ -236,7 +288,7 @@ std::vector<TerrainEditor::HandlePos> TerrainEditor::handlesOf(const TerrainDesi
     return out;
 }
 
-TerrainEditor::Handle TerrainEditor::handleAt(Vec2 wp) const {
+TerrainEditor::Handle TerrainEditor::handleAt(Vec2 wp, int* index) const {
     if (_sels.size() != 1) return Handle::None;
     const Ref& r = _sels[0];
     const double k = ownScale(r.type);
@@ -248,6 +300,7 @@ TerrainEditor::Handle TerrainEditor::handleAt(Vec2 wp) const {
         if (d < bd) {
             bd = d;
             best = h.handle;
+            if (index) *index = h.index;
         }
     }
     return best;
@@ -289,7 +342,7 @@ void TerrainEditor::mouseDown(Vec2 wp, int mods) {
     if (!_place.empty()) return placeClick(wp, shift);
 
     // The selection's handles sit on top of everything.
-    _handle = handleAt(wp);
+    _handle = handleAt(wp, &_handleIndex);
     if (_handle != Handle::None) {
         _gesture = Gesture::Handle;
         _dragBase = _terrain;
@@ -357,7 +410,60 @@ void TerrainEditor::mouseUp(Vec2 wp) {
         if ((wp - _downWorld).length() > pickRadius() * 0.5) selectInRect(_downWorld, wp, _marqueeAdd);
     } else if (_gesture == Gesture::Move && !_moved && _collapseOnUp)
         _sels.assign(1, _grab);
+    else if (_gesture == Gesture::Handle && _handle == Handle::Link)
+        dropLink(wp);
     _gesture = Gesture::None;
+}
+
+LevelEvent* TerrainEditor::selectedEvent() {
+    auto& events = _terrain.level.events;
+    return selType() == Sel::Event && selA() >= 0 && selA() < (int)events.size() ? &events[selA()] : nullptr;
+}
+LevelSpawner* TerrainEditor::selectedSpawner() {
+    auto& spawners = _terrain.level.spawners;
+    return selType() == Sel::Spawner && selA() >= 0 && selA() < (int)spawners.size() ? &spawners[selA()] : nullptr;
+}
+
+LevelNpc* TerrainEditor::selectedNpc() {
+    auto& npcs = _terrain.level.npcs;
+    return selType() == Sel::Npc && selA() >= 0 && selA() < (int)npcs.size() ? &npcs[selA()] : nullptr;
+}
+
+// What the link was dropped on decides the action: an enemy or item appears (and so is not there
+// at the start), a spawner brings in its next one.
+void TerrainEditor::dropLink(Vec2 wp) {
+    LevelEvent* ev = selectedEvent();
+    if (!ev) return;
+    const LevelData& lv = _terrain.level;
+    const Ref hit = pick(wp);
+    LevelAction a;
+    if (hit.type == Sel::Enemy) {
+        a.type = LevelAction::Type::Show;
+        a.kind = LevelAction::Target::Enemy;
+        a.target = lv.enemies[hit.a].id;
+    } else if (hit.type == Sel::Item) {
+        a.type = LevelAction::Type::Show;
+        a.kind = LevelAction::Target::Item;
+        a.target = lv.items[hit.a].id;
+    } else if (hit.type == Sel::Spawner) {
+        a.type = LevelAction::Type::Spawn;
+        a.kind = LevelAction::Target::Spawner;
+        a.target = lv.spawners[hit.a].id;
+    } else if (hit.type == Sel::Npc) {
+        a.type = LevelAction::Type::Show;
+        a.kind = LevelAction::Target::Npc;
+        a.target = lv.npcs[hit.a].id;
+    } else {
+        if ((wp - _downWorld).length() > pickRadius())
+            _ed.showToast("Drop the link on an enemy, an item or a spawner");
+        return;
+    }
+    // Showing something twice does nothing; a spawner may be fired several times by one event.
+    if (a.type == LevelAction::Type::Show)
+        for (const LevelAction& x : ev->actions)
+            if (x.type == a.type && x.kind == a.kind && x.target == a.target) return;
+    ev->actions.push_back(a);
+    handEdited();
 }
 
 // Every selected element to its place in `base` plus `d` (raw world; `base` may be the terrain itself).
@@ -389,6 +495,15 @@ void TerrainEditor::dragHandle(Vec2 wp) {
     if (_sels.size() != 1) return;
     const Ref r = _sels[0];
     if (!exists(_dragBase, r) || !exists(_terrain, r)) return;
+    if (_handle == Handle::Link) return;  // nothing changes until it is dropped (mouseUp)
+    if (_handle == Handle::Point) {
+        if (r.type != Sel::Event) return;
+        auto& actions = _terrain.level.events[r.a].actions;
+        if (_handleIndex < 0 || _handleIndex >= (int)actions.size()) return;
+        actions[_handleIndex].pos = snapped(toOwn(r.type, wp), snapNow());
+        handEdited();
+        return;
+    }
     const double s = snapNow();
     const Vec2 raw = toOwn(r.type, wp);
     const Vec2 p = snapped(raw, s);
@@ -463,6 +578,9 @@ void TerrainEditor::selectInRect(Vec2 a, Vec2 b, bool add) {
     for (int i = 0; i < (int)lv.items.size(); ++i) take(Ref{Sel::Item, i});
     for (int i = 0; i < (int)lv.enemies.size(); ++i) take(Ref{Sel::Enemy, i});
     for (int i = 0; i < (int)lv.props.size(); ++i) take(Ref{Sel::Prop, i});
+    for (int i = 0; i < (int)lv.spawners.size(); ++i) take(Ref{Sel::Spawner, i});
+    for (int i = 0; i < (int)lv.events.size(); ++i) take(Ref{Sel::Event, i});
+    for (int i = 0; i < (int)lv.npcs.size(); ++i) take(Ref{Sel::Npc, i});
 }
 
 void TerrainEditor::selectAll() {
@@ -598,18 +716,41 @@ void TerrainEditor::deleteSelected() {
                 // Objectives that named the zone go with it; its doors lose their switch.
                 const int id = lv.zones[r.a].id;
                 lv.zones.erase(lv.zones.begin() + r.a);
-                lv.objectives.erase(std::remove_if(lv.objectives.begin(), lv.objectives.end(),
-                                                   [&](const LevelObjective& o) {
-                                                       return o.usesZone() && o.zoneId == id;
-                                                   }),
-                                    lv.objectives.end());
+                for (int o = (int)lv.objectives.size() - 1; o >= 0; --o)
+                    if (lv.objectives[o].usesZone() && lv.objectives[o].zoneId == id) lv.removeObjective(o);
                 for (LevelProp& p : lv.props)
                     if (p.zoneId == id) p.zoneId = 0;
+                lv.forgetTarget(LevelAction::Target::Zone, id);
                 break;
             }
-            case Sel::Item: lv.items.erase(lv.items.begin() + r.a); break;
-            case Sel::Enemy: lv.enemies.erase(lv.enemies.begin() + r.a); break;
-            case Sel::Prop: lv.props.erase(lv.props.begin() + r.a); break;
+            // Events that named the element lose that action / stop waiting for it.
+            case Sel::Item:
+                lv.forgetTarget(LevelAction::Target::Item, lv.items[r.a].id);
+                lv.items.erase(lv.items.begin() + r.a);
+                break;
+            case Sel::Enemy:
+                lv.forgetTarget(LevelAction::Target::Enemy, lv.enemies[r.a].id);
+                lv.enemies.erase(lv.enemies.begin() + r.a);
+                break;
+            case Sel::Prop:
+                lv.forgetTarget(LevelAction::Target::Prop, lv.props[r.a].id);
+                lv.props.erase(lv.props.begin() + r.a);
+                break;
+            case Sel::Spawner:
+                lv.forgetTarget(LevelAction::Target::Spawner, lv.spawners[r.a].id);
+                lv.spawners.erase(lv.spawners.begin() + r.a);
+                break;
+            case Sel::Npc:
+                lv.forgetTarget(LevelAction::Target::Npc, lv.npcs[r.a].id);
+                lv.npcs.erase(lv.npcs.begin() + r.a);
+                break;
+            case Sel::Event: {
+                const int id = lv.events[r.a].id;
+                lv.events.erase(lv.events.begin() + r.a);
+                for (LevelEvent& e : lv.events)  // chains that waited for it wait for nothing now
+                    if (e.when == LevelEvent::When::EventDone && e.ref == id) e.ref = -1;
+                break;
+            }
             default: break;
         }
         edited = true;
@@ -644,6 +785,9 @@ bool TerrainEditor::copyTo(Clipboard& c) const {
             case Sel::Item: c.items.push_back(lv.items[r.a]); break;
             case Sel::Enemy: c.enemies.push_back(lv.enemies[r.a]); break;
             case Sel::Prop: c.props.push_back(lv.props[r.a]); break;
+            case Sel::Spawner: c.spawners.push_back(lv.spawners[r.a]); break;
+            case Sel::Event: c.events.push_back(lv.events[r.a]); break;
+            case Sel::Npc: c.npcs.push_back(lv.npcs[r.a]); break;
             default: continue;
         }
         grow(toWorld(r.type, posOf(_terrain, r)));
@@ -680,14 +824,32 @@ void TerrainEditor::pasteClipboard(const Clipboard& c, Vec2 d, Vec2 dd) {
         lv.zones.push_back(z);
         _sels.push_back(Ref{Sel::Zone, (int)lv.zones.size() - 1});
     }
+    std::vector<std::pair<int, int>> itemIds, enemyIds, spawnerIds, eventIds, npcIds;
+    const auto copyOf = [](const std::vector<std::pair<int, int>>& ids, int old) {
+        for (const auto& p : ids)
+            if (p.first == old) return p.second;
+        return old;  // not copied along: the copy keeps naming the original
+    };
     for (LevelItem it : c.items) {
+        const int old = it.id;
         it.id = lv.nextItemId();
+        itemIds.push_back({old, it.id});
         it.pos += dd;
         lv.items.push_back(it);
         _sels.push_back(Ref{Sel::Item, (int)lv.items.size() - 1});
     }
+    for (LevelSpawner s : c.spawners) {
+        const int old = s.id;
+        s.id = lv.nextSpawnerId();
+        spawnerIds.push_back({old, s.id});
+        s.pos += dd;
+        lv.spawners.push_back(s);
+        _sels.push_back(Ref{Sel::Spawner, (int)lv.spawners.size() - 1});
+    }
     for (LevelEnemy e : c.enemies) {
+        const int old = e.id;
         e.id = lv.nextEnemyId();
+        enemyIds.push_back({old, e.id});
         e.pos += dd;
         lv.enemies.push_back(e);
         _sels.push_back(Ref{Sel::Enemy, (int)lv.enemies.size() - 1});
@@ -703,6 +865,40 @@ void TerrainEditor::pasteClipboard(const Clipboard& c, Vec2 d, Vec2 dd) {
         lv.props.push_back(p);
         _sels.push_back(Ref{Sel::Prop, (int)lv.props.size() - 1});
     }
+    for (LevelNpc c2 : c.npcs) {
+        const int old = c2.id;
+        c2.id = lv.nextNpcId();
+        npcIds.push_back({old, c2.id});
+        c2.pos += dd;
+        lv.npcs.push_back(c2);
+        _sels.push_back(Ref{Sel::Npc, (int)lv.npcs.size() - 1});
+    }
+    // Events last: what was copied along with one is what its copy acts on and waits for.
+    const size_t firstEvent = lv.events.size();
+    for (LevelEvent e : c.events) {
+        const int old = e.id;
+        e.id = lv.nextEventId();
+        eventIds.push_back({old, e.id});
+        e.pos += dd;
+        for (LevelAction& a : e.actions) {
+            if (a.hasPoint()) a.pos += dd;
+            if (a.kind == LevelAction::Target::Npc) a.target = copyOf(npcIds, a.target);
+            a.target = a.kind == LevelAction::Target::Enemy     ? copyOf(enemyIds, a.target)
+                       : a.kind == LevelAction::Target::Item    ? copyOf(itemIds, a.target)
+                       : a.kind == LevelAction::Target::Spawner ? copyOf(spawnerIds, a.target)
+                       : a.kind == LevelAction::Target::Zone    ? copyOf(zoneIds, a.target)
+                                                                : a.target;
+        }
+        if (e.ref > 0)
+            e.ref = e.when == LevelEvent::When::ZoneEntered      ? copyOf(zoneIds, e.ref)
+                    : e.when == LevelEvent::When::EnemyDestroyed ? copyOf(enemyIds, e.ref)
+                    : e.when == LevelEvent::When::ItemCollected  ? copyOf(itemIds, e.ref)
+                                                                 : e.ref;
+        lv.events.push_back(e);
+        _sels.push_back(Ref{Sel::Event, (int)lv.events.size() - 1});
+    }
+    for (size_t i = firstEvent; i < lv.events.size(); ++i)
+        if (lv.events[i].when == LevelEvent::When::EventDone) lv.events[i].ref = copyOf(eventIds, lv.events[i].ref);
     handEdited();
 }
 
@@ -767,6 +963,130 @@ void TerrainEditor::drawOverlay() {
         const bool sel = isSelected(Ref{Sel::Obstacle, i});
         drawOutline(_terrain, Ref{Sel::Obstacle, i}, sel ? kSelColor : Color{0.7, 0.75, 0.85, 1.0}, sel ? 2.5 : 1.0);
     }
+    // Spawners and events exist only here: a run shows what they bring in, never themselves.
+    const LevelData& lv = _terrain.level;
+    const double ds = 1.0 / ownScale(Sel::Zone);  // design metres -> world
+    const auto dashed = [&](Vec2 a, Vec2 b, const Color& c) {
+        const double len = (b - a).length(), step = pickRadius() * 1.2;
+        if (len < 1e-6) return;
+        const Vec2 u = (b - a) / len;
+        for (double s = 0.0; s < len; s += step * 2.0) _renderer.drawLine(a + u * s, a + u * std::min(len, s + step), c, 1.5);
+    };
+    // Where an element an action or a trigger names is (world); false = there is none.
+    const auto whereIs = [&](LevelAction::Target kind, int id, Vec2& out) {
+        if (kind == LevelAction::Target::Enemy) {
+            for (const LevelEnemy& e : lv.enemies)
+                if (e.id == id) return out = toWorld(Sel::Enemy, e.pos), true;
+        } else if (kind == LevelAction::Target::Item) {
+            for (const LevelItem& it : lv.items)
+                if (it.id == id) return out = toWorld(Sel::Item, it.pos), true;
+        } else if (kind == LevelAction::Target::Spawner) {
+            if (const LevelSpawner* s = lv.findSpawner(id)) return out = toWorld(Sel::Spawner, s->pos), true;
+        } else if (kind == LevelAction::Target::Zone) {
+            if (const LevelZone* z = lv.findZone(id)) return out = toWorld(Sel::Zone, z->pos), true;
+        } else if (kind == LevelAction::Target::Npc) {
+            if (const LevelNpc* c = lv.findNpc(id)) return out = toWorld(Sel::Npc, c->pos + Vec2(0.0, c->height * 0.5)), true;
+        }
+        return false;
+    };
+    for (int i = 0; i < (int)lv.spawners.size(); ++i) {
+        const LevelSpawner& s = lv.spawners[i];
+        const bool sel = isSelected(Ref{Sel::Spawner, i});
+        const Vec2 c = toWorld(Sel::Spawner, s.pos);
+        _renderer.drawBox(c, 0.0, s.w * ds, s.h * ds, kSpawnerColor.withAlpha(0.10));
+        const Vec2 hw(s.w * 0.5 * ds, 0.0), hh(0.0, s.h * 0.5 * ds);
+        const Color edge = sel ? kSelColor : kSpawnerColor;
+        dashed(c - hw - hh, c + hw - hh, edge);
+        dashed(c + hw - hh, c + hw + hh, edge);
+        dashed(c + hw + hh, c - hw + hh, edge);
+        dashed(c - hw + hh, c - hw - hh, edge);
+        // What it makes, in the middle: an enemy's ring or an item's dot.
+        const bool item = s.make == LevelSpawner::Make::Item;
+        const double rr = (item ? s.itemRadius : s.proto.radius) * ds;
+        _renderer.drawCircleOutline(c, rr, item ? Color{1.0, 0.85, 0.25, 0.9} : Color{0.85, 0.3, 0.35, 0.9}, 2.0);
+        _renderer.drawLine(c - Vec2(rr * 0.5, 0.0), c + Vec2(rr * 0.5, 0.0), edge, 2.0);  // a plus: "more of these"
+        _renderer.drawLine(c - Vec2(0.0, rr * 0.5), c + Vec2(0.0, rr * 0.5), edge, 2.0);
+    }
+    for (int i = 0; i < (int)lv.events.size(); ++i) {
+        const LevelEvent& e = lv.events[i];
+        const bool sel = isSelected(Ref{Sel::Event, i});
+        const Vec2 c = toWorld(Sel::Event, e.pos);
+        Vec2 at;
+        // Dashed: what it waits for. Solid: what it does (thicker while it is selected).
+        if (e.usesRef() && e.ref > 0) {
+            const LevelAction::Target k = e.when == LevelEvent::When::ZoneEntered      ? LevelAction::Target::Zone
+                                          : e.when == LevelEvent::When::EnemyDestroyed ? LevelAction::Target::Enemy
+                                          : e.when == LevelEvent::When::ItemCollected  ? LevelAction::Target::Item
+                                                                                       : LevelAction::Target::None;
+            if (k != LevelAction::Target::None && whereIs(k, e.ref, at)) dashed(at, c, kEventColor.withAlpha(0.8));
+            if (e.when == LevelEvent::When::EventDone)
+                if (const LevelEvent* from = lv.findEvent(e.ref)) dashed(toWorld(Sel::Event, from->pos), c, kEventColor.withAlpha(0.8));
+        }
+        // Actions with a point: where the camera looks (a frame) or where a move ends (a ghost of
+        // what moves, joined to it by an arrow).
+        for (const LevelAction& a : e.actions) {
+            if (!a.hasPoint()) continue;
+            const Vec2 p = toWorld(Sel::Event, a.pos);
+            const Color pc = kEventColor.withAlpha(sel ? 1.0 : 0.55);
+            if (a.type == LevelAction::Type::Camera) {
+                dashed(c, p, pc);
+                // The view it gives when it sets a zoom, else a small viewfinder.
+                const double hh = (a.zoom > 0.0 ? a.zoom : 0.5) * ds, hw = hh * 1.6;
+                _renderer.drawBoxOutline(p, 0.0, hw * 2.0, hh * 2.0, pc, sel ? 2.0 : 1.2);
+                _renderer.drawLine(p - Vec2(hh * 0.15, 0.0), p + Vec2(hh * 0.15, 0.0), pc, 1.5);
+                _renderer.drawLine(p - Vec2(0.0, hh * 0.15), p + Vec2(0.0, hh * 0.15), pc, 1.5);
+            } else if (whereIs(a.kind, a.target, at)) {
+                Vec2 end = p;
+                if (a.kind == LevelAction::Target::Npc) {
+                    if (const LevelNpc* who = lv.findNpc(a.target)) {
+                        end = p + Vec2(0.0, who->height * 0.5 * ds);
+                        _renderer.drawBoxOutline(end, 0.0, who->height * 0.54 * ds, who->height * ds, pc, 1.2);
+                    }
+                } else {
+                    for (const LevelEnemy& en : lv.enemies)
+                        if (en.id == a.target) _renderer.drawCircleOutline(p, en.radius * ds, pc, 1.2);
+                }
+                dashed(at, end, pc);
+            }
+        }
+        for (const LevelAction& a : e.actions)
+            if (whereIs(a.kind, a.target, at)) {
+                _renderer.drawLine(c, at, kEventColor.withAlpha(sel ? 1.0 : 0.6), sel ? 2.5 : 1.5);
+                const Vec2 d = at - c;  // an arrow head at the target's end
+                if (d.length() > 1e-6) {
+                    const Vec2 u = d / d.length(), tip = at - u * (pickRadius() * 0.6);
+                    const double hl = pickRadius() * 1.1;
+                    _renderer.drawLine(tip, tip - u.rotated(0.45) * hl, kEventColor, 2.0);
+                    _renderer.drawLine(tip, tip - u.rotated(-0.45) * hl, kEventColor, 2.0);
+                }
+            }
+        const double rr = kEventRadius * ds;
+        _renderer.drawCircle(c, rr, dark);
+        _renderer.drawCircleOutline(c, rr, sel ? kSelColor : kEventColor, sel ? 2.5 : 2.0);
+        // A clock hand for timers, a bolt-like tick for the rest.
+        if (e.usesSeconds() || e.when == LevelEvent::When::Start) {
+            _renderer.drawLine(c, c + Vec2(0.0, rr * 0.65), kEventColor, 2.0);
+            _renderer.drawLine(c, c + Vec2(rr * 0.45, 0.0), kEventColor, 2.0);
+        } else {
+            _renderer.drawLine(c + Vec2(-rr * 0.4, rr * 0.5), c + Vec2(rr * 0.4, 0.0), kEventColor, 2.0);
+            _renderer.drawLine(c + Vec2(rr * 0.4, 0.0), c + Vec2(-rr * 0.4, -rr * 0.5), kEventColor, 2.0);
+        }
+    }
+    // Not there at the start (an event shows it): a violet ring around it.
+    for (const LevelEnemy& e : lv.enemies)
+        if (lv.shownByEvent(LevelAction::Target::Enemy, e.id))
+            _renderer.drawCircleOutline(toWorld(Sel::Enemy, e.pos), (e.radius + 0.12) * ds, kEventColor.withAlpha(0.9), 1.5);
+    for (const LevelItem& it : lv.items)
+        if (lv.shownByEvent(LevelAction::Target::Item, it.id))
+            _renderer.drawCircleOutline(toWorld(Sel::Item, it.pos), (it.radius + 0.12) * ds, kEventColor.withAlpha(0.9), 1.5);
+    for (const LevelNpc& c : lv.npcs)
+        if (lv.shownByEvent(LevelAction::Target::Npc, c.id))
+            _renderer.drawBoxOutline(toWorld(Sel::Npc, c.pos + Vec2(0.0, c.height * 0.5)), 0.0, (c.height * 0.54 + 0.24) * ds,
+                                     (c.height + 0.24) * ds, kEventColor.withAlpha(0.9), 1.5);
+    // The link being dragged.
+    if (_gesture == Gesture::Handle && _handle == Handle::Link && _sels.size() == 1 && exists(_terrain, _sels[0]))
+        _renderer.drawLine(toWorld(Sel::Event, posOf(_terrain, _sels[0])), _mouseWorld, kEventColor, 2.5);
+
     // One selected level element is highlighted where it is drawn; several get their outlines here.
     for (const Ref& s : _sels)
         if (s.type == Sel::Spawn || s.type == Sel::Finish || (_sels.size() > 1 && designSpace(s.type)))
@@ -786,10 +1106,19 @@ void TerrainEditor::drawOverlay() {
                     _renderer.drawCircle(w, r * 1.3, Color{0.95, 0.95, 0.98, 1.0});
                     _renderer.drawCircleOutline(w, r * 1.3, dark, 1.5);
                     break;
+                case Handle::Point:  // an action's point, in the events' colour
+                    _renderer.drawBox(w, M_PI * 0.25, r * 2.2, r * 2.2, kEventColor);
+                    _renderer.drawBoxOutline(w, M_PI * 0.25, r * 2.2, r * 2.2, dark, 1.5);
+                    break;
                 case Handle::Travel:
                 case Handle::Patrol:  // where a mover goes: a diamond
                     _renderer.drawBox(w, M_PI * 0.25, r * 2.2, r * 2.2, Color{1.0, 0.6, 0.15, 1.0});
                     _renderer.drawBoxOutline(w, M_PI * 0.25, r * 2.2, r * 2.2, dark, 1.5);
+                    break;
+                case Handle::Link:  // a violet knob on a short stalk
+                    _renderer.drawLine(toWorld(s.type, posOf(_terrain, s)), w, kEventColor, 1.5);
+                    _renderer.drawCircle(w, r * 1.3, kEventColor);
+                    _renderer.drawCircleOutline(w, r * 1.3, dark, 1.5);
                     break;
                 case Handle::Radius:
                     _renderer.drawCircle(w, r * 1.1, Color{0.95, 0.95, 0.98, 1.0});
@@ -835,7 +1164,8 @@ std::string TerrainEditor::statusText() const {
     if (!_place.empty()) return "Placing: click the terrain";
     if (_sels.empty()) return "No selection";
     if (_sels.size() > 1) return std::to_string(_sels.size()) + " elements selected";
-    static const char* kNames[] = {"", "Vertex", "Obstacle", "Spawn", "Finish line", "Zone", "Item", "Enemy", "Object"};
+    static const char* kNames[] = {"", "Vertex", "Obstacle", "Spawn", "Finish line", "Zone", "Item", "Enemy", "Object",
+                                   "Spawner", "Event", "Story actor"};
     return std::string(kNames[(int)_sels[0].type]) + " selected";
 }
 
@@ -886,6 +1216,9 @@ bool TerrainEditor::debugScript(const std::string& script, std::string* err) {
                               : s[0] == 'i' ? Sel::Item
                               : s[0] == 'e' ? Sel::Enemy
                               : s[0] == 'p' ? Sel::Prop
+                              : s[0] == 'w' ? Sel::Spawner
+                              : s[0] == 't' ? Sel::Event
+                              : s[0] == 'n' ? Sel::Npc
                               : s[0] == 'o' ? Sel::Obstacle
                                             : Sel::None;
                 r = Ref{t, std::atoi(s.c_str() + 1)};
@@ -912,15 +1245,20 @@ bool TerrainEditor::debugScript(const std::string& script, std::string* err) {
             static const std::pair<const char*, Handle> kNames[] = {
                 {"ne", Handle::NE},         {"nw", Handle::NW},         {"sw", Handle::SW},
                 {"se", Handle::SE},         {"rot", Handle::Rotate},    {"travel", Handle::Travel},
-                {"radius", Handle::Radius}, {"patrol", Handle::Patrol},
+                {"radius", Handle::Radius}, {"patrol", Handle::Patrol}, {"link", Handle::Link},
             };
             Handle want = Handle::None;
             for (const auto& n : kNames)
                 if (f[1] == n.first) want = n.second;
+            int wantIndex = 0;  // "point.K": the point of the event's action K
+            if (f[1].rfind("point.", 0) == 0) {
+                want = Handle::Point;
+                wantIndex = std::atoi(f[1].c_str() + 6);
+            }
             bool found = false;
             if (_sels.size() == 1)
                 for (const HandlePos& h : handlesOf(_terrain, _sels[0], pickRadius() * ownScale(_sels[0].type)))
-                    if (h.handle == want && !found) {
+                    if (h.handle == want && h.index == wantIndex && !found) {
                         const Vec2 w = toWorld(_sels[0].type, h.pos);
                         mouseDown(w, 0);
                         if (_gesture != Gesture::Handle || _handle != want) return fail(op);

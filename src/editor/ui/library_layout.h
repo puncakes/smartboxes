@@ -48,6 +48,9 @@ inline Color libraryItemColor(const std::string& id) {
     if (id == "crate") return Color{0.72, 0.52, 0.3};
     if (id == "platform") return Color{0.6, 0.62, 0.68};
     if (id == "door") return Color{0.6, 0.4, 0.25};
+    if (id.rfind("spawner_", 0) == 0) return Color{0.95, 0.5, 0.75};
+    if (id.rfind("event_", 0) == 0) return Color{0.72, 0.5, 1.0};
+    if (id == "npc") return Color{0.35, 0.75, 0.95};
     return Color{0.6, 0.65, 0.75};
 }
 

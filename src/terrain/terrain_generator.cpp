@@ -179,7 +179,7 @@ void addLevelElements(TerrainDesign& t, double featureStart, uint64_t seed) {
     constexpr double kItemRadius = 0.25;
     constexpr double kGoalSize = 3.0;
     const GeneratorParams& gp = t.generator;
-    if (gp.items <= 0 && !gp.goalZone && gp.enemies <= 0 && gp.crates <= 0) return;
+    if (gp.items <= 0 && !gp.goalZone && gp.enemies <= 0 && gp.crates <= 0 && gp.spawners <= 0) return;
     Rng r(seed ^ 0xA5C3E1B79D2F4601ULL);
     const double x0 = featureStart + 1.0, x1 = std::max(x0 + 0.5, t.finishX - 1.0);
     for (int i = 0; i < gp.items; ++i) {
@@ -222,6 +222,32 @@ void addLevelElements(TerrainDesign& t, double featureStart, uint64_t seed) {
     if (!t.level.enemies.empty()) {
         LevelObjective destroy;
         destroy.type = LevelObjective::Type::DestroyEnemies;  // count 0: all of them
+        t.level.objectives.push_back(destroy);
+    }
+    // Pop-up targets: spawner areas over equal stretches of the course (their own stream again).
+    // Each brings in targets at places that change every generation, one at a time.
+    Rng rs(seed ^ 0x51B7C3A9E4D2068FULL);
+    for (int i = 0; i < gp.spawners; ++i) {
+        const double a = x0 + (x1 - x0) * i / gp.spawners, b = x0 + (x1 - x0) * (i + 1) / gp.spawners;
+        const double x = 0.5 * (a + b), ground = t.heightAt(x);
+        if (ground <= t.killY) continue;
+        LevelSpawner s;
+        s.id = t.level.nextSpawnerId();
+        s.make = LevelSpawner::Make::Enemy;
+        s.proto.kind = LevelEnemy::Kind::Target;
+        s.proto.hp = 20.0;
+        s.w = std::clamp(b - a, 2.0, 8.0);
+        s.h = 1.4;
+        s.pos = Vec2(x, ground + rs.nextDouble(1.1, 1.5));
+        s.atStart = 1;
+        s.every = 3.0;
+        s.alive = 1;
+        s.max = 5;
+        t.level.spawners.push_back(s);
+    }
+    if (gp.spawners > 0 && t.level.enemies.empty() && !t.level.spawners.empty()) {
+        LevelObjective destroy;
+        destroy.type = LevelObjective::Type::DestroyEnemies;  // count 0: every one they bring in
         t.level.objectives.push_back(destroy);
     }
     // Crates to haul to the end of the course: again their own random stream.
@@ -278,6 +304,7 @@ TerrainDesign generateTerrain(const GeneratorParams& params) {
     t.generator.items = std::max(0, params.items);
     t.generator.enemies = std::max(0, params.enemies);
     t.generator.crates = std::max(0, params.crates);
+    t.generator.spawners = std::max(0, params.spawners);
     t.name = std::string(terrainGenTypeName(params.type)) + " #" + std::to_string(params.seed);
     t.surfaces.clear();
 
@@ -363,6 +390,8 @@ bool parseGeneratorSpec(const std::string& spec, GeneratorParams& out, std::stri
             p.enemies = (int)std::clamp(num, 0.0, 200.0);
         else if (k == "crates")
             p.crates = (int)std::clamp(num, 0.0, 50.0);
+        else if (k == "spawners")
+            p.spawners = (int)std::clamp(num, 0.0, 20.0);
         else if (k == "goal")
             p.goalZone = num != 0.0;
         else {
@@ -382,6 +411,7 @@ std::string formatGeneratorSpec(const GeneratorParams& p) {
     if (p.goalZone) ss << ",goal=1";
     if (p.enemies > 0) ss << ",enemies=" << p.enemies;
     if (p.crates > 0) ss << ",crates=" << p.crates;
+    if (p.spawners > 0) ss << ",spawners=" << p.spawners;
     return ss.str();
 }
 

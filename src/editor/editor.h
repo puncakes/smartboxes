@@ -156,6 +156,10 @@ public:
     }
     // Robot the views follow: the generation's best so far (of `runner`, default the main run).
     const Robot* liveLeader(const SimulationRunner* runner = nullptr) const;
+    // Story cues of the watched attempt (terrain/level_story.h). storySkip: camera moves that began
+    // before this level time are not shown. skipStoryCamera: true if a move was on (it is cut short).
+    double storySkip() const { return _storySkip; }
+    bool skipStoryCamera();
     void syncLiveThruster(int designThrusterId);  // a thruster edited while a run is going
 
     // ---- Terrain ----
@@ -235,6 +239,11 @@ private:
     RenderSettings _render;
     EvolutionConfig _training;
     EditorCamera _cam;
+    double _storySkip = -1.0;
+    bool _storyCamOn = false;  // a camera cue is moving _cam; _storyCamBase = where it goes back to
+    EditorCamera _storyCamBase;
+    void applyStoryCamera();
+    void storyCamTouched();
     Selection _sel;
 
     // Components

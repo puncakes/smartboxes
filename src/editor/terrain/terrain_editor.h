@@ -52,10 +52,11 @@ public:
     bool applyGeneratorField(const std::string& field, double value);  // seed / difficulty / length
 
     // ---- Edit mode ----
-    enum class Sel { None, Vertex, Obstacle, Spawn, Finish, Zone, Item, Enemy, Prop };
-    // One element of the terrain: `a` = surface / obstacle / zone / item / enemy / prop index,
-    // `b` = vertex index. Zones, items, enemies and props live in design coordinates (they are
-    // drawn at the robots' depth: Editor::designXf()), everything else in raw world coordinates.
+    enum class Sel { None, Vertex, Obstacle, Spawn, Finish, Zone, Item, Enemy, Prop, Spawner, Event, Npc };
+    // One element of the terrain: `a` = surface / obstacle / zone / item / enemy / prop / spawner /
+    // event index, `b` = vertex index. Zones, items, enemies, props, spawners and event markers
+    // live in design coordinates (they are drawn at the robots' depth: Editor::designXf()),
+    // everything else in raw world coordinates.
     struct Ref {
         Sel type = Sel::None;
         int a = -1, b = -1;
@@ -94,6 +95,27 @@ public:
     void cyclePropKind();  // of the selected prop
     void cyclePropZone();  // selected door: its switch zone (next one, then none)
     void togglePropLatch();  // selected door: stays open once opened
+    // Spawners (the selected one): what it makes, and whether that stands on the ground.
+    void cycleSpawnerKind();  // target -> turret -> drone -> item
+    void toggleSpawnerGround();
+    // Events (the selected one; a level's scripting, see terrain/level_events.h). True while the
+    // terrain is a level: only then does the Level Library offer the Events category.
+    bool offersEvents() const { return _terrain.level.attemptOnly; }
+    void cycleEventWhen();
+    void cycleEventRef();  // the zone / objective / enemy / item / event it waits for
+    void cycleActionType(int index);
+    void removeAction(int index);
+    void moveActionUp(int index);
+    void addCueAction();  // a dialog line (presentation only)
+    // Actions with a point (dragged on the canvas: Handle::Point). The camera looks at the middle
+    // of the view; a move starts 2 m beside the first story actor / enemy.
+    void addCameraAction();
+    void addMoveAction(bool enemy);
+    void cycleActionTarget(int index);  // which actor / enemy a move is about; a dialog's speaker
+    // Story actors (the selected one).
+    void cycleNpcTint();
+    void setNpcName(const std::string& name);
+    void setActionText(int index, const std::string& text);
     void addObjective();  // a sensible next one: collect the items, reach a goal zone, survive
     void cycleObjectiveType(int index);
     void cycleObjectiveZone(int index);
@@ -157,10 +179,12 @@ private:
     // ---- Edit mode state ----
     enum class Gesture { None, Move, Handle, Marquee };
     // Handles of a single selection. Corners resize a box (the opposite corner stays put).
-    enum class Handle { None, NE, NW, SW, SE, Rotate, Travel, Radius, Patrol };
+    // Link (events): dragged onto an element, it adds an action on that element to the event.
+    enum class Handle { None, NE, NW, SW, SE, Rotate, Travel, Radius, Patrol, Link, Point };
     struct HandlePos {
         Handle handle;
         Vec2 pos;  // the element's own coordinates
+        int index = 0;  // Handle::Point: which action of the event
     };
     struct Clipboard {
         std::vector<TerrainSurface> surfaces;  // whole surfaces only
@@ -169,15 +193,19 @@ private:
         std::vector<LevelItem> items;
         std::vector<LevelEnemy> enemies;
         std::vector<LevelProp> props;
+        std::vector<LevelSpawner> spawners;
+        std::vector<LevelEvent> events;
+        std::vector<LevelNpc> npcs;
         Vec2 anchor;  // raw world: the middle of what was copied
         int count() const {
             return (int)(surfaces.size() + obstacles.size() + zones.size() + items.size() + enemies.size() +
-                         props.size());
+                         props.size() + spawners.size() + events.size() + npcs.size());
         }
     };
     std::vector<Ref> _sels;
     Gesture _gesture = Gesture::None;
     Handle _handle = Handle::None;
+    int _handleIndex = 0;  // Handle::Point: the action being dragged
     Ref _grab;  // Move: the element under the mouse (the one that snaps to the grid)
     Vec2 _downWorld, _mouseWorld;
     bool _mouseSeen = false;
@@ -209,11 +237,16 @@ private:
     double ownScale(Sel type) const;  // own units per world unit
     double snapNow() const;  // the grid step in force (0 = none), with the Alt override
     Ref pick(Vec2 worldPos) const;
-    Handle handleAt(Vec2 worldPos) const;
+    Handle handleAt(Vec2 worldPos, int* index = nullptr) const;
     static std::vector<HandlePos> handlesOf(const TerrainDesign& t, const Ref& r, double gap);
     bool insertVertex(Vec2 worldPos);  // Shift+click on a segment; selects the new vertex
     void moveSelection(const TerrainDesign& base, Vec2 worldDelta);  // positions = base + delta
     void dragHandle(Vec2 worldPos);
+    // The link handle was dropped at worldPos: an action on the element there joins the selected event.
+    void dropLink(Vec2 worldPos);
+    LevelEvent* selectedEvent();
+    LevelSpawner* selectedSpawner();
+    LevelNpc* selectedNpc();
     void placeClick(Vec2 worldPos, bool keepTool);
     void finishSurface();
     void selectInRect(Vec2 a, Vec2 b, bool add);

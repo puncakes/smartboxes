@@ -555,6 +555,7 @@ void UIManager::render() {
     }
 
     // Left panel – parts library
+    _libraryPanel.setLevelEvents(_editor->terrainEditor().offersEvents());
     if (!lm.leftCollapsed)
         _libraryPanel.render(*_renderer, lm, _editor->tools().tool, _editor->isSimRunning(), _editor->tools().presetId,
                              _editor->terrainEditor().editMode(), _editor->terrainEditor().placing());

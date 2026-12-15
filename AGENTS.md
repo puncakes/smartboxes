@@ -60,11 +60,13 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
 - `--fitness F`: a fitness file, or a preset's name (`--fitness Objectives`, `--fitness "Walk 1m/s"`).
 - `--es-rank-ties`, `--es-obs-norm`, `--hidden2 N`: the optional OpenAI-ES settings (all off by default; see
   OpenAI-ES options below). A run without them must stay bit-identical.
-- `--terrain-gen "TYPE,items=N,goal=1,enemies=N,crates=N"`: generated course with N collectibles, a goal zone, N
-  practice targets and N crates to deliver to the end (+ their objectives). The ground is the same as without them,
+- `--terrain-gen "TYPE,items=N,goal=1,enemies=N,crates=N,spawners=N"`: generated course with N collectibles, a goal zone, N
+  practice targets, N crates to deliver to the end (+ their objectives) and N target spawners (pop-up targets). The ground is the same as without them,
   and each kind has its own RNG stream.
 - `--check-level F`: what is wrong with a terrain file's level (`problem: …` = cannot be won like this, `remark: …`)
   and `verified: yes|no|stale` (the author's winning playtest, see Level designer); exit code 0 fine / 1 a problem.
+  A level with events also prints one `spawner: …` / `event: …` / `actor: …` line each; `--attempt` then adds
+  ` events=fired/n` and ` cues=n` (presentation actions that came due).
 - `--check-campaign`: one line per campaign level (`n | chapter | file | title | control | stars | rewards | starter |
   courses`) plus `problem: …` (a listed level that is missing or cannot be won, an unknown reward part, a bad course
   spec or fitness preset, an unreadable starter pack, more stars needed than can be had) / `remark: …`; exit code
@@ -95,9 +97,10 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
     `zN` / `iN` / `eN` / `pN` level zone / item / enemy / prop by index (enters terrain edit mode).
     `:open` opens the parent chooser.
   - `--screenshot-edit "OP;OP;…"` — terrain edit mode gestures, in order (`TerrainEditor::debugScript`; positions are
-    raw world): `select:REF` / `add:REF` (`zN iN eN pN oN` = zone / item / enemy / prop / obstacle index, `vS.V` =
+    raw world): `select:REF` / `add:REF` (`zN iN eN pN oN wN tN nN` = zone / item / enemy / prop / obstacle / spawner / event / story actor index, `vS.V` =
     vertex, `spawn`, `finish`), `grab:HANDLE:DX:DY` (`move`, or a handle of the single selection: `ne nw sw se rot
-    travel radius patrol`), `place:WHAT:X:Y[:shift]` (a Level Library id), `arm:WHAT`, `click:X:Y[:shift]`,
+    travel radius patrol link point.K`; `link` = an event's knob, dropped on an enemy / item / spawner / actor; `point.K` =
+    the point of its action K), `place:WHAT:X:Y[:shift]` (a Level Library id), `arm:WHAT`, `click:X:Y[:shift]`,
     `drag:X0:Y0:X1:Y1[:shift]`, `move:X:Y`, `key:copy|paste|dup|all|del|enter|esc|left|right|up|down|undo|redo|mark`
     (`mark` = an undo step here), `do:ACTION` (a Terrain tab button id, e.g. `do:addObjective`), `snap:STEP`,
     `save:FILE`. Check an edit by grepping the saved file rather than by a screenshot.
@@ -241,6 +244,14 @@ needs a trained walker or a robot with two skills and test keys).
   of a new kind also needs a `TerrainEditor::Sel` value with its cases in `terrain_edit_tools.cpp` (`exists`, `posOf` /
   `setPos`, `boxOf` or `circleOf` for outline and handles, `pick`, `selectInRect`, delete, clipboard) and a check in
   `checkLevel` (`terrain/level_check.cpp`) for whatever can make it pointless.
+- **Level event action** (what an event does): `LevelAction::Type` (before `Other`) + its JSON name and label in
+  `terrain/level_events.cpp`, `kLevelActionTypeCount`. One that changes the run: add it to `gameplay()` and act in
+  `LevelProgress::runAction` (per robot, batch-step safe). One that is only shown (camera, dialog): leave it out of
+  `gameplay()`; it is then recorded as a cue and played for the watched robot (`Editor::drawLevelHud` shows Dialog).
+  A presentation action is played in `storyAt`; one with a point (`hasPoint()`) gets a `Handle::Point` diamond on
+  the canvas and `tActX` / `tActY` rows for free; its button goes in the event block of `Builder::levelSection()`.
+  What the link handle makes when dropped on an element: `TerrainEditor::dropLink`. A new trigger: `LevelEvent::When`
+  + `LevelProgress::eventCondition`, `TerrainEditor::cycleEventRef`.
 - **Level assist type** (lifeline): `LevelAssist::Type` + name / label in `level_data.*`, its effect in
   `SimulationRunner::useAssist`, a uses field (`tAssist*` row of `kLevelFields`) in `Builder::levelSection()`, its
   button in `Builder::testPanel()` (`act:testAssist:<name>`, tooltip in `buttonHelp`) and in `GameShell::drawPlay`.
@@ -430,6 +441,43 @@ needs a trained walker or a robot with two skills and test keys).
   fire; one that is shot to pieces or falls below `killY` is lost, and a required Deliver / Protect that can no longer
   be met loses the level (`LoseReason::CargoLost`).
 - Recover copies the `LevelProgress` to the new robot and calls `Robot::restoreProps()`: crates stay where they were.
+
+**Events** (`terrain/level_events.*`: spawners, triggers, actions)
+- Two audiences. A training course gets **spawners** only: a `LevelSpawner` is an area with its own schedule (`atStart`,
+  `every`, `alive`, `max`) and needs no wiring. A level (`lvAttemptOnly`, set by New Level) also gets **events**
+  (`LevelEvent`: one trigger + ordered `LevelAction`s) and trigger zones. The split is in what the editor offers
+  (`TerrainEditor::offersEvents()` → the Level Library's Events category, the zone-kind cycle); events found in a
+  course file still run and can be selected and deleted.
+- Spawning = revealing: nothing is created while a level runs. `expandEvents` (called on the robot's own `LevelData`
+  copy in `Robot::buildFromDesignOffset`) turns every spawner into its `max` ordinary enemies / items at seeded
+  places, all `hidden`; an authored enemy / item some Show action names starts hidden too (derived, never stored).
+  `LevelProgress` only flips "here" flags, so arrays stay parallel and batched stepping stays exact. A hidden element
+  does not exist for rays, targeting, enemy fire, pickups or drawing, but counts in totals ("destroy all" waits).
+- Triggers are tested per robot in `LevelProgress::stepEvents` from level time and that robot's own state only.
+- Randomness comes from `LevelData::eventSeed` (runtime only, never saved): spawn places and `chance` rolls. Training
+  sets a new one per generation, shared by the population (`SimulationRunner::rebuildFromGa`); the champion is then
+  picked on fixed validation draws (`usesValidation()`), as for procedural terrains. An attempt uses its attempt seed.
+  A level without events or spawners takes none of these paths (runs stay bit-identical).
+- Presentation actions (Dialog, Camera, MoveNpc, Show / Hide of a story actor; Wait is reserved) never change a run:
+  `LevelProgress` records them as `cues()` and nothing else. `storyAt` (`terrain/level_story.*`, a pure function of
+  the level, the cue list and the level time) turns the watched robot's cues into what to show: where each actor is,
+  the camera move that is on, the dialog line and its speaker. Every view calls it; no view stores story state.
+  `levelContentHash` ignores these actions, story actors, the marker position and the name.
+- Story actors (`LevelNpc`, `LevelData::npcs`, JSON `lvNpcs` with `np*` keys) are shown only: no body, no rays, not in
+  `LevelProgress`. Anything done to one is a cue (`LevelAction::gameplay()` is false for `Target::Npc`). They are
+  drawn by `Renderer::drawLevelElements`; a speaker gets a small bubble there, the words go in the HUD box
+  (`Editor::drawLevelHud`).
+- Camera moves apply to attempts only, in two places: `PreviewWindow::drawRunView` (the shell's follow camera) and
+  `Editor::applyStoryCamera` (the workshop canvas has no follow camera, so the real `_cam` glides there and back;
+  pan / zoom takes it back). Enter skips (`Editor::skipStoryCamera` → `storySkip()`, passed to `storyAt`).
+- `MoveEnemy` is gameplay: `LevelProgress` keeps an offset track per enemy (`enemyOffset`, a function of level time),
+  added in `enemyPos()`, which everything already asks. Only authored enemies can be named.
+- JSON after `lvProps`, only when set: `lvEvents` (`ev*` keys, actions `ac*`) and `lvSpawners` (`sp*`); unknown
+  action types are kept as read. Events name objectives by index: remove / reorder them through
+  `LevelData::removeObjective` / `TerrainEditor::moveObjectiveUp`. Deleting an element calls `LevelData::forgetTarget`
+  (a watching `ref` becomes -1 = nothing; 0 means "none left" for enemies / items).
+- Editor: spawners and event markers are drawn only by `TerrainEditor::drawOverlay` (solid arrows = actions, dashed =
+  what an event waits for, a violet ring = not there at the start). Generator: `spawners=N` / `genSpawners`.
 
 **Level designer** (terrain edit mode, `terrain_edit_tools.cpp`)
 - The left panel is the Level Library while editing (`LibraryPanel` in level mode; item ids are what

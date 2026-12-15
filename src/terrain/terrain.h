@@ -35,6 +35,7 @@ struct GeneratorParams {
     bool goalZone = false;  // goal zone at the end of the features, with a "reach it" objective
     int enemies = 0;  // practice targets (harmless) along the features, with a "destroy all" objective
     int crates = 0;  // crates along the features, with a drop zone at the end and a "deliver all" objective
+    int spawners = 0;  // target spawners along the features: pop-up targets at new places every generation
 };
 
 // Ground polyline, left to right; solid below the line.

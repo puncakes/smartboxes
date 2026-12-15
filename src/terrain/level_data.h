@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mech_math.h"
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -16,8 +17,8 @@ namespace mech {
 // Axis-aligned box region, tested against a robot's chest.
 struct LevelZone {
     // Hazard: entering it loses the level. Switch: pressed while the chest or a crate is inside
-    // (it opens the doors that name it).
-    enum class Kind { Goal, Hazard, Checkpoint, Switch };
+    // (it opens the doors that name it). Trigger: nothing by itself; events name it (ZoneEntered).
+    enum class Kind { Goal, Hazard, Checkpoint, Switch, Trigger };
     int id = 0;
     Kind kind = Kind::Goal;
     Vec2 pos;  // centre
@@ -30,6 +31,10 @@ struct LevelItem {
     int id = 0;
     Vec2 pos;
     double radius = 0.25;
+    // Runtime only (set by expandEvents, never saved): made by that spawner (0 = authored), and
+    // not there until an event shows it.
+    int spawner = 0;
+    bool hidden = false;
 };
 
 // Hostile, per robot like items: every robot of a population fights its own copy. Not a physics
@@ -52,6 +57,9 @@ struct LevelEnemy {
     double speed = 1.5;  // m/s (drone)
     // Reserved: a robot design (with its networks) that will drive this enemy instead of the script.
     std::string robot;
+    // Runtime only (set by expandEvents, never saved): see LevelItem.
+    int spawner = 0;
+    bool hidden = false;
     bool shoots() const { return kind != Kind::Target; }
     Vec2 posAt(double time) const;  // where it is at level time `time` (drones move)
 };
@@ -106,6 +114,110 @@ struct LevelObjective {
     }
 };
 
+// ---------------------------------------------------------------------------
+// Scripted events (terrain/level_events.h): "when X, do these". Nothing is created while a level
+// runs: what an event brings in is in the level from the start, hidden, and the event shows it.
+// ---------------------------------------------------------------------------
+
+// One thing an event does. Gameplay actions change the run and are part of the level's content;
+// presentation actions (camera, dialog, ...) are only recorded as cues for whoever is watching.
+struct LevelAction {
+    enum class Type {
+        Show,  // a hidden enemy / item appears
+        Hide,  // an enemy / item goes away (it then counts as neither destroyed nor collected)
+        Spawn,  // the next one of a spawner appears
+        // Reserved: read, kept and written, not acted on yet.
+        OpenDoor,
+        Camera,
+        Dialog,
+        MoveNpc,
+        Wait,
+        MoveEnemy,  // enemy `target` travels to `pos` in `seconds` (0 = at once); a drone patrols around it
+        Other  // a type this build does not know: `other` keeps its name
+    };
+    enum class Target { None, Enemy, Item, Spawner, Prop, Zone, Npc };
+    Type type = Type::Show;
+    double delay = 0.0;  // s after the event fired
+    Target kind = Target::None;
+    int target = 0;  // id of the element
+    std::string text;  // Dialog
+    Vec2 pos;  // Camera: where it looks. MoveNpc / MoveEnemy: where it goes (design coordinates)
+    double seconds = 0.0;  // Camera: how long it stays. Moves: travel time. Dialog: how long it is up
+    double zoom = 0.0;  // Camera: metres shown above and below the point; 0 = as it was
+    std::string other;  // Type::Other: the type name as read
+    // Changes the run (the rest is only shown: cues). Anything done to a story actor is a cue.
+    bool gameplay() const {
+        if (kind == Target::Npc) return false;
+        return type == Type::Show || type == Type::Hide || type == Type::Spawn || type == Type::OpenDoor ||
+               type == Type::MoveEnemy;
+    }
+    bool hasPoint() const { return type == Type::Camera || type == Type::MoveNpc || type == Type::MoveEnemy; }
+};
+
+struct LevelEvent {
+    enum class When {
+        Start,  // the first step
+        Time,  // level time reaches `seconds`
+        Every,  // each `seconds`, `repeat` times
+        ZoneEntered,  // the chest enters zone `ref`
+        ObjectiveDone,  // objective number `ref` (0-based) is completed
+        EnemyDestroyed,  // enemy `ref` is destroyed; 0 = no enemy that has appeared is left
+        ItemCollected,  // item `ref` is collected; 0 = no item that has appeared is left
+        EventDone  // event `ref` fired
+    };
+    int id = 0;
+    std::string name;
+    Vec2 pos;  // its marker in the level designer (design coordinates); nothing else uses it
+    When when = When::Time;
+    int ref = 0;
+    double seconds = 3.0;
+    int repeat = 1;  // how often it may fire (1..kMaxEventRepeat)
+    double chance = 1.0;  // per firing
+    std::vector<LevelAction> actions;
+    bool usesSeconds() const { return when == When::Time || when == When::Every; }
+    bool usesRef() const { return when >= When::ZoneEntered; }
+    bool repeats() const { return when != When::Start && when != When::Time; }
+};
+
+// An area that brings in enemies or items at random places inside it. It runs itself (its own
+// schedule), which is all a training course needs; on a level, events may fire it too (Spawn).
+struct LevelSpawner {
+    enum class Make { Enemy, Item };
+    int id = 0;
+    Vec2 pos;  // centre of the area
+    double w = 4.0, h = 2.0;
+    Make make = Make::Enemy;
+    LevelEnemy proto;  // what it makes (Make::Enemy): kind and stats; pos / id are not used
+    double itemRadius = 0.25;  // Make::Item
+    int atStart = 1;  // there from the first step
+    double every = 4.0;  // s between further ones; 0 = none
+    int alive = 0;  // at most this many of its own around at once; 0 = no limit
+    int max = 5;  // in total (1..kMaxSpawnerTotal)
+    bool onGround = false;  // each one stands on the surface below its place
+};
+
+// A story actor: a character that is only shown. It collides with nothing, is never shot and is not
+// part of any robot's level state, so nothing done to it can change a run. Events show, hide and
+// walk it, and a dialog line can be its speech bubble (terrain/level_story.h plays that back).
+struct LevelNpc {
+    int id = 0;
+    std::string name;
+    Vec2 pos;  // its feet (design coordinates)
+    double height = 1.6;
+    int tint = 0;  // index into kNpcTintCount colours
+    std::string art;  // sprite name (gfx/parts/<art>.png); empty = a simple figure
+};
+constexpr int kNpcTintCount = 6;
+
+constexpr int kMaxEventRepeat = 50;
+constexpr int kMaxSpawnerTotal = 50;
+constexpr int kLevelEventWhenCount = 8;
+constexpr int kLevelActionTypeCount = 9;  // without Other
+const char* levelEventWhenName(LevelEvent::When w);  // "start", "time", ... (JSON ids)
+const char* levelEventWhenLabel(LevelEvent::When w);  // "At the start", "At time", ...
+const char* levelActionTypeName(const LevelAction& a);  // "show", "hide", ... (JSON ids)
+const char* levelActionTargetName(LevelAction::Target t);  // "", "enemy", "item", "spawner", "prop", "zone"
+
 // Who drives the robot when the level is attempted. Autonomous: its networks only. Assisted: the
 // networks drive, the player may spend the level's assists. Piloted: the player also switches
 // skills with the test keys.
@@ -132,7 +244,7 @@ inline bool levelAssistNeedsPoint(LevelAssist::Type t) {  // spent by clicking a
     return t == LevelAssist::Type::Waypoint || t == LevelAssist::Type::AirStrike;
 }
 
-constexpr int kLevelZoneKindCount = 4;
+constexpr int kLevelZoneKindCount = 5;
 constexpr int kLevelObjectiveTypeCount = 7;
 constexpr int kLevelEnemyKindCount = 3;
 constexpr int kLevelPropKindCount = 3;
@@ -154,6 +266,13 @@ struct LevelData {
     std::vector<LevelEnemy> enemies;
     std::vector<LevelProp> props;
     std::vector<LevelObjective> objectives;
+    std::vector<LevelEvent> events;
+    std::vector<LevelSpawner> spawners;
+    std::vector<LevelNpc> npcs;  // story actors: shown only
+    // Runtime only, never saved: picks the spawners' places and the events' chances. A training
+    // generation shares one, an attempt uses its attempt seed.
+    uint64_t eventSeed = 1;
+    bool expanded = false;  // expandEvents has run on this copy (a robot's own)
     double timeLimit = 0.0;  // s; 0 = none (the run's duration ends the attempt)
     bool sequential = false;  // objectives have to be completed in list order
     LevelControl control = LevelControl::Autonomous;
@@ -178,8 +297,28 @@ struct LevelData {
     // Nothing to write or track.
     bool empty() const {
         return zones.empty() && items.empty() && enemies.empty() && props.empty() && objectives.empty() &&
-               timeLimit <= 0.0;
+               events.empty() && spawners.empty() && npcs.empty() && timeLimit <= 0.0;
     }
+    bool hasEvents() const { return !events.empty() || !spawners.empty(); }
+    const LevelNpc* findNpc(int id) const;
+    int npcIndex(int id) const;  // -1 = none
+    int nextNpcId() const;
+    // What happens depends on eventSeed: runs with different seeds cannot be compared.
+    bool hasRandomEvents() const;
+    const LevelEvent* findEvent(int id) const;
+    const LevelSpawner* findSpawner(int id) const;
+    int nextEventId() const;
+    int nextSpawnerId() const;
+    // An authored enemy / item some Show action names: it is not there at the start.
+    bool shownByEvent(LevelAction::Target kind, int id) const;
+    // "At 3 s", "When zone 2 is entered", ... (the event's row, --check-level).
+    std::string describe(const LevelEvent& e) const;
+    std::string describe(const LevelAction& a) const;  // "Show enemy 3 after 1 s"
+    // An element is gone: drop the actions that named it and the triggers that watched it (ids
+    // are reused, a stale one would bind to the next element made).
+    void forgetTarget(LevelAction::Target kind, int id);
+    // Objective `index` goes; events that waited for it wait for nothing, later ones keep theirs.
+    void removeObjective(int index);
     bool hasObjectives() const { return !objectives.empty(); }
     int requiredCount() const;  // objectives that are not optional
     const LevelZone* findZone(int id) const;

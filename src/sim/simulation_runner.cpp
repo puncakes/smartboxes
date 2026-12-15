@@ -135,6 +135,8 @@ void SimulationRunner::createPopulation() {
     }
     // Allow strategy to adjust population (e.g., mirrored ES needs even)
     _config.population = (int)_strategy->populationSize();
+    _eventGeneration = _generation;
+    _validationVersion = -1;
     rebuildFromGa();
 }
 
@@ -157,11 +159,17 @@ TerrainDesign SimulationRunner::terrainForGeneration(int generation) {
 void SimulationRunner::buildValidationSet() {
     _validationSet.clear();
     for (int k = 0; k < std::max(1, _config.env.validationTerrains); ++k) {
-        GeneratorParams gp = _config.env.gen;
-        gp.enabled = true;
-        gp.difficulty = _config.env.finalDifficulty();
-        gp.seed = mixSeed(_config.env.seed ^ 0x5A17D47EULL, (uint64_t)k) % 1000000007ULL;
-        _validationSet.push_back(generateTerrain(gp));
+        const uint64_t seed = mixSeed(_config.env.seed ^ 0x5A17D47EULL, (uint64_t)k);
+        if (_config.env.procedural) {
+            GeneratorParams gp = _config.env.gen;
+            gp.enabled = true;
+            gp.difficulty = _config.env.finalDifficulty();
+            gp.seed = seed % 1000000007ULL;
+            _validationSet.push_back(generateTerrain(gp));
+        } else {
+            _validationSet.push_back(_terrain);  // a fixed course whose events are random: fixed draws of it
+        }
+        _validationSet.back().level.eventSeed = seed | 1;
     }
     _validationWorlds.clear();
     for (size_t k = 0; k < _validationSet.size(); ++k) _validationWorlds.push_back(std::make_unique<PhysicsWorld>());
@@ -197,6 +205,14 @@ void SimulationRunner::rebuildFromGa() {
     resetWorlds(k);
     _worldBegin.assign(k + 1, 0);
     for (int s = 0; s <= k; ++s) _worldBegin[s] = s * n / k;
+    // Random events: the whole generation shares one draw (a fair comparison), the next gets another.
+    if (_terrain.level.hasRandomEvents()) {
+        _terrain.level.eventSeed = mixSeed(_config.env.seed ^ 0xE7E47D2A11ULL, (uint64_t)_eventGeneration) | 1;
+        if (!_config.env.procedural && _validationVersion != _terrainVersion) {
+            buildValidationSet();
+            _validationVersion = _terrainVersion;
+        }
+    }
 
     _population.clear();
     _population.reserve(n);
@@ -267,6 +283,7 @@ void SimulationRunner::beginAttemptRun() {
         if (!_attemptBase) _attemptBase = std::make_unique<TerrainDesign>(_terrain);
         _terrain.varyLevel(_attemptSeed);
     }
+    _terrain.level.eventSeed = _attemptSeed | 1;  // the same seed plays the same events
 }
 
 void SimulationRunner::startTest(const RobotDesign& design, const EvolutionConfig& cfg) {
@@ -361,6 +378,9 @@ void SimulationRunner::stepAttempt() {
     r.itemsTotal = lp.itemsTotal();
     r.enemies = lp.enemiesDestroyed();
     r.enemiesTotal = lp.enemyCount();
+    r.events = lp.eventsFired();
+    r.eventsTotal = lp.eventCount();
+    r.cues = (int)lp.cues().size();
     r.crates = lp.cratesAlive();
     r.cratesTotal = lp.level().crateCount();
     r.hull = _population[0].hull();
@@ -399,6 +419,8 @@ std::string AttemptResult::summary() const {
       << "/" << itemsTotal << " stars=" << stars << " help=" << attemptHelpName(help);
     if (enemiesTotal > 0) o << " enemies=" << enemies << "/" << enemiesTotal << " hull=" << hull;
     if (cratesTotal > 0) o << " crates=" << crates << "/" << cratesTotal;
+    if (eventsTotal > 0) o << " events=" << events << "/" << eventsTotal;
+    if (cues > 0) o << " cues=" << cues;
     return o.str();
 }
 
@@ -434,7 +456,7 @@ void SimulationRunner::loopPlayback() {
 // _championGen uses the same numbering as generation() (the gen being evaluated).
 bool SimulationRunner::updateChampion() {
     bool newChampion = false;
-    if (_config.env.procedural) {
+    if (usesValidation()) {
         // Raw fitness depends on this generation's terrain: validate the
         // generation's best on fixed terrains and keep the best validated.
         const EnvironmentConfig& env = _config.env;
@@ -485,11 +507,10 @@ void SimulationRunner::reportGeneration(const std::vector<double>& fits, double 
     _history.push_back(GenStats{_generation - 1, best, mean, _championFitness});
     log() << "Generation " << _generation << " [" << (_strategy ? _strategy->name() : "?") << "] best fitness " << best
           << " mean " << mean << " champion " << _championFitness;
-    if (_config.env.procedural) {
-        log() << " difficulty " << evaluatedDifficulty;
-        if ((_generation - 1) % std::max(1, _config.env.validateEvery) == 0 || _config.env.validateEvery <= 1)
-            log() << " validation " << _lastValidation;
-    }
+    if (_config.env.procedural) log() << " difficulty " << evaluatedDifficulty;
+    if (usesValidation() &&
+        ((_generation - 1) % std::max(1, _config.env.validateEvery) == 0 || _config.env.validateEvery <= 1))
+        log() << " validation " << _lastValidation;
     log() << "\n";
 }
 
@@ -507,6 +528,7 @@ void SimulationRunner::evolvePopulation() {
     if (_strategy) _strategy->nextGeneration();
     const double evaluatedDifficulty = _difficulty;
     if (_config.env.procedural) setTerrain(terrainForGeneration(_generation + 1));  // applied by rebuild
+    _eventGeneration = _generation + 1;
     rebuildFromGa();
     _genTime = 0.0;
     _generation++;
@@ -771,7 +793,7 @@ std::ostream& SimulationRunner::log() const {
 int SimulationRunner::worldsNeeded(const EvolutionConfig& cfg) const {
     const int pop = std::max(1, cfg.population);
     int n = std::max(1, std::min({pop, std::clamp(_worldCap, 1, kMaxWorlds)}));
-    if (cfg.env.procedural) n += std::max(1, cfg.env.validationTerrains);
+    if (cfg.env.procedural || _terrain.level.hasRandomEvents()) n += std::max(1, cfg.env.validationTerrains);
     return n;
 }
 

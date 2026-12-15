@@ -1,4 +1,5 @@
 #include "terrain/level_progress.h"
+#include "terrain/level_events.h"
 #include <algorithm>
 #include <cmath>
 
@@ -30,6 +31,26 @@ void LevelProgress::begin(const LevelData& level, double killY, Vec2 chestPos) {
         _enemyHp.push_back(e.hp);
         _enemyCool.push_back(e.cooldown);
         _enemyHpTotal += e.hp;
+        _enemyHere.push_back(e.hidden ? 0 : 1);
+        _enemyBorn.push_back(0.0);
+        _enemyMove.push_back(EnemyMove{});
+    }
+    for (const LevelItem& it : level.items) _itemHere.push_back(it.hidden ? 0 : 1);
+    _events.assign(level.events.size(), EventState{});
+    for (size_t i = 0; i < level.events.size(); ++i) _events[i].next = std::max(0.05, level.events[i].seconds);
+    // A spawner's own schedule: some from the first step, then one every so often.
+    _spawners.assign(level.spawners.size(), SpawnerState{});
+    for (size_t s = 0; s < level.spawners.size(); ++s) {
+        const LevelSpawner& sp = level.spawners[s];
+        if (sp.make == LevelSpawner::Make::Enemy) {
+            for (size_t i = 0; i < level.enemies.size(); ++i)
+                if (level.enemies[i].spawner == sp.id) _spawners[s].members.push_back((int)i);
+        } else {
+            for (size_t i = 0; i < level.items.size(); ++i)
+                if (level.items[i].spawner == sp.id) _spawners[s].members.push_back((int)i);
+        }
+        _spawners[s].due = sp.every;
+        for (int k = 0; k < sp.atStart; ++k) spawnFrom(s);
     }
     for (const LevelProp& p : level.props) {
         _propPos.push_back(p.pos);
@@ -40,6 +61,197 @@ void LevelProgress::begin(const LevelData& level, double killY, Vec2 chestPos) {
         if (p.kind == LevelProp::Kind::Crate) ++_cratesAlive;
     }
     updateTarget(chestPos);
+}
+
+// ---- Events ----
+// Everything here depends on this robot's own state and the level clock only, one step at a time:
+// robots sharing a world, and batched stepping, get the same result.
+
+Vec2 LevelProgress::enemyOffset(size_t i) const {
+    if (i >= _enemyMove.size()) return Vec2();
+    const EnemyMove& m = _enemyMove[i];
+    if (m.seconds <= 1e-9 || _time >= m.start + m.seconds) return m.to;
+    const double t = std::max(0.0, (_time - m.start) / m.seconds);
+    return m.from + (m.to - m.from) * t;
+}
+
+void LevelProgress::showEnemy(size_t i) {
+    if (i >= _enemyHere.size() || _enemyHere[i] || _enemyHp[i] <= 0.0) return;
+    _enemyHere[i] = 1;
+    _enemyBorn[i] = _time;
+    _enemyCool[i] = _level.enemies[i].cooldown;  // it does not shoot the moment it appears
+}
+
+void LevelProgress::showItem(size_t i) {
+    if (i < _itemHere.size() && !_collected[i]) _itemHere[i] = 1;
+}
+
+int LevelProgress::spawnerAlive(size_t s) const {
+    const SpawnerState& st = _spawners[s];
+    const bool enemy = _level.spawners[s].make == LevelSpawner::Make::Enemy;
+    int n = 0;
+    for (int k = 0; k < st.next; ++k) {
+        const size_t i = (size_t)st.members[k];
+        if (enemy ? _enemyHere[i] && _enemyHp[i] > 0.0 : _itemHere[i] && !_collected[i]) ++n;
+    }
+    return n;
+}
+
+bool LevelProgress::spawnFrom(size_t s) {
+    if (s >= _spawners.size()) return false;
+    SpawnerState& st = _spawners[s];
+    if (st.next >= (int)st.members.size()) return false;
+    const size_t i = (size_t)st.members[st.next++];
+    if (_level.spawners[s].make == LevelSpawner::Make::Enemy)
+        showEnemy(i);
+    else
+        showItem(i);
+    return true;
+}
+
+bool LevelProgress::eventCondition(const LevelEvent& e, Vec2 chestPos) const {
+    switch (e.when) {
+        case LevelEvent::When::ZoneEntered: {
+            const LevelZone* z = _level.findZone(e.ref);
+            return z && z->contains(chestPos);
+        }
+        case LevelEvent::When::ObjectiveDone: return e.ref >= 0 && e.ref < (int)_done.size() && _done[e.ref];
+        case LevelEvent::When::EnemyDestroyed: {
+            if (e.ref < 0) return false;
+            bool any = false;
+            for (size_t i = 0; i < _enemyHp.size(); ++i) {
+                if (e.ref > 0) {
+                    if (_level.enemies[i].id == e.ref) return _enemyHp[i] <= 0.0;
+                    continue;
+                }
+                if (!_enemyHere[i]) continue;
+                if (_enemyHp[i] > 0.0) return false;
+                any = true;
+            }
+            return e.ref == 0 && any;  // none that has appeared is left
+        }
+        case LevelEvent::When::ItemCollected: {
+            if (e.ref < 0) return false;
+            bool any = false;
+            for (size_t i = 0; i < _collected.size(); ++i) {
+                if (e.ref > 0) {
+                    if (_level.items[i].id == e.ref) return _collected[i] != 0;
+                    continue;
+                }
+                if (!_itemHere[i]) continue;
+                if (!_collected[i]) return false;
+                any = true;
+            }
+            return e.ref == 0 && any;
+        }
+        default: break;
+    }
+    return false;
+}
+
+void LevelProgress::runAction(size_t ev, size_t act) {
+    const LevelAction& a = _level.events[ev].actions[act];
+    if (!a.gameplay()) {
+        _cues.push_back(Cue{_time, (int)ev, (int)act});
+        return;
+    }
+    const bool show = a.type == LevelAction::Type::Show, hide = a.type == LevelAction::Type::Hide;
+    if ((show || hide) && a.kind == LevelAction::Target::Enemy) {
+        for (size_t i = 0; i < _level.enemies.size(); ++i) {
+            if (_level.enemies[i].id != a.target) continue;
+            if (show)
+                showEnemy(i);
+            else
+                _enemyHere[i] = 0;
+        }
+    } else if ((show || hide) && a.kind == LevelAction::Target::Item) {
+        for (size_t i = 0; i < _level.items.size(); ++i) {
+            if (_level.items[i].id != a.target) continue;
+            if (show)
+                showItem(i);
+            else
+                _itemHere[i] = 0;
+        }
+    } else if (a.type == LevelAction::Type::Spawn && a.kind == LevelAction::Target::Spawner) {
+        for (size_t s = 0; s < _level.spawners.size(); ++s)
+            if (_level.spawners[s].id == a.target) spawnFrom(s);
+    }
+    else if (a.type == LevelAction::Type::MoveEnemy && a.kind == LevelAction::Target::Enemy) {
+        // From wherever events have it now to the new place; its own patrol goes on around that.
+        for (size_t i = 0; i < _level.enemies.size(); ++i)
+            if (_level.enemies[i].id == a.target)
+                _enemyMove[i] = EnemyMove{enemyOffset(i), a.pos - _level.enemies[i].pos, _time, a.seconds};
+    }
+    // OpenDoor: reserved.
+}
+
+void LevelProgress::fireEvent(size_t i) {
+    const LevelEvent& e = _level.events[i];
+    EventState& st = _events[i];
+    const int n = st.tries++;
+    if (e.chance < 1.0 && eventRoll(_level.eventSeed, e.id, n) >= e.chance) return;
+    if (st.ran++ == 0) ++_eventsFired;
+    for (size_t k = 0; k < e.actions.size(); ++k) {
+        if (e.actions[k].delay > 1e-9)
+            _pending.push_back(Pending{_time + e.actions[k].delay, (int)i, (int)k});
+        else
+            runAction(i, k);
+    }
+}
+
+void LevelProgress::stepEvents(Vec2 chestPos) {
+    // Delayed actions that have come due, in the order they were queued.
+    for (size_t p = 0; p < _pending.size();) {
+        if (_time < _pending[p].at - 1e-9) {
+            ++p;
+            continue;
+        }
+        const Pending due = _pending[p];
+        _pending.erase(_pending.begin() + (long)p);
+        runAction((size_t)due.event, (size_t)due.action);
+    }
+
+    for (size_t s = 0; s < _spawners.size(); ++s) {
+        const LevelSpawner& sp = _level.spawners[s];
+        SpawnerState& st = _spawners[s];
+        if (sp.every <= 0.0 || st.next >= (int)st.members.size() || _time < st.due - 1e-9) continue;
+        if (sp.alive > 0 && spawnerAlive(s) >= sp.alive) continue;  // waits until there is room
+        spawnFrom(s);
+        st.due = _time + sp.every;
+    }
+
+    for (size_t i = 0; i < _events.size(); ++i) {
+        const LevelEvent& e = _level.events[i];
+        EventState& st = _events[i];
+        const int limit = e.repeats() ? std::clamp(e.repeat, 1, kMaxEventRepeat) : 1;
+        if (st.tries >= limit) continue;
+        switch (e.when) {
+            case LevelEvent::When::Start: fireEvent(i); break;
+            case LevelEvent::When::Time:
+                if (_time >= e.seconds - 1e-9) fireEvent(i);
+                break;
+            case LevelEvent::When::Every:
+                if (_time >= st.next - 1e-9) {
+                    st.next += std::max(0.05, e.seconds);
+                    fireEvent(i);
+                }
+                break;
+            case LevelEvent::When::EventDone:
+                for (size_t k = 0; k < _events.size(); ++k)
+                    if (_level.events[k].id == e.ref && k != i && _events[k].ran > st.seen) {
+                        ++st.seen;
+                        fireEvent(i);
+                        break;
+                    }
+                break;
+            default: {
+                const bool now = eventCondition(e, chestPos);
+                if (now && !st.was) fireEvent(i);
+                _events[i].was = now;
+                break;
+            }
+        }
+    }
 }
 
 void LevelProgress::win() {
@@ -160,7 +372,7 @@ int LevelProgress::nearestItem(Vec2 from) const {
     int best = -1;
     double bestD = 0.0;
     for (size_t i = 0; i < _level.items.size(); ++i) {
-        if (_collected[i]) continue;
+        if (_collected[i] || !_itemHere[i]) continue;
         const double d = (_level.items[i].pos - from).lengthSq();
         if (best < 0 || d < bestD) {
             best = (int)i;
@@ -174,7 +386,7 @@ int LevelProgress::nearestEnemy(Vec2 from) const {
     int best = -1;
     double bestD = 0.0;
     for (size_t i = 0; i < _enemyHp.size(); ++i) {
-        if (_enemyHp[i] <= 0.0) continue;
+        if (!_enemyHere[i] || _enemyHp[i] <= 0.0) continue;
         const double d = (enemyPos(i) - from).lengthSq();
         if (best < 0 || d < bestD) {
             best = (int)i;
@@ -187,7 +399,7 @@ int LevelProgress::nearestEnemy(Vec2 from) const {
 double LevelProgress::enemyOnRay(Vec2 from, Vec2 dir, double maxDist, int* index) const {
     double best = -1.0;
     for (size_t i = 0; i < _enemyHp.size(); ++i) {
-        if (_enemyHp[i] <= 0.0) continue;
+        if (!_enemyHere[i] || _enemyHp[i] <= 0.0) continue;
         // Ray against the enemy's circle: first intersection along dir.
         const Vec2 to = enemyPos(i) - from;
         const double r = _level.enemies[i].radius, along = Vec2::dot(to, dir);
@@ -207,7 +419,7 @@ double LevelProgress::enemyOnRay(Vec2 from, Vec2 dir, double maxDist, int* index
 
 void LevelProgress::damageEnemy(int i, double damage) {
     if (!_active || _outcome != Outcome::Running || i < 0 || i >= (int)_enemyHp.size()) return;
-    if (_enemyHp[i] <= 0.0 || damage <= 0.0) return;
+    if (!_enemyHere[i] || _enemyHp[i] <= 0.0 || damage <= 0.0) return;
     const double dealt = std::min(damage, _enemyHp[i]);
     _enemyHp[i] -= dealt;
     _damageDealt += dealt;
@@ -218,7 +430,8 @@ void LevelProgress::damageEnemy(int i, double damage) {
 }
 
 bool LevelProgress::enemyReady(size_t i) const {
-    return _outcome == Outcome::Running && i < _enemyHp.size() && _enemyHp[i] > 0.0 && _level.enemies[i].shoots() &&
+    return _outcome == Outcome::Running && i < _enemyHp.size() && _enemyHere[i] && _enemyHp[i] > 0.0 &&
+           _level.enemies[i].shoots() &&
            _enemyCool[i] <= 1e-9;
 }
 
@@ -236,7 +449,7 @@ int LevelProgress::airStrike(Vec2 at) {
     _strikeTime = _time;
     int hit = 0;
     for (size_t i = 0; i < _enemyHp.size(); ++i) {
-        if (_enemyHp[i] <= 0.0) continue;
+        if (!_enemyHere[i] || _enemyHp[i] <= 0.0) continue;
         const double reach = kAirStrikeRadius + _level.enemies[i].radius;
         if ((enemyPos(i) - at).lengthSq() > reach * reach) continue;
         damageEnemy((int)i, kAirStrikeDamage);
@@ -403,7 +616,7 @@ void LevelProgress::step(double dt, Vec2 chestPos, const std::vector<LevelProbe>
     for (double& c : _enemyCool) c = std::max(0.0, c - dt);
 
     for (size_t i = 0; i < _level.items.size(); ++i) {
-        if (_collected[i]) continue;
+        if (_collected[i] || !_itemHere[i]) continue;
         const LevelItem& it = _level.items[i];
         for (const LevelProbe& p : parts) {
             const double reach = p.radius + it.radius;
@@ -450,6 +663,7 @@ void LevelProgress::step(double dt, Vec2 chestPos, const std::vector<LevelProbe>
         if (z.kind == LevelZone::Kind::Hazard) return lose(LoseReason::Hazard);
         if (z.kind == LevelZone::Kind::Checkpoint) _checkpoint = (int)i;
     }
+    if (!_events.empty() || !_spawners.empty() || !_pending.empty()) stepEvents(chestPos);
 
     updateObjectives(dt, chestPos);
     updateTarget(chestPos);

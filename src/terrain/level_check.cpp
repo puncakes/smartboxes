@@ -1,4 +1,5 @@
 #include "terrain/level_check.h"
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 
@@ -10,6 +11,25 @@ std::vector<LevelProblem> checkLevel(const TerrainDesign& t) {
     if (lv.empty()) return out;
     const auto add = [&](bool blocks, const std::string& text) { out.push_back(LevelProblem{blocks, text}); };
     const auto num = [](int n) { return std::to_string(n); };
+
+    // Spawners add to what there is. One that nothing ever fires only brings in its first ones.
+    const auto firedByEvent = [&](const LevelSpawner& s) {
+        for (const LevelEvent& e : lv.events)
+            for (const LevelAction& a : e.actions)
+                if (a.type == LevelAction::Type::Spawn && a.kind == LevelAction::Target::Spawner && a.target == s.id)
+                    return true;
+        return false;
+    };
+    int enemyCount = (int)lv.enemies.size(), itemCount = (int)lv.items.size();  // all there can be
+    int enemyReach = enemyCount, itemReach = itemCount;  // those that can appear
+    for (const LevelSpawner& s : lv.spawners) {
+        const int reach = s.every > 0.0 || firedByEvent(s) ? s.max : std::min(s.atStart, s.max);
+        (s.make == LevelSpawner::Make::Enemy ? enemyCount : itemCount) += s.max;
+        (s.make == LevelSpawner::Make::Enemy ? enemyReach : itemReach) += reach;
+        const std::string who = "Spawner " + num(s.id) + ": ";
+        if (reach == 0) add(false, who + "nothing fires it");
+        if (s.pos.y + s.h * 0.5 < t.killY) add(false, who + "below the kill line");
+    }
 
     if (lv.requiredCount() == 0) add(true, "Nothing to win: add an objective");
     if (t.heightAt(t.spawnX) <= t.killY) add(true, "The robot starts over a gap");
@@ -25,16 +45,20 @@ std::vector<LevelProblem> checkLevel(const TerrainDesign& t) {
             add(blocks, who + "its zone is a hazard");
         switch (o.type) {
             case LevelObjective::Type::CollectItems:
-                if (lv.items.empty())
+                if (itemCount == 0)
                     add(blocks, who + "no items to collect");
-                else if (o.count > (int)lv.items.size())
-                    add(blocks, who + "needs " + num(o.count) + " items, has " + num((int)lv.items.size()));
+                else if (o.count > itemCount)
+                    add(blocks, who + "needs " + num(o.count) + " items, has " + num(itemCount));
+                else if ((o.count > 0 ? o.count : itemCount) > itemReach)
+                    add(blocks, who + "needs items that never appear");
                 break;
             case LevelObjective::Type::DestroyEnemies:
-                if (lv.enemies.empty())
+                if (enemyCount == 0)
                     add(blocks, who + "no enemies to destroy");
-                else if (o.count > (int)lv.enemies.size())
-                    add(blocks, who + "needs " + num(o.count) + " enemies, has " + num((int)lv.enemies.size()));
+                else if (o.count > enemyCount)
+                    add(blocks, who + "needs " + num(o.count) + " enemies, has " + num(enemyCount));
+                else if ((o.count > 0 ? o.count : enemyCount) > enemyReach)
+                    add(blocks, who + "needs enemies that never appear");
                 break;
             case LevelObjective::Type::Deliver:
             case LevelObjective::Type::Protect:
@@ -70,6 +94,12 @@ std::vector<LevelProblem> checkLevel(const TerrainDesign& t) {
     for (const LevelZone& z : lv.zones) {
         const std::string who = "Zone " + num(z.id) + ": ";
         if (z.pos.y + z.h * 0.5 < t.killY) add(false, who + "below the kill line");
+        if (z.kind == LevelZone::Kind::Trigger) {
+            bool named = false;
+            for (const LevelEvent& e : lv.events)
+                named = named || (e.when == LevelEvent::When::ZoneEntered && e.ref == z.id);
+            if (!named) add(false, who + "trigger without an event");
+        }
         if (z.kind != LevelZone::Kind::Switch) continue;
         bool used = false;
         for (const LevelProp& p : lv.props) used = used || (p.kind == LevelProp::Kind::Door && p.zoneId == z.id);
@@ -77,6 +107,44 @@ std::vector<LevelProblem> checkLevel(const TerrainDesign& t) {
     }
     for (const LevelItem& it : lv.items)
         if (it.pos.y < t.killY) add(false, "Item " + num(it.id) + ": below the kill line");
+
+    for (const LevelEvent& e : lv.events) {
+        const std::string who = "Event " + num(e.id) + ": ";
+        if (e.actions.empty()) add(false, who + "does nothing");
+        const bool unset = (e.when == LevelEvent::When::ZoneEntered && !lv.findZone(e.ref)) ||
+                           (e.when == LevelEvent::When::ObjectiveDone && (e.ref < 0 || e.ref >= (int)lv.objectives.size())) ||
+                           (e.when == LevelEvent::When::EventDone && (!lv.findEvent(e.ref) || e.ref == e.id)) ||
+                           ((e.when == LevelEvent::When::EnemyDestroyed || e.when == LevelEvent::When::ItemCollected) &&
+                            e.ref < 0);
+        if (unset) add(false, who + "pick what it waits for");
+        for (const LevelAction& a : e.actions) {
+            // What is only shown needs a target when it is about a story actor.
+            if (!a.gameplay() && a.kind != LevelAction::Target::Npc && a.type != LevelAction::Type::MoveNpc) continue;
+            bool found = false;
+            switch (a.kind) {
+                case LevelAction::Target::Enemy:
+                    for (const auto& x : lv.enemies) found = found || x.id == a.target;
+                    break;
+                case LevelAction::Target::Item:
+                    for (const auto& x : lv.items) found = found || x.id == a.target;
+                    break;
+                case LevelAction::Target::Spawner: found = lv.findSpawner(a.target) != nullptr; break;
+                case LevelAction::Target::Prop:
+                    for (const auto& x : lv.props) found = found || x.id == a.target;
+                    break;
+                case LevelAction::Target::Zone: found = lv.findZone(a.target) != nullptr; break;
+                case LevelAction::Target::Npc: found = lv.findNpc(a.target) != nullptr; break;
+                case LevelAction::Target::None: break;
+            }
+            if (!found) add(false, who + "an action has no target");
+        }
+    }
+    for (const LevelNpc& c : lv.npcs) {
+        bool used = false;
+        for (const LevelEvent& e : lv.events)
+            for (const LevelAction& a : e.actions) used = used || (a.kind == LevelAction::Target::Npc && a.target == c.id);
+        if (!used) add(false, "Actor " + num(c.id) + ": no event uses it (it just stands there)");
+    }
     return out;
 }
 
@@ -86,6 +154,16 @@ std::string levelContentHash(const TerrainDesign& terrain) {
     t.level.brief.clear();
     t.level.proof = LevelProof();
     t.tileset = TerrainDesign::kDefaultTileset;  // the biome is a look: picking another keeps the proof
+    t.level.npcs.clear();  // story actors are only shown
+    // Of the events, what changes a run counts: not where a marker sits, what it is called, or the
+    // presentation actions (camera, dialog, ...), which are only cues.
+    for (LevelEvent& e : t.level.events) {
+        e.name.clear();
+        e.pos = Vec2();
+        e.actions.erase(std::remove_if(e.actions.begin(), e.actions.end(),
+                                       [](const LevelAction& a) { return !a.gameplay(); }),
+                        e.actions.end());
+    }
     const std::string json = t.toJson();
     uint64_t h = 1469598103934665603ULL;  // FNV-1a
     for (unsigned char c : json) {

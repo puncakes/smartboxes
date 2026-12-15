@@ -373,6 +373,8 @@ bool GameShell::onKey(int key, int action) {
                 open(Screen::Briefing);
             else if (key == GLFW_KEY_R)
                 _ed.resetSimulation();
+            else if (enter && _ed.skipStoryCamera())
+                ;  // a camera move, cut short
             else
                 _ed.testDrive().onKey(key, action);  // piloted levels: the robot's test keys
             break;

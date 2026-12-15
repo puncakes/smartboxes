@@ -20,6 +20,12 @@ LibraryPanel::LibraryPanel() {
 
 // The Level Library: everything a terrain can hold. An item's id is what TerrainEditor::armPlace
 // takes ("level_select" = no placing tool).
+void LibraryPanel::setLevelEvents(bool on) {
+    if (on == _levelEvents) return;
+    _levelEvents = on;
+    buildLevelCategories();
+}
+
 void LibraryPanel::buildLevelCategories() {
     _levelCategories.clear();
     struct Row {
@@ -51,6 +57,17 @@ void LibraryPanel::buildLevelCategories() {
     cat("Objects", {{"crate", "Crate", "Push, deliver, protect"},
                     {"platform", "Moving Platform", "Goes there and back"},
                     {"door", "Door", "Opened by a switch"}});
+    // Spawners run themselves: all a training course needs for things that pop up at random.
+    cat("Spawners", {{"spawner_target", "Target Spawner", "Targets pop up at random"},
+                     {"spawner_turret", "Turret Spawner", "Turrets appear on the ground"},
+                     {"spawner_drone", "Drone Spawner", "Drones fly in"},
+                     {"spawner_item", "Pickup Spawner", "Collectibles appear"}});
+    // Scripting is for levels only (TerrainEditor::offersEvents): a course never lists it.
+    if (_levelEvents)
+        cat("Events", {{"event_timer", "Timer", "After a time, do things"},
+                       {"event_zone", "Trigger Zone", "When the robot enters"},
+                       {"event_chain", "When...", "Enemy, item, objective, event"},
+                       {"npc", "Story Actor", "Shown only: walks, talks"}});
 }
 
 void LibraryPanel::buildDefaultCategories() {

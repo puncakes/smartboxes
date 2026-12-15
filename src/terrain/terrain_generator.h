@@ -13,9 +13,10 @@ namespace mech {
 TerrainDesign generateTerrain(const GeneratorParams& params);
 
 // Parses "hills,seed=3,difficulty=0.4,length=60" (type first, then key=value
-// pairs in any order; keys: seed, difficulty|d, length|len, dir=left|right, items=N, goal=0|1, enemies=N, crates=N).
+// pairs in any order; keys: seed, difficulty|d, length|len, dir=left|right, items=N, goal=0|1, enemies=N, crates=N,
+// spawners=N).
 bool parseGeneratorSpec(const std::string& spec, GeneratorParams& out, std::string* err = nullptr);
-// Inverse of parseGeneratorSpec: "type,seed=N,difficulty=D,length=L[,dir=left][,items=N][,goal=1][,enemies=N][,crates=N]".
+// Inverse of parseGeneratorSpec: "type,seed=N,difficulty=D,length=L[,dir=left][,items=N][,goal=1][,enemies=N][,crates=N][,spawners=N]".
 std::string formatGeneratorSpec(const GeneratorParams& params);
 
 }  // namespace mech

@@ -2,10 +2,12 @@
 #include "editor/editor.h"
 #include "editor/ui/ui_text.h"
 #include "editor/ui/ui_widgets.h"
+#include "terrain/level_story.h"
 #include <GLFW/glfw3.h>
 #include <iostream>
 #include <cmath>
 #include <algorithm>
+#include <sstream>
 
 namespace mech {
 
@@ -28,6 +30,7 @@ void Editor::render() {
         }
     }
     if (TrainingSession* viewed = _slots.sessions().focused()) viewed->afterForegroundStep(_simRunner);
+    applyStoryCamera();  // a camera move of the watched attempt
     updateTrail();
     // Only simulate the champion replay when it's actually on screen.
     if (_preview.showsReplay())
@@ -145,8 +148,44 @@ void Editor::drawLevelHud(const UIRect& area, const std::string& hint) {
     if (!robot || !robot->level().active()) return;
     const LevelProgress& lp = robot->level();
     const LevelData& lv = lp.level();
-    if (!lv.hasObjectives()) return;
     auto lm = _uiManager.layout();
+    // Dialog lines of the watched robot's events (cues: they show, they never change the run). The
+    // newest one that is still up, in a box at the bottom of the view.
+    const StoryState story = storyAt(lv, lp.cues(), lp.time(), _storySkip);
+    if (story.line) {
+        // A story actor's line carries its name (a small bubble marks who is speaking on the map).
+        std::string said = story.line->text;
+        if (story.speaker >= 0 && !lv.npcs[story.speaker].name.empty())
+            said = lv.npcs[story.speaker].name + ": " + said;
+        const double fs = lm.fontSmall() * 1.25, lineH = 7.0 * fs + 6.0, pad = 10.0;
+        const double maxW = std::min(area.w * 0.7, 640.0 * lm.uiScale);
+        std::vector<std::string> rows(1);  // word wrap
+        std::stringstream words(said);
+        for (std::string w; words >> w;) {
+            const std::string longer = rows.back().empty() ? w : rows.back() + " " + w;
+            if (measureText(longer, fs) <= maxW || rows.back().empty())
+                rows.back() = longer;
+            else
+                rows.push_back(w);
+        }
+        double w = 0.0;
+        for (const std::string& r : rows) w = std::max(w, measureText(r, fs));
+        const double bw = w + 2.0 * pad, bh = rows.size() * lineH + pad;
+        const double bx = area.x + (area.w - bw) * 0.5, by = area.y + area.h * 0.12;
+        drawUIRect(_renderer, bx, by, bw, bh, Theme::PanelBg.withAlpha(0.9));
+        drawUIRectOutline(_renderer, bx, by, bw, bh, Theme::PanelBorder);
+        double y = by + bh - pad * 0.5 - lineH + 3.0;
+        for (const std::string& r : rows) {
+            drawText(_renderer, bx + pad, y, fs, r, Theme::TitleText);
+            y -= lineH;
+        }
+    }
+    if (story.camera && _simRunner.isAttempt()) {  // how to get the view back
+        const std::string tip = "Enter: skip";
+        const double fs = lm.fontSmall();
+        drawText(_renderer, area.x + area.w - measureText(tip, fs) - 10.0, area.y + 10.0, fs, tip, Theme::CaptionText);
+    }
+    if (!lv.hasObjectives()) return;
     const bool attempt = _simRunner.isAttempt();
     const double fs = lm.fontSmall(), lineH = 7.0 * fs + 6.0, pad = 8.0;
 
@@ -293,6 +332,48 @@ void Editor::updateTrail() {
     while (_trail.size() > maxN) _trail.pop_front();
 }
 
+// A camera move of the watched attempt (a cue: terrain/level_story.h) on the workshop canvas. The
+// canvas has no follow camera, so the user's own camera glides to the point and back to where it
+// was; because it is the real camera that moves, the mouse and assist clicks keep mapping right.
+void Editor::applyStoryCamera() {
+    const Robot* robot = _simRunner.isRunning() && _simRunner.isAttempt() ? liveLeader() : nullptr;
+    StoryState story;
+    if (robot) {
+        const LevelProgress& lp = robot->level();
+        if (lp.time() < _storySkip) _storySkip = -1.0;  // a new try: its moves have not been skipped
+        story = storyAt(lp.level(), lp.cues(), lp.time(), _storySkip);
+    }
+    if (!story.camera) {
+        if (_storyCamOn) _cam = _storyCamBase;
+        _storyCamOn = false;
+        return;
+    }
+    if (!_storyCamOn) {
+        _storyCamBase = _cam;
+        _storyCamOn = true;
+    }
+    const double k = story.camBlend;
+    _cam.x = _storyCamBase.x + (story.camPos.x - _storyCamBase.x) * k;
+    _cam.y = _storyCamBase.y + (story.camPos.y - _storyCamBase.y) * k;
+    if (story.camZoom > 0.0) _cam.halfH = _storyCamBase.halfH + (story.camZoom - _storyCamBase.halfH) * k;
+}
+
+bool Editor::skipStoryCamera() {
+    const Robot* robot = _simRunner.isRunning() && _simRunner.isAttempt() ? liveLeader() : nullptr;
+    if (!robot) return false;
+    const LevelProgress& lp = robot->level();
+    if (!storyAt(lp.level(), lp.cues(), lp.time(), _storySkip).camera) return false;
+    _storySkip = lp.time() + 1e-6;  // every move that has begun
+    return true;
+}
+
+// The user took the camera (pan, zoom) during a move: it is theirs again, where they put it.
+void Editor::storyCamTouched() {
+    if (!_storyCamOn) return;
+    skipStoryCamera();
+    _storyCamOn = false;
+}
+
 const Robot* Editor::liveLeader(const SimulationRunner* runner) const {
     const SimulationRunner& r0 = runner ? *runner : _simRunner;
     if (!r0.isRunning()) return nullptr;
@@ -351,7 +432,8 @@ void Editor::renderWorld() {
                                     edit && sel == TerrainEditor::Sel::Zone ? _terrainEditor.selA() : -1,
                                     edit && sel == TerrainEditor::Sel::Item ? _terrainEditor.selA() : -1,
                                     edit && sel == TerrainEditor::Sel::Enemy ? _terrainEditor.selA() : -1,
-                                    edit && sel == TerrainEditor::Sel::Prop ? _terrainEditor.selA() : -1);
+                                    edit && sel == TerrainEditor::Sel::Prop ? _terrainEditor.selA() : -1,
+                                    edit && sel == TerrainEditor::Sel::Npc ? _terrainEditor.selA() : -1);
         _renderer.endActors();
     };
 

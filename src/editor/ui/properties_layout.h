@@ -9,7 +9,7 @@ namespace mech {
 // Property fields that hold free text instead of a number.
 inline bool isTextPropertyField(const std::string& name) {
     return name == "partName" || name == "subName" || name == "tLevelName" || name == "tLevelBrief" ||
-           name.rfind("skillName:", 0) == 0;
+           name.rfind("skillName:", 0) == 0 || name.rfind("tActText:", 0) == 0 || name == "tNpcName";
 }
 
 class Editor;

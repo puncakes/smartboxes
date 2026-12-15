@@ -437,6 +437,53 @@ const ActionSpec kActions[] = {
     {"propLatch", false, [](Editor& e, const std::string&) { e.terrainEditor().togglePropLatch(); }, nullptr,
      "Stays open: once the switch was pressed the door never closes again. Otherwise it closes when the switch is "
      "released, so something (a crate) has to hold it down."},
+    // ---- Terrain tab: spawners and events ----
+    {"spawnerKindCycle", false, [](Editor& e, const std::string&) { e.terrainEditor().cycleSpawnerKind(); }, nullptr,
+     "What this spawner brings in: targets, turrets, drones or collectibles. Each one appears at a random place "
+     "inside the area."},
+    {"spawnerGround", false, [](Editor& e, const std::string&) { e.terrainEditor().toggleSpawnerGround(); },
+     [](const Editor& e, const std::string&) {
+         const auto& te = e.terrainEditor();
+         const auto& sp = e.terrain().level.spawners;
+         return te.selType() == TerrainEditor::Sel::Spawner && te.selA() >= 0 && te.selA() < (int)sp.size() &&
+                sp[te.selA()].onGround;
+     },
+     "On the ground: each one stands on the surface below its random place (only the area's width matters). "
+     "Anywhere: it hangs wherever it lands inside the area."},
+    {"eventWhenCycle", false, [](Editor& e, const std::string&) { e.terrainEditor().cycleEventWhen(); }, nullptr,
+     "What makes this event fire: the start, a level time, every so often, the robot entering a zone, an objective "
+     "being done, an enemy destroyed, an item collected, or another event firing."},
+    {"eventRefCycle", false, [](Editor& e, const std::string&) { e.terrainEditor().cycleEventRef(); }, nullptr,
+     "Which zone, objective, enemy, item or event this one waits for (a dashed line joins them). Click for the "
+     "next. For enemies and items the first choice is 'none left'."},
+    {"actType:", true,
+     [](Editor& e, const std::string& arg) { e.terrainEditor().cycleActionType(std::atoi(arg.c_str())); }, nullptr,
+     "What the event does, in order. Click to switch an enemy or item between appearing (it is then not there at "
+     "the start) and going away. New actions: drag the event's violet knob onto an enemy, item or spawner."},
+    {"actUp:", true, [](Editor& e, const std::string& arg) { e.terrainEditor().moveActionUp(std::atoi(arg.c_str())); },
+     nullptr, "Move this action one place up the list."},
+    {"actDel:", true, [](Editor& e, const std::string& arg) { e.terrainEditor().removeAction(std::atoi(arg.c_str())); },
+     nullptr, "Remove this action from the event."},
+    {"addDialog", false, [](Editor& e, const std::string&) { e.terrainEditor().addCueAction(); }, nullptr,
+     "Add a line of dialog: a text box shown to whoever watches the attempt when the event fires. It never changes "
+     "what happens in the level, and training ignores it."},
+    {"addCameraMove", false, [](Editor& e, const std::string&) { e.terrainEditor().addCameraAction(); }, nullptr,
+     "Add a camera move: when the event fires, the view glides to a point, stays for a while and glides back to the "
+     "robot. The level keeps running, and the player can cut it short with Enter. The point starts at the middle "
+     "of the view: drag its violet diamond."},
+    {"addActorMove", false, [](Editor& e, const std::string&) { e.terrainEditor().addMoveAction(false); }, nullptr,
+     "Add a move of a story actor: it walks to a point in the given time. Story actors are only shown, so this "
+     "never changes what happens in the level. Drag the violet diamond to where it should go."},
+    {"addEnemyMove", false, [](Editor& e, const std::string&) { e.terrainEditor().addMoveAction(true); }, nullptr,
+     "Add a move of an enemy: it travels to a point in the given time (a drone goes on patrolling around it). "
+     "Unlike camera and actor moves this changes the level: it happens in training too, and a verified level has to "
+     "be won again."},
+    {"actTarget:", true,
+     [](Editor& e, const std::string& arg) { e.terrainEditor().cycleActionTarget(std::atoi(arg.c_str())); }, nullptr,
+     "Move: the next story actor (or enemy) this action is about. Dialog: who says the line; a small speech bubble "
+     "marks the actor, and its name goes in front of the text. None = a plain text box."},
+    {"npcTint", false, [](Editor& e, const std::string&) { e.terrainEditor().cycleNpcTint(); }, nullptr,
+     "The colour this story actor is drawn in, to tell actors apart."},
     {"addObjective", false, [](Editor& e, const std::string&) { e.terrainEditor().addObjective(); }, nullptr,
      "Add an objective: collect the items, destroy the enemies, reach a zone, survive for a time, or stay in a zone. A robot wins once "
      "every required objective is done. Objectives also drive the 'Objective Progress' fitness term and the goal "

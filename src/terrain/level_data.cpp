@@ -1,4 +1,5 @@
 #include "terrain/level_data.h"
+#include "terrain/level_events.h"
 #include "util/mini_json.h"
 #include <algorithm>
 #include <sstream>
@@ -6,7 +7,7 @@
 namespace mech {
 
 namespace {
-const char* const kZoneKinds[kLevelZoneKindCount] = {"goal", "hazard", "checkpoint", "switch"};
+const char* const kZoneKinds[kLevelZoneKindCount] = {"goal", "hazard", "checkpoint", "switch", "trigger"};
 const char* const kObjectiveTypes[kLevelObjectiveTypeCount] = {"reach_zone", "collect", "survive", "stay_in_zone",
                                                                "destroy",    "deliver", "protect"};
 const char* const kEnemyKinds[kLevelEnemyKindCount] = {"target", "turret", "drone"};
@@ -217,6 +218,13 @@ void LevelData::mirrorX(double about) {
         p.pos.x = 2.0 * about - p.pos.x;
         p.travel.x = -p.travel.x;
     }
+    for (auto& e : events) {
+        e.pos.x = 2.0 * about - e.pos.x;
+        for (auto& a : e.actions)
+            if (a.hasPoint()) a.pos.x = 2.0 * about - a.pos.x;
+    }
+    for (auto& s : spawners) s.pos.x = 2.0 * about - s.pos.x;
+    for (auto& c : npcs) c.pos.x = 2.0 * about - c.pos.x;
 }
 
 std::string LevelData::toJsonMembers() const {
@@ -307,6 +315,7 @@ std::string LevelData::toJsonMembers() const {
         }
         o << "  ]";
     }
+    o << levelEventsToJson(*this);
     return o.str();
 }
 
@@ -384,6 +393,7 @@ void LevelData::fromJson(const std::string& text) {
         p.latch = toInt(extractValue(obj, "latch"), 0) != 0;
         d.props.push_back(p);
     });
+    levelEventsFromJson(text, d);
     *this = std::move(d);
 }
 

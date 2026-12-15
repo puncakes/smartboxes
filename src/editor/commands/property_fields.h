@@ -31,6 +31,9 @@ struct LevelZone;
 struct LevelItem;
 struct LevelEnemy;
 struct LevelProp;
+struct LevelSpawner;
+struct LevelEvent;
+struct LevelNpc;
 
 template <typename T>
 struct ItemField {
@@ -70,6 +73,12 @@ template <>
 const FieldTable<LevelEnemy>& fieldTable();
 template <>
 const FieldTable<LevelProp>& fieldTable();
+template <>
+const FieldTable<LevelSpawner>& fieldTable();
+template <>
+const FieldTable<LevelEvent>& fieldTable();
+template <>
+const FieldTable<LevelNpc>& fieldTable();
 template <>
 const FieldTable<DesignPart>& fieldTable();
 template <>

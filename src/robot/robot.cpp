@@ -1,6 +1,7 @@
 #include "robot/robot.h"
 #include "robot/input_layout.h"
 #include "terrain/terrain.h"
+#include "terrain/level_events.h"
 #include "robot/robot_design.h"
 #include "physics/physics.h"
 #include "mech_math.h"
@@ -279,8 +280,11 @@ void Robot::buildFromDesignOffset(PhysicsWorld& world_, const RobotDesign& desig
     _partsLost = 0;
     _shots.clear();
     _levelProbes.clear();
-    _level.begin(terrain ? terrain->level : LevelData{}, terrain ? terrain->killY : 0.0,
-                 _chest ? _chest->position : offset);
+    // This robot's own copy of the level: what its events bring in is put into it now, hidden
+    // (same for every robot built from this terrain: the places follow the level's eventSeed).
+    LevelData level = terrain ? terrain->level : LevelData{};
+    expandEvents(level, terrain);
+    _level.begin(level, terrain ? terrain->killY : 0.0, _chest ? _chest->position : offset);
     buildProps(ownerId, priv);
 
     _layout = buildInputLayout(design);

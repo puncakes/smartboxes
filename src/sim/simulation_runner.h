@@ -33,6 +33,8 @@ struct AttemptResult {
     int objectivesDone = 0, objectivesRequired = 0;
     int items = 0, itemsTotal = 0;
     int enemies = 0, enemiesTotal = 0;  // destroyed / on the level
+    int events = 0, eventsTotal = 0;  // scripted events that fired / the level has
+    int cues = 0;  // presentation actions (camera, dialog, story actors) that came due
     int crates = 0, cratesTotal = 0;  // still intact / on the level
     double hull = 1.0;  // the chest's health at the end
     int bonusDone = 0, bonusTotal = 0;  // optional objectives
@@ -194,7 +196,9 @@ public:
     int championVersion() const { return _championVersion; }
     // Procedural runs: champion is picked by mean fitness on fixed validation
     // terrains (lastValidation is the most recent generation-best score).
-    bool usesValidation() const { return _config.env.procedural; }
+    // Raw fitness cannot be compared across generations: the terrain changes, or the level's events
+    // are drawn anew each generation. The champion is then the best on a fixed validation set.
+    bool usesValidation() const { return _config.env.procedural || _terrain.level.hasRandomEvents(); }
     double lastValidation() const { return _lastValidation; }
     double currentDifficulty() const { return _difficulty; }
 
@@ -263,6 +267,8 @@ private:
     int _championGen = -1;
     int _championVersion = 0;
     double _lastValidation = NAN;
+    int _eventGeneration = 0;  // the generation rebuildFromGa draws the level's random events for
+    int _validationVersion = -1;  // _terrainVersion the validation set of a level with random events was built for
     double _difficulty = 0.0;
     std::vector<TerrainDesign> _validationSet;
     std::vector<std::unique_ptr<PhysicsWorld>> _validationWorlds;

@@ -3,6 +3,8 @@
 #include "render/renderer.h"
 #include "terrain/terrain.h"
 #include "terrain/level_progress.h"
+#include "terrain/level_story.h"
+#include "render/sprite.h"
 #include "render/tileset.h"
 #include <cmath>
 #include <algorithm>
@@ -57,7 +59,7 @@ void Renderer::drawGroundMarkers(const TerrainDesign& terrain, double fromX, dou
 }
 
 void Renderer::drawLevelElements(const TerrainDesign& terrain, double alpha, const LevelProgress* progress,
-                                 int selZone, int selItem, int selEnemy, int selProp) {
+                                 int selZone, int selItem, int selEnemy, int selProp, int selNpc) {
     // The watched robot's own copy when there is one: an attempt may have moved the items (variation).
     const bool tracked = progress && progress->active();
     const LevelData& level = tracked ? progress->level() : terrain.level;
@@ -66,10 +68,13 @@ void Renderer::drawLevelElements(const TerrainDesign& terrain, double alpha, con
 
     for (size_t i = 0; i < level.zones.size(); ++i) {
         const LevelZone& z = level.zones[i];
-        Color c = z.kind == LevelZone::Kind::Goal     ? Color{0.30, 0.90, 0.45}
-                  : z.kind == LevelZone::Kind::Hazard ? Color{0.95, 0.30, 0.25}
-                  : z.kind == LevelZone::Kind::Switch ? Color{0.98, 0.68, 0.18}
-                                                      : Color{0.35, 0.65, 0.95};
+        // Trigger zones are the author's wiring: shown while editing, never to a run.
+        if (tracked && z.kind == LevelZone::Kind::Trigger) continue;
+        Color c = z.kind == LevelZone::Kind::Goal      ? Color{0.30, 0.90, 0.45}
+                  : z.kind == LevelZone::Kind::Hazard  ? Color{0.95, 0.30, 0.25}
+                  : z.kind == LevelZone::Kind::Switch  ? Color{0.98, 0.68, 0.18}
+                  : z.kind == LevelZone::Kind::Trigger ? Color{0.72, 0.48, 0.95}
+                                                       : Color{0.35, 0.65, 0.95};
         // Zones whose objectives are all done step back.
         bool used = false, open = false;
         if (tracked)
@@ -99,6 +104,7 @@ void Renderer::drawLevelElements(const TerrainDesign& terrain, double alpha, con
     for (size_t i = 0; i < level.items.size(); ++i) {
         const LevelItem& it = level.items[i];
         const bool taken = tracked && progress->itemCollected(i);
+        if (tracked && !taken && !progress->itemHere(i)) continue;  // an event has yet to show it
         const bool sel = (int)i == selItem;
         const double side = it.radius * 1.4142;  // a diamond inscribed in the pickup circle
         if (!taken) {
@@ -155,6 +161,7 @@ void Renderer::drawLevelElements(const TerrainDesign& terrain, double alpha, con
     // Enemies: where the watched robot's own copies are now (drones move), with what is left of them.
     for (size_t i = 0; i < level.enemies.size(); ++i) {
         const LevelEnemy& e = level.enemies[i];
+        if (tracked && !progress->enemyHere(i)) continue;  // an event has yet to show it
         const Vec2 p = tracked ? progress->enemyPos(i) : e.pos;
         const bool alive = !tracked || progress->enemyAlive(i);
         const bool sel = (int)i == selEnemy;
@@ -210,6 +217,49 @@ void Renderer::drawLevelElements(const TerrainDesign& terrain, double alpha, con
         drawCircleOutline(p, kWaypointRadius, c, 1.5);
         drawLine(p, Vec2(p.x, p.y + 1.1), c, 2.0);
         drawPolygon(Vec2(p.x, p.y + 0.9), 0.0, {Vec2(0.0, 0.2), Vec2(0.0, -0.2), Vec2(0.45, 0.0)}, c);
+    }
+    // Story actors: shown only. Where each one is comes from the watched robot's cues (level_story.h);
+    // without a run they stand where they were placed.
+    if (!level.npcs.empty()) {
+        static const Color kTints[kNpcTintCount] = {{0.35, 0.75, 0.95}, {0.95, 0.70, 0.30}, {0.55, 0.85, 0.50},
+                                                    {0.90, 0.45, 0.55}, {0.75, 0.60, 0.95}, {0.85, 0.85, 0.88}};
+        const StoryState story =
+            tracked ? storyAt(level, progress->cues(), progress->time()) : storyAtRest(level);
+        for (size_t i = 0; i < level.npcs.size(); ++i) {
+            const LevelNpc& c = level.npcs[i];
+            const StoryState::Actor& a = story.actors[i];
+            if (!a.visible) continue;
+            const bool sel = (int)i == selNpc;
+            const Color t = kTints[std::clamp(c.tint, 0, kNpcTintCount - 1)];
+            const double h = c.height, w = h * 0.26, head = h * 0.14;
+            // A walking actor bobs a little: there is no skeleton to animate.
+            const double bob = a.walking && tracked ? 0.03 * h * std::fabs(std::sin(progress->time() * 9.0)) : 0.0;
+            const Vec2 feet(a.pos.x, a.pos.y + bob);
+            const Sprite* art = c.art.empty() ? nullptr : findSprite(c.art);
+            if (art) {
+                drawSprite(*art, Vec2(feet.x, feet.y + h * 0.5), 0.0, w, h, Color{1.0, 1.0, 1.0, alpha});
+            } else {
+                const Color body{t.r, t.g, t.b, 0.95 * alpha}, dark{t.r * 0.45, t.g * 0.45, t.b * 0.45, alpha};
+                const double torso = h - head * 2.0;  // capsule: legs and body in one
+                drawCapsule(Vec2(feet.x, feet.y + torso * 0.5), M_PI * 0.5, torso - w, w, body);
+                drawCapsuleOutline(Vec2(feet.x, feet.y + torso * 0.5), M_PI * 0.5, torso - w, w, dark, 1.5);
+                const Vec2 hc(feet.x, feet.y + torso + head * 0.9);
+                drawCircle(hc, head, body);
+                drawCircleOutline(hc, head, dark, 1.5);
+                drawCircle(Vec2(hc.x + a.facing * head * 0.45, hc.y + head * 0.1), head * 0.2, dark);  // which way it looks
+            }
+            if (sel) drawBoxOutline(Vec2(feet.x, feet.y + h * 0.5), 0.0, w * 1.5, h, kSelected, 2.5);
+            // Speaking: three dots in a small bubble over the head (the words are in the dialog box).
+            if (story.line && story.speaker == (int)i) {
+                const Vec2 b(feet.x + a.facing * w * 0.9, feet.y + h + head * 1.2);
+                const double bw = head * 3.0, bh = head * 1.5;
+                drawBox(b, 0.0, bw, bh, Color{0.96, 0.97, 1.0, 0.95 * alpha});
+                drawBoxOutline(b, 0.0, bw, bh, Color{0.1, 0.11, 0.14, alpha}, 1.5);
+                drawLine(Vec2(b.x - a.facing * bw * 0.25, b.y - bh * 0.5), Vec2(feet.x, feet.y + h + head * 0.1),
+                         Color{0.96, 0.97, 1.0, 0.95 * alpha}, 2.0);
+                for (int k = -1; k <= 1; ++k) drawCircle(Vec2(b.x + k * bw * 0.25, b.y), head * 0.16, Color{0.1, 0.11, 0.14, alpha});
+            }
+        }
     }
 }
 

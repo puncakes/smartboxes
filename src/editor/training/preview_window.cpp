@@ -1,5 +1,6 @@
 // Floating best-robot preview window (live leader or champion replay): layout, drag/resize, drawing.
 #include "editor/training/preview_window.h"
+#include "terrain/level_story.h"
 #include "editor/editor.h"
 #include "editor/ui/ui_text.h"
 #include "editor/ui/ui_widgets.h"
@@ -148,11 +149,21 @@ void PreviewWindow::drawRunView(const SimulationRunner& run, const Robot* robot,
                 cam = cam + (chest->position - cam) * 0.15;
         }
     }
-    const double halfW = halfH * (r.w / r.h);
     const TerrainDesign& terrain = run.isRunning() || run.champion() ? run.terrain() : _ed.activeTerrain();
     // Keep the ground in view: bottom edge at most ~0.9 m below the surface (a third of a tall view).
-    const double cx = cam.x;
-    const double cy = std::max(cam.y, terrain.heightAt(cx) + halfH - std::max(0.9, halfH * 0.36));
+    double cx = cam.x;
+    double cy = std::max(cam.y, terrain.heightAt(cx) + halfH - std::max(0.9, halfH * 0.36));
+    // A camera move of the watched attempt (a cue): the view glides to its point and back.
+    if (robot && !replay && run.isAttempt()) {
+        const LevelProgress& lp = robot->level();
+        const StoryState story = storyAt(lp.level(), lp.cues(), lp.time(), _ed.storySkip());
+        if (story.camera) {
+            cx += (story.camPos.x - cx) * story.camBlend;
+            cy += (story.camPos.y - cy) * story.camBlend;
+            if (story.camZoom > 0.0) halfH += (story.camZoom - halfH) * story.camBlend;
+        }
+    }
+    const double halfW = halfH * (r.w / r.h);
     // Index only matters for the per-robot colour mode; the replay has none.
     const auto& pop = run.population();
     const int index = (robot && !replay && !pop.empty()) ? (int)(robot - pop.data()) : 0;

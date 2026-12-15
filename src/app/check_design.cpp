@@ -137,6 +137,21 @@ int checkLevelFile(const std::string& path) {
     }
     bool blocked = false;
     std::cout << "Level: " << t.name << "\n";
+    for (const LevelSpawner& s : t.level.spawners)
+        std::cout << "spawner: " << s.id << " | "
+                  << (s.make == LevelSpawner::Make::Enemy ? levelEnemyKindName(s.proto.kind) : "item") << " | area "
+                  << s.w << "x" << s.h << " at " << s.pos.x << "," << s.pos.y << " | start " << s.atStart << " | every "
+                  << s.every << " s | alive " << s.alive << " | max " << s.max << (s.onGround ? " | on ground" : "")
+                  << "\n";
+    for (const LevelNpc& c : t.level.npcs)
+        std::cout << "actor: " << c.id << " | " << (c.name.empty() ? "-" : c.name) << " | at " << c.pos.x << "," << c.pos.y
+                  << "\n";
+    for (const LevelEvent& e : t.level.events) {
+        std::cout << "event: " << e.id << " | " << t.level.describe(e) << " |";
+        for (size_t k = 0; k < e.actions.size(); ++k)
+            std::cout << (k ? "; " : " ") << t.level.describe(e.actions[k]);
+        std::cout << "\n";
+    }
     for (const LevelProblem& p : checkLevel(t)) {
         std::cout << (p.blocks ? "problem: " : "remark: ") << p.text << "\n";
         blocked = blocked || p.blocks;

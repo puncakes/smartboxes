@@ -343,6 +343,11 @@ const ItemField<GeneratorParams> kGeneratorFields[] = {
      [](GeneratorParams& g, double v) { g.crates = (int)std::clamp(std::round(v), 0.0, 50.0); },
      "Crates dropped along the generated course, with a drop zone at its end and a 'deliver every crate' objective. "
      "They move with the seed: train a robot to haul cargo here, then attempt delivery levels. 0 = none."},
+    {"terrainSpawners", "Pop-up areas:", -1, [](const GeneratorParams& g) -> double { return g.spawners; },
+     [](GeneratorParams& g, double v) { g.spawners = (int)std::clamp(std::round(v), 0.0, 20.0); },
+     "Target spawners along the generated course: in each area a target pops up at a random place, and the next one "
+     "when it is shot (5 in all). The places change every generation even on one terrain, so a robot learns to find "
+     "and aim, not to remember. 0 = none."},
 };
 
 // ---- Level (zones, items, objectives of a terrain) ----
@@ -439,6 +444,63 @@ const ItemField<LevelEnemy> kEnemyFields[] = {
      "Drone: how far to each side of its X it flies."},
     {"tEnemySpeed", "Speed:", 1, [](const LevelEnemy& e) -> double { return e.speed; },
      [](LevelEnemy& e, double v) { e.speed = std::clamp(v, 0.0, 30.0); }, "Drone: flying speed (m/s)."},
+};
+// A spawner's own rows; what it makes is edited with the enemy rows above (its template).
+const ItemField<LevelSpawner> kSpawnerFields[] = {
+    {"tSpnX", "X:", 2, [](const LevelSpawner& s) -> double { return s.pos.x; },
+     [](LevelSpawner& s, double v) { s.pos.x = v; }, "Centre X (m) of the area things appear in."},
+    {"tSpnY", "Y:", 2, [](const LevelSpawner& s) -> double { return s.pos.y; },
+     [](LevelSpawner& s, double v) { s.pos.y = v; }, "Centre Y (m) of the area things appear in."},
+    {"tSpnW", "Width:", 2, [](const LevelSpawner& s) -> double { return s.w; },
+     [](LevelSpawner& s, double v) { s.w = std::clamp(v, 0.05, 200.0); },
+     "Width (m) of the area. Each one appears at a random place inside it: a new place every training generation "
+     "and every attempt."},
+    {"tSpnH", "Height:", 2, [](const LevelSpawner& s) -> double { return s.h; },
+     [](LevelSpawner& s, double v) { s.h = std::clamp(v, 0.05, 200.0); },
+     "Height (m) of the area. With 'On the ground' only the width matters."},
+    {"tSpnStart", "At start:", -1, [](const LevelSpawner& s) -> double { return s.atStart; },
+     [](LevelSpawner& s, double v) { s.atStart = std::clamp((int)std::lround(v), 0, kMaxSpawnerTotal); },
+     "How many are there from the first moment."},
+    {"tSpnEvery", "Then every (s):", 1, [](const LevelSpawner& s) -> double { return s.every; },
+     [](LevelSpawner& s, double v) { s.every = std::clamp(v, 0.0, 3600.0); },
+     "Seconds between further ones. 0 = no more after the start (on a level, an event can still bring them in)."},
+    {"tSpnAlive", "At most alive:", -1, [](const LevelSpawner& s) -> double { return s.alive; },
+     [](LevelSpawner& s, double v) { s.alive = std::clamp((int)std::lround(v), 0, kMaxSpawnerTotal); },
+     "No new one appears while this many of its own are still around. 1 = the next one comes when the last is "
+     "destroyed (or collected). 0 = no limit."},
+    {"tSpnMax", "In total:", -1, [](const LevelSpawner& s) -> double { return s.max; },
+     [](LevelSpawner& s, double v) { s.max = std::clamp((int)std::lround(v), 1, kMaxSpawnerTotal); },
+     "The most it brings in during one run (1-50). 'Destroy all enemies' and 'Collect all items' count every one "
+     "of them."},
+    {"tSpnItemR", "Radius:", 2, [](const LevelSpawner& s) -> double { return s.itemRadius; },
+     [](LevelSpawner& s, double v) { s.itemRadius = std::clamp(v, 0.02, 5.0); },
+     "Pickup radius (m) of the items it makes."},
+};
+const ItemField<LevelEvent> kEventFields[] = {
+    {"tEvX", "Marker X:", 2, [](const LevelEvent& e) -> double { return e.pos.x; },
+     [](LevelEvent& e, double v) { e.pos.x = v; }, "Where the event's marker sits. It changes nothing in the level."},
+    {"tEvY", "Marker Y:", 2, [](const LevelEvent& e) -> double { return e.pos.y; },
+     [](LevelEvent& e, double v) { e.pos.y = v; }, "Where the event's marker sits. It changes nothing in the level."},
+    {"tEvSeconds", "Seconds:", 1, [](const LevelEvent& e) -> double { return e.seconds; },
+     [](LevelEvent& e, double v) { e.seconds = std::clamp(v, 0.05, 3600.0); },
+     "At a time: the level time it fires at. Every so often: the time between firings (the first one after that long)."},
+    {"tEvRepeat", "Times:", -1, [](const LevelEvent& e) -> double { return e.repeat; },
+     [](LevelEvent& e, double v) { e.repeat = std::clamp((int)std::lround(v), 1, kMaxEventRepeat); },
+     "How often it may fire during one run (1-50). A zone or 'none left' event fires again each time that becomes "
+     "true anew."},
+    {"tEvChance", "Chance (%):", -1, [](const LevelEvent& e) -> double { return e.chance * 100.0; },
+     [](LevelEvent& e, double v) { e.chance = std::clamp(v, 0.0, 100.0) / 100.0; },
+     "How likely each firing is to happen. Below 100 the level differs from run to run: every training generation "
+     "and every attempt draws anew."},
+};
+const ItemField<LevelNpc> kNpcFields[] = {
+    {"tNpcX", "X:", 2, [](const LevelNpc& c) -> double { return c.pos.x; }, [](LevelNpc& c, double v) { c.pos.x = v; },
+     "Where the actor stands (its feet), X (m)."},
+    {"tNpcY", "Y:", 2, [](const LevelNpc& c) -> double { return c.pos.y; }, [](LevelNpc& c, double v) { c.pos.y = v; },
+     "Where the actor stands (its feet), Y (m)."},
+    {"tNpcH", "Height:", 2, [](const LevelNpc& c) -> double { return c.height; },
+     [](LevelNpc& c, double v) { c.height = std::clamp(v, 0.3, 10.0); },
+     "How tall it is drawn (m). A story actor is only shown: nothing collides with it or shoots it."},
 };
 const ItemField<LevelProp> kPropFields[] = {
     {"tPropX", "X:", 2, [](const LevelProp& p) -> double { return p.pos.x; },
@@ -620,6 +682,21 @@ const FieldTable<LevelProp>& fieldTable() {
     static const FieldTable<LevelProp> table{kPropFields, std::size(kPropFields)};
     return table;
 }
+template <>
+const FieldTable<LevelSpawner>& fieldTable() {
+    static const FieldTable<LevelSpawner> table{kSpawnerFields, std::size(kSpawnerFields)};
+    return table;
+}
+template <>
+const FieldTable<LevelNpc>& fieldTable() {
+    static const FieldTable<LevelNpc> table{kNpcFields, std::size(kNpcFields)};
+    return table;
+}
+template <>
+const FieldTable<LevelEvent>& fieldTable() {
+    static const FieldTable<LevelEvent> table{kEventFields, std::size(kEventFields)};
+    return table;
+}
 
 namespace {
 
@@ -643,6 +720,28 @@ FieldInfo findInfo(const std::string& name) {
     if (const auto* f = fieldTable<LevelItem>().find(name)) return FieldInfo{f->name, f->label, f->help};
     if (const auto* f = fieldTable<LevelEnemy>().find(name)) return FieldInfo{f->name, f->label, f->help};
     if (const auto* f = fieldTable<LevelProp>().find(name)) return FieldInfo{f->name, f->label, f->help};
+    if (const auto* f = fieldTable<LevelSpawner>().find(name)) return FieldInfo{f->name, f->label, f->help};
+    if (const auto* f = fieldTable<LevelEvent>().find(name)) return FieldInfo{f->name, f->label, f->help};
+    if (const auto* f = fieldTable<LevelNpc>().find(name)) return FieldInfo{f->name, f->label, f->help};
+    if (name == "tNpcName")
+        return FieldInfo{"tNpcName", "Name:", "The actor's name: shown in front of its dialog lines and in the event rows."};
+    if (name.rfind("tActX:", 0) == 0 || name.rfind("tActY:", 0) == 0)
+        return FieldInfo{"tActXY", "Point:",
+                         "Camera: the point it looks at. Move: where the actor or enemy ends up. Also the violet "
+                         "diamond on the canvas while the event is selected: drag it."};
+    if (name.rfind("tActSeconds:", 0) == 0)
+        return FieldInfo{"tActSeconds", "Seconds:",
+                         "Camera: how long it stays on the point before gliding back to the robot. Move: how long "
+                         "the way takes (0 = it is there at once). Dialog: how long the line stays up."};
+    if (name.rfind("tActZoom:", 0) == 0)
+        return FieldInfo{"tActZoom", "Zoom (m):",
+                         "Camera: metres shown above and below the point (the frame on the canvas). 0 = the view "
+                         "keeps the zoom it has."};
+    // One field per action of the selected event.
+    if (name.rfind("tActDelay:", 0) == 0)
+        return FieldInfo{"tActDelay", "After (s):", "Seconds between the event firing and this action. 0 = at once."};
+    if (name.rfind("tActText:", 0) == 0)
+        return FieldInfo{"tActText", "Text:", "What the dialog box says."};
     // One field per objective of the level.
     if (name.rfind("tObjCount:", 0) == 0)
         return FieldInfo{"tObjCount", "Needed:",

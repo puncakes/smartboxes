@@ -266,6 +266,7 @@ void Editor::onCursorPos(double x, double y) {
         double halfW = _cam.halfH * canvasAspect;
         double worldPerPixelX = (halfW * 2) / canvasW;
         double worldPerPixelY = (_cam.halfH * 2) / canvasH;
+        storyCamTouched();
         _cam.x = _panStartCamX - dx * worldPerPixelX;
         _cam.y = _panStartCamY + dy * worldPerPixelY;
         return;
@@ -299,6 +300,7 @@ void Editor::onScroll(double xoff, double yoff) {
     if (_shell.onScroll(yoff)) return;
     if (_uiManager.onScroll(xoff, yoff)) return;
     if (_uiManager.isDialogVisible()) return;
+    storyCamTouched();
     double factor = (yoff > 0) ? 0.92 : 1.08;
     _cam.zoom(factor, 1.0, 30.0);
 }
@@ -375,6 +377,7 @@ void Editor::onKey(int key, int scancode, int action, int mods) {
         _terrainEditor.toggleEditMode();
         return;
     }
+    if ((key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) && action == GLFW_PRESS && skipStoryCamera()) return;
     if (key == GLFW_KEY_SPACE) {
         toggleSimulation();
         return;

@@ -73,10 +73,102 @@ void Builder::levelSection() {
             fullButton("propZoneCycle", sw ? "Switch: zone " + std::to_string(sw->id) : std::string("Switch: none"));
             fullButton("propLatch", p.latch ? "Once open: stays open" : "Once open: closes again");
         }
+    } else if (te.selType() == TerrainEditor::Sel::Spawner && a >= 0 && a < (int)lv.spawners.size()) {
+        // A spawner: when and how many, then what it makes (the enemy rows, for its template).
+        const LevelSpawner& s = lv.spawners[a];
+        const bool item = s.make == LevelSpawner::Make::Item;
+        subhead("Spawner " + std::to_string(s.id));
+        curY -= lm.gapL();
+        fullButton("spawnerKindCycle",
+                   std::string("Makes: ") + (item ? "collectible" : levelEnemyKindName(s.proto.kind)));
+        fieldRow(s, "tSpnStart");
+        fieldRow(s, "tSpnEvery");
+        fieldRow(s, "tSpnAlive");
+        fieldRow(s, "tSpnMax");
+        fullButton("spawnerGround", s.onGround ? "Place: on the ground" : "Place: anywhere in the area");
+        fieldRow(s, "tSpnX");
+        fieldRow(s, "tSpnY");
+        fieldRow(s, "tSpnW");
+        fieldRow(s, "tSpnH");
+        if (item) {
+            fieldRow(s, "tSpnItemR");
+        } else {
+            const LevelEnemy& e = s.proto;
+            fieldRow(e, "tEnemyR");
+            fieldRow(e, "tEnemyHp");
+            if (e.shoots()) {
+                fieldRow(e, "tEnemyRange");
+                fieldRow(e, "tEnemyDamage");
+                fieldRow(e, "tEnemyCooldown");
+            }
+            if (e.kind == LevelEnemy::Kind::Drone) {
+                fieldRow(e, "tEnemyPatrol");
+                fieldRow(e, "tEnemySpeed");
+            }
+        }
+        note("New places every generation / attempt");
+    } else if (te.selType() == TerrainEditor::Sel::Event && a >= 0 && a < (int)lv.events.size()) {
+        // An event: when it fires, then what it does, one block per action.
+        const LevelEvent& e = lv.events[a];
+        subhead("Event " + std::to_string(e.id));
+        curY -= lm.gapL();
+        fullButton("eventWhenCycle", std::string("When: ") + levelEventWhenLabel(e.when));
+        if (e.usesRef()) fullButton("eventRefCycle", lv.describe(e));
+        if (e.usesSeconds()) fieldRow(e, "tEvSeconds");
+        if (e.repeats()) fieldRow(e, "tEvRepeat");
+        fieldRow(e, "tEvChance");
+        for (size_t i = 0; i < e.actions.size(); ++i) {
+            const LevelAction& ac = e.actions[i];
+            const std::string n = std::to_string(i);
+            fullButton("actType:" + n, std::to_string(i + 1) + ". " + lv.describe(ac));
+            if (ac.type == LevelAction::Type::Dialog) {
+                fieldRow("tActText:" + n, "Text:", ac.text);
+                const LevelNpc* who = ac.kind == LevelAction::Target::Npc ? lv.findNpc(ac.target) : nullptr;
+                if (!lv.npcs.empty())
+                    fullButton("actTarget:" + n, who ? "Speaker: " + who->name : std::string("Speaker: none"));
+            }
+            if (ac.type == LevelAction::Type::MoveNpc || ac.type == LevelAction::Type::MoveEnemy)
+                fullButton("actTarget:" + n, "Next " + std::string(ac.type == LevelAction::Type::MoveNpc ? "actor" : "enemy"));
+            if (ac.hasPoint()) {
+                fieldRow("tActX:" + n, "Point X:", formatFixed(ac.pos.x, 2));
+                fieldRow("tActY:" + n, "Point Y:", formatFixed(ac.pos.y, 2));
+            }
+            if (ac.hasPoint() || ac.type == LevelAction::Type::Dialog)
+                fieldRow("tActSeconds:" + n, ac.type == LevelAction::Type::Camera ? "Stays (s):"
+                                             : ac.hasPoint()                      ? "Takes (s):"
+                                                                                  : "Shown (s):",
+                         formatFixed(ac.seconds, 1));
+            if (ac.type == LevelAction::Type::Camera) fieldRow("tActZoom:" + n, "Zoom (m):", formatFixed(ac.zoom, 1));
+            fieldRow("tActDelay:" + n, "After (s):", formatFixed(ac.delay, 1));
+            buttonPair("actDel:" + n, "Remove", i > 0 ? "actUp:" + n : std::string(), "Move up");
+            curY -= lm.gapXS();
+        }
+        if (e.actions.empty()) {
+            note("Does nothing yet: drag its violet");
+            note("knob onto an enemy, item or spawner");
+        }
+        buttonPair("addDialog", "Add Dialog", "addCameraMove", "Add Camera");
+        buttonPair("addActorMove", "Move Actor", "addEnemyMove", "Move Enemy");
+        fieldRow(e, "tEvX");
+        fieldRow(e, "tEvY");
+    } else if (te.selType() == TerrainEditor::Sel::Npc && a >= 0 && a < (int)lv.npcs.size()) {
+        const LevelNpc& c = lv.npcs[a];
+        subhead("Story actor " + std::to_string(c.id));
+        curY -= lm.gapL();
+        fieldRow("tNpcName", "Name:", c.name);
+        fullButton("npcTint", "Colour: " + std::to_string(c.tint + 1) + " of " + std::to_string(kNpcTintCount));
+        fieldRow(c, "tNpcX");
+        fieldRow(c, "tNpcY");
+        fieldRow(c, "tNpcH");
+        note("Shown only: it never changes a run.");
+        note("Events show, hide and move it;");
+        note("a dialog line can be its own.");
     } else {
         if (te.selCount() > 1) note(std::to_string(te.selCount()) + " selected: drag, arrows, Ctrl+C/D, Del");
         note("Zones: " + std::to_string(lv.zones.size()) + "   Items: " + std::to_string(lv.items.size()));
         note("Enemies: " + std::to_string(lv.enemies.size()) + "   Objects: " + std::to_string(lv.props.size()));
+        if (lv.hasEvents())
+            note("Spawners: " + std::to_string(lv.spawners.size()) + "   Events: " + std::to_string(lv.events.size()));
     }
 
     subhead("Objectives");
@@ -158,6 +250,7 @@ void Builder::terrainTab() {
             fieldRow(t.generator, "terrainItems");
             fieldRow(t.generator, "terrainEnemies");
             fieldRow(t.generator, "terrainCrates");
+            fieldRow(t.generator, "terrainSpawners");
             fullButton("terrainGoalToggle", t.generator.goalZone ? "Goal zone: On" : "Goal zone: Off");
             fullButton("terrainRandomToggle", editor.terrainEditor().randomize() ? "Training: new seed each gen"
                                                                                  : "Training: this terrain only");

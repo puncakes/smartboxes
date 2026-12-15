@@ -61,9 +61,14 @@ public:
 
     // ---- Enemies (this robot's own copies) ----
     int enemyCount() const { return (int)_level.enemies.size(); }
-    bool enemyAlive(size_t i) const { return i < _enemyHp.size() && _enemyHp[i] > 0.0; }
+    // There (not waiting for an event to show it, not hidden by one) and not destroyed.
+    bool enemyAlive(size_t i) const { return i < _enemyHp.size() && _enemyHere[i] && _enemyHp[i] > 0.0; }
+    // False while an event has yet to show it (or has hidden it): it is not drawn, not sensed, not shot.
+    bool enemyHere(size_t i) const { return i < _enemyHere.size() && _enemyHere[i]; }
     double enemyHp(size_t i) const { return i < _enemyHp.size() ? _enemyHp[i] : 0.0; }
-    Vec2 enemyPos(size_t i) const { return _level.enemies[i].posAt(_time); }  // drones move
+    // Drones move: their patrol starts when they appear.
+    // Where it is now: its own motion (a drone's patrol) plus where events have moved it to.
+    Vec2 enemyPos(size_t i) const { return _level.enemies[i].posAt(_time - _enemyBorn[i]) + enemyOffset(i); }
     int enemiesDestroyed() const { return _destroyed; }
     double damageDealt() const { return _damageDealt; }  // hit points taken off enemies so far
     double enemyHpTotal() const { return _enemyHpTotal; }
@@ -105,6 +110,18 @@ public:
     int itemsCollected() const { return _collectedCount; }
     int itemsTotal() const { return (int)_level.items.size(); }
     bool itemCollected(size_t i) const { return i < _collected.size() && _collected[i]; }
+    bool itemHere(size_t i) const { return i < _itemHere.size() && _itemHere[i]; }  // see enemyHere
+
+    // ---- Events (terrain/level_events.h) ----
+    int eventCount() const { return (int)_level.events.size(); }
+    int eventsFired() const { return _eventsFired; }  // events that have fired at least once
+    // Presentation actions (camera, dialog, ...) that came due, in order: they change nothing here.
+    // Whoever shows this robot plays them; everyone else ignores them.
+    struct Cue {
+        double time = 0.0;  // level time it came due
+        int event = 0, action = 0;  // indices into level().events / its actions
+    };
+    const std::vector<Cue>& cues() const { return _cues; }
     bool objectiveDone(size_t i) const { return i < _done.size() && _done[i]; }
     int requiredDone() const;
     int requiredTotal() const { return _required; }
@@ -143,6 +160,47 @@ private:
     std::vector<uint8_t> _propAlive;
     std::vector<uint8_t> _doorOpen;
     int _cratesAlive = 0;
+    // Events. Without any, every enemy and item is "here" from the start and none of the rest is used.
+    std::vector<uint8_t> _enemyHere, _itemHere;  // parallel to _level.enemies / items
+    std::vector<double> _enemyBorn;  // level time it appeared
+    // MoveEnemy: the enemy's base position is shifted from `from` to `to` (offsets from where it was
+    // authored) between `start` and `start + seconds`. A function of level time only.
+    struct EnemyMove {
+        Vec2 from, to;
+        double start = 0.0, seconds = 0.0;
+    };
+    std::vector<EnemyMove> _enemyMove;
+    Vec2 enemyOffset(size_t i) const;
+    struct EventState {
+        int tries = 0;  // firings so far, whether or not their chance came up
+        int ran = 0;  // firings that happened
+        int seen = 0;  // EventDone: firings of the watched event already answered
+        double next = 0.0;  // Every: when it is due
+        bool was = false;  // the trigger's condition at the last step (it fires on the change)
+    };
+    std::vector<EventState> _events;  // parallel to _level.events
+    struct Pending {
+        double at = 0.0;
+        int event = 0, action = 0;
+    };
+    std::vector<Pending> _pending;  // delayed actions, in the order they were queued
+    struct SpawnerState {
+        std::vector<int> members;  // indices into _level.enemies / items, in the order they appear
+        int next = 0;  // members[next] is the next one to show
+        double due = 0.0;  // its own schedule
+    };
+    std::vector<SpawnerState> _spawners;  // parallel to _level.spawners
+    int _eventsFired = 0;
+    std::vector<Cue> _cues;
+
+    void stepEvents(Vec2 chestPos);
+    bool eventCondition(const LevelEvent& e, Vec2 chestPos) const;
+    void fireEvent(size_t i);
+    void runAction(size_t event, size_t action);
+    void showEnemy(size_t i);
+    void showItem(size_t i);
+    bool spawnFrom(size_t spawner);  // false: it has none left
+    int spawnerAlive(size_t spawner) const;
 
     void win();
     void loseCrate(size_t i);

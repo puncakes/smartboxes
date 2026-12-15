@@ -74,7 +74,7 @@ public:
     // items. With `progress` (the watched robot's), items it collected fade to a ring and
     // zones of objectives it completed dim. selZone / selItem: index highlighted by the terrain editor.
     void drawLevelElements(const TerrainDesign& terrain, double alpha, const LevelProgress* progress = nullptr,
-                           int selZone = -1, int selItem = -1, int selEnemy = -1, int selProp = -1);
+                           int selZone = -1, int selItem = -1, int selEnemy = -1, int selProp = -1, int selNpc = -1);
 
     // Filled terrain (surfaces down to viewBottom, obstacles) plus spawn/finish
     // markers. Colour is the fill; the surface edge is drawn lighter.

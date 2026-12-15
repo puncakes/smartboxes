@@ -57,6 +57,8 @@ set(SOURCES
   src/terrain/terrain.cpp
   src/terrain/terrain_generator.cpp
   src/terrain/level_data.cpp
+  src/terrain/level_events.cpp
+  src/terrain/level_story.cpp
   src/terrain/level_check.cpp
   src/terrain/level_progress.cpp
   src/render/renderer.cpp
