@@ -125,6 +125,15 @@ Renderer::ActorTransform Editor::designXf() const {
     return Renderer::actorTransformFor(_cam.x - halfW, _cam.x + halfW, _cam.y - _cam.halfH, _cam.y + _cam.halfH);
 }
 
+SceneTransform Editor::sceneXf(const SceneLayer& layer) const {
+    auto lm = _uiManager.layout();
+    const double canvasW = std::max(1.0, lm.canvasW()), canvasH = std::max(1.0, lm.canvasH());
+    const double halfW = _cam.halfH * canvasW / canvasH;
+    // The depth look is on exactly when the design is drawn mid-walkway.
+    return Renderer::sceneTransformFor(layer, _cam.x - halfW, _cam.x + halfW, _cam.y - _cam.halfH, _cam.y + _cam.halfH,
+                                       designXf().scale != 1.0);
+}
+
 Vec2 Editor::screenToWorld(double sx, double sy) const {
     return designXf().invert(screenToCanvas(sx, sy));
 }

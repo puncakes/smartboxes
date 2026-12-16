@@ -1,6 +1,27 @@
 {
   "format": "neuralmech-campaign",
   "version": 1,
+  "start": "loc_town",
+  "quests": [
+    {"quest": "tutor_walk", "questTitle": "First steps", "questText": "Mara wants to see a walker cross the yard. Build one in the garage, or take her old walker from the yard's briefing.",
+     "questGoal": "won:campaign/01_first_steps", "questReward": "credits:+20"},
+    {"quest": "tutor_gap", "questTitle": "Mind the gap", "questText": "There is a gap in the old road. Train a robot on a course with gaps, then get it across. Mara leads there.",
+     "questGoal": "won:campaign/02_mind_the_gap", "questReward": "credits:+25"},
+    {"quest": "tutor_scrap", "questTitle": "Scrap run", "questText": "Good parts lie all over the scrap run. Collect every one of them. Mara leads there.",
+     "questGoal": "won:campaign/03_scrap_run", "questReward": "credits:+30"},
+    {"quest": "job_remote", "questTitle": "Remote control", "questText": "Cmdr. Rhea's first job: pilot a robot over the remote course, calling its skills with your keys.",
+     "questGoal": "won:campaign/04_remote_control", "questReward": "credits:+40"},
+    {"quest": "job_wind", "questTitle": "Second wind", "questText": "A long course with a recover and extra time to spend. Rhea at the outpost leads there.",
+     "questGoal": "won:campaign/05_second_wind", "questReward": "credits:+40"},
+    {"quest": "job_proving", "questTitle": "On its own", "questText": "The proving ground: the robot is on its own, no keys and no help. Rhea leads there.",
+     "questGoal": "won:campaign/06_proving_ground", "questReward": "credits:+50"},
+    {"quest": "job_targets", "questTitle": "Target practice", "questText": "Dr. Ilo's range: fit a gun and hit every target.",
+     "questGoal": "won:campaign/07_target_practice", "questReward": "credits:+50"},
+    {"quest": "job_gauntlet", "questTitle": "The gauntlet", "questText": "The targets shoot back now. Get through. Dr. Ilo leads there.",
+     "questGoal": "won:campaign/08_gauntlet", "questReward": "credits:+60"},
+    {"quest": "job_delivery", "questTitle": "Special delivery", "questText": "Crates through all of it, intact. Dr. Ilo leads there.",
+     "questGoal": "won:campaign/09_special_delivery", "questReward": "credits:+80"}
+  ],
   "chapters": [
     {
       "chapter": "Boot Camp",
@@ -8,6 +29,7 @@
       "levels": [
         {
           "file": "01_first_steps",
+          "credits": 15, "starCredits": 5,
           "lesson": "How it works: you build and train robots in the workshop, on courses of your own, then attempt a level to see what they learned. To see a win right away, take the starter robot and press Attempt. Then make it yours: open the workshop, look at how it is built (parts and joints from the Parts Library, sensors, one network), and train it yourself with Space.",
           "starter": "starter_walker",
           "rewards": "foot_spring, leg_reverse",
@@ -18,6 +40,7 @@
         },
         {
           "file": "02_mind_the_gap",
+          "credits": 15, "starCredits": 5,
           "lesson": "The walker from level 1 ends in the first gap: it only ever saw flat ground. Robots learn what their course teaches, so train on gaps, and on different ones every generation or the robot learns one course by heart.",
           "rewards": "jump_jet",
           "courses": [
@@ -35,6 +58,7 @@
       "levels": [
         {
           "file": "03_scrap_run",
+          "credits": 15, "starCredits": 5,
           "lesson": "Levels have objectives, and a robot can sense the next one: turn on the goal compass (Robot tab, Brain). The Objectives fitness pays for progress towards whatever the course asks, so one robot can learn courses with any objectives.",
           "rewards": "head_dome",
           "courses": [
@@ -50,6 +74,7 @@
       "levels": [
         {
           "file": "04_remote_control",
+          "credits": 25, "starCredits": 8,
           "lesson": "One robot can hold several skills: add one per direction to the main controller (Skills & Sessions, K), train each on its own course and bind a test key to each (test drive panel). The starter robot has both: A walks left, D walks right, the same key again lets go.",
           "starter": "starter_pilot",
           "rewards": "bogie",
@@ -62,6 +87,7 @@
         },
         {
           "file": "05_second_wind",
+          "credits": 25, "starCredits": 8,
           "lesson": "Assisted levels let you help without driving. A waypoint only moves where the goal compass points, so it works on robots that learned to follow the compass: the same training as for scattered scrap, on rougher ground.",
           "rewards": "rotor",
           "courses": [
@@ -77,6 +103,7 @@
       "levels": [
         {
           "file": "06_proving_ground",
+          "credits": 25, "starCredits": 8,
           "needStars": 6,
           "lesson": "The clock is short on purpose: a robot that scrambles through does not pass. Train on easy mixed courses first, then keep training the same network on hard ones.",
           "rewards": "arm_cannon, core_heavy",
@@ -95,6 +122,7 @@
       "levels": [
         {
           "file": "07_target_practice",
+          "credits": 35, "starCredits": 10,
           "needStars": 9,
           "lesson": "A gun is a part like any other: the Arm Cannon you just unlocked, or the plain Gun tool. The network decides when to fire and where to aim; give it the enemy compass (Robot tab, Brain) so it knows where the targets are.",
           "rewards": "gatling",
@@ -105,6 +133,7 @@
         },
         {
           "file": "08_gauntlet",
+          "credits": 35, "starCredits": 10,
           "lesson": "These enemies shoot back, and every part of the robot has hit points: a part shot to pieces falls off, and without its chest the robot is lost. Cover works both ways.",
           "rewards": "missile_pod",
           "courses": [
@@ -114,6 +143,7 @@
         },
         {
           "file": "09_special_delivery",
+          "credits": 35, "starCredits": 10,
           "lesson": "Crates, doors and platforms are real objects the robot can push, stand on and hold. A Deliver objective points the goal compass at the crate first, then at the drop zone.",
           "rewards": "arm_blade",
           "courses": [

@@ -31,7 +31,12 @@ CliAction parseCliOptions(int argc, char** argv, CliOptions& o) {
         }
         if (arg == "--check-catalog") return CliAction::CheckCatalog;
         if (arg == "--check-biomes") return CliAction::CheckBiomes;
+        if (arg == "--check-art") return CliAction::CheckArt;
         if (arg == "--check-campaign") return CliAction::CheckCampaign;
+        if (arg == "--explore-story") {
+            o.exploreStory = true;
+            continue;
+        }
         if (arg == "--unlock-all") {
             o.unlockAll = true;
             continue;
@@ -146,7 +151,16 @@ CliAction parseCliOptions(int argc, char** argv, CliOptions& o) {
         if (is("--screenshot-test")) o.shot.testKeys = value;
         if (is("--screenshot-sessions")) o.shot.sessions = std::atoi(value);
         if (is("--screenshot-view")) o.shot.viewSession = std::atoi(value);
+        if (is("--play-talk")) o.playTalkPath = value;
+        if (is("--explore")) o.explorePath = value;
+        if (is("--explore-script")) o.exploreScript = value;
+        if (is("--explore-door")) o.exploreDoor = value;
+        if (is("--talk-id")) o.talkId = std::atoi(value);
+        if (is("--talk-choices")) o.talkChoices = value;
+        if (is("--talk-story")) o.talkStory = value;
     }
+    if (!o.playTalkPath.empty()) return CliAction::PlayTalk;
+    if (!o.explorePath.empty() && o.shot.path.empty()) return CliAction::Explore;
     return CliAction::Run;
 }
 
@@ -204,9 +218,9 @@ void printUsage() {
               << "  --screenshot F   Editor: save a PNG of the window after N frames, then quit\n"
               << "  --screenshot-frames N  Frames before the screenshot (default 60)\n"
               << "  --screenshot-run Start a run before taking the screenshot\n"
-              << "  --screenshot-edit OPS  Terrain edit mode gestures, ';'-separated: select:REF add:REF\n"
+              << "  --screenshot-edit OPS  Level Designer gestures, ';'-separated: mode:NAME select:REF add:REF\n"
               << "                   grab:HANDLE:DX:DY place:WHAT:X:Y click:X:Y drag:X0:Y0:X1:Y1 move:X:Y key:NAME\n"
-              << "                   snap:STEP save:FILE (see AGENTS.md)\n"
+              << "                   pick:LIST:VALUE do:ACTION snap:STEP save:FILE (see AGENTS.md)\n"
               << "  --screenshot-select ID[:H:DX:DY]  Select part ID (and drag handle H by DX,DY); tID[:DX:DY] = "
                  "thruster;\n"
               << "                   jID[:DX:DY] = piston/wheel joint (drags its axis handle);\n"
@@ -221,7 +235,8 @@ void printUsage() {
                  "(session K) or -\n"
               << "  --screenshot-fitness P  Open the fitness editor; P = a preset to load first (Jump) or -,\n"
               << "                     P:part:ROW also opens the part chooser of term row ROW\n"
-              << "  --screenshot-menu M  Open top menu M: file | edit | simulate | view | terrain\n"
+              << "  --screenshot-menu M  Open top menu M: file | edit | simulate | view | terrain; in the Level\n"
+              << "                     Designer: level | edit | view\n"
               << "  --screenshot-screen S    Open a game screen: menu, levels, brief:L or play:L (L = level id or number)\n"
               << "  --screenshot-attempt     Attempt the terrain's level (Simulate > Attempt Level) before the screenshot\n"
               << "  --screenshot-test K1,K2  Start a test drive and press those test keys at evenly spaced frames\n"
@@ -232,6 +247,7 @@ void printUsage() {
               << "  --screenshot-camera X:Y:H  Canvas looks at X,Y and shows H metres above and below it\n"
               << "  --check-catalog  List the part catalog (parts/*.json): cost, parts, art files; exit 1 on a problem\n"
               << "  --check-biomes   List the biomes (gfx/*_tileset.png + *_biome.json): sky, layers, decor; exit 1 on a problem\n"
+              << "  --check-art      List the scenery pictures (gfx/scenery/*.png) with their size in metres; exit 1 on a problem\n"
               << "  --check-campaign List the campaign (levels/campaign.json): order, unlocks, part rewards, training\n"
               << "                   courses, starter robots; exit 1 on a problem\n"
               << "  --unlock-all     Every campaign level open and every catalog part free (testing)\n"
@@ -241,6 +257,14 @@ void printUsage() {
               << "                   print the design's path, then exit\n"
               << "  --check-level F  Print what is wrong with a terrain file's level and whether its author\n"
               << "                   has won it (verified), then exit (0 fine, 1 a problem)\n"
+              << "  --explore F      Walk a location file by script, without a window, then exit: --explore-script\n"
+              << "                   \"right:2;jump:right:1;use;choose:1;next;wait:1;print\", --explore-door NAME (the\n"
+              << "                   exit to arrive at), --talk-story EFFECTS (applied to the story first),\n"
+              << "                   --explore-story (the profile's story.json instead of a scratch story: what is\n"
+              << "                   bought is written and installed into the profile's robots/)\n"
+              << "  --play-talk F    Play a conversation of a level file as text, then exit: --talk-id N (default: the\n"
+              << "                   first), --talk-choices \"2,1\" (the reply taken at each choice; default 1),\n"
+              << "                   --talk-story \"set:met, credits:+5\" (effects applied to the story first)\n"
               << "  --fitness FILE   Fitness config JSON for --headless, or a preset's name such as Terrain or\n"
               << "                   Objectives (default: max height x10)\n"
               << "  --duration S     Episode length in seconds (default 7)\n"

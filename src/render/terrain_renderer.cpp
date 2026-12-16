@@ -5,6 +5,7 @@
 #include "terrain/level_progress.h"
 #include "terrain/level_story.h"
 #include "render/sprite.h"
+#include "render/character_sprite.h"
 #include "render/tileset.h"
 #include <cmath>
 #include <algorithm>
@@ -58,22 +59,30 @@ void Renderer::drawGroundMarkers(const TerrainDesign& terrain, double fromX, dou
     }
 }
 
-void Renderer::drawLevelElements(const TerrainDesign& terrain, double alpha, const LevelProgress* progress,
-                                 int selZone, int selItem, int selEnemy, int selProp, int selNpc) {
+void Renderer::drawLevelElements(const TerrainDesign& terrain, double alphaAll, const LevelProgress* progress,
+                                 int selZone, int selItem, int selEnemy, int selProp, int selNpc,
+                                 const LevelFade* fadeIn) {
     // The watched robot's own copy when there is one: an attempt may have moved the items (variation).
     const bool tracked = progress && progress->active();
     const LevelData& level = tracked ? progress->level() : terrain.level;
-    if (alpha <= 0.0 || level.empty()) return;
+    if (alphaAll <= 0.0 || level.empty()) return;
     const Color kSelected{1.0, 0.85, 0.2, 1.0};
+    const LevelFade fade = fadeIn ? *fadeIn : LevelFade{};
+    const double alpha = alphaAll;  // each kind's loop shadows it with its own (faded) one
 
     for (size_t i = 0; i < level.zones.size(); ++i) {
         const LevelZone& z = level.zones[i];
-        // Trigger zones are the author's wiring: shown while editing, never to a run.
-        if (tracked && z.kind == LevelZone::Kind::Trigger) continue;
+        const bool wiring = z.kind == LevelZone::Kind::Trigger || z.kind == LevelZone::Kind::Exit ||
+                            z.kind == LevelZone::Kind::Interact;  // the Story mode's zones
+        const double alpha = alphaAll * (wiring ? fade.triggers : fade.zones);
+        // Wiring, not something a run shows: triggers, and a location's doors and spots.
+        if (tracked && wiring) continue;
         Color c = z.kind == LevelZone::Kind::Goal      ? Color{0.30, 0.90, 0.45}
                   : z.kind == LevelZone::Kind::Hazard  ? Color{0.95, 0.30, 0.25}
                   : z.kind == LevelZone::Kind::Switch  ? Color{0.98, 0.68, 0.18}
                   : z.kind == LevelZone::Kind::Trigger ? Color{0.72, 0.48, 0.95}
+                  : z.kind == LevelZone::Kind::Exit    ? Color{0.35, 0.85, 0.95}
+                  : z.kind == LevelZone::Kind::Interact ? Color{0.95, 0.85, 0.40}
                                                        : Color{0.35, 0.65, 0.95};
         // Zones whose objectives are all done step back.
         bool used = false, open = false;
@@ -103,6 +112,7 @@ void Renderer::drawLevelElements(const TerrainDesign& terrain, double alpha, con
     }
     for (size_t i = 0; i < level.items.size(); ++i) {
         const LevelItem& it = level.items[i];
+        const double alpha = alphaAll * fade.items;
         const bool taken = tracked && progress->itemCollected(i);
         if (tracked && !taken && !progress->itemHere(i)) continue;  // an event has yet to show it
         const bool sel = (int)i == selItem;
@@ -117,6 +127,7 @@ void Renderer::drawLevelElements(const TerrainDesign& terrain, double alpha, con
     // Props: the watched robot's own copies where they are now; the level's layout while editing.
     for (size_t i = 0; i < level.props.size(); ++i) {
         const LevelProp& p = level.props[i];
+        const double alpha = alphaAll * fade.props;
         const Vec2 at = tracked ? progress->propPos(i) : p.pos;
         const double ang = tracked ? progress->propAngle(i) : 0.0;
         const bool sel = (int)i == selProp;
@@ -161,6 +172,7 @@ void Renderer::drawLevelElements(const TerrainDesign& terrain, double alpha, con
     // Enemies: where the watched robot's own copies are now (drones move), with what is left of them.
     for (size_t i = 0; i < level.enemies.size(); ++i) {
         const LevelEnemy& e = level.enemies[i];
+        const double alpha = alphaAll * fade.enemies;
         if (tracked && !progress->enemyHere(i)) continue;  // an event has yet to show it
         const Vec2 p = tracked ? progress->enemyPos(i) : e.pos;
         const bool alive = !tracked || progress->enemyAlive(i);
@@ -227,6 +239,7 @@ void Renderer::drawLevelElements(const TerrainDesign& terrain, double alpha, con
             tracked ? storyAt(level, progress->cues(), progress->time()) : storyAtRest(level);
         for (size_t i = 0; i < level.npcs.size(); ++i) {
             const LevelNpc& c = level.npcs[i];
+            const double alpha = alphaAll * fade.npcs;
             const StoryState::Actor& a = story.actors[i];
             if (!a.visible) continue;
             const bool sel = (int)i == selNpc;
@@ -235,8 +248,19 @@ void Renderer::drawLevelElements(const TerrainDesign& terrain, double alpha, con
             // A walking actor bobs a little: there is no skeleton to animate.
             const double bob = a.walking && tracked ? 0.03 * h * std::fabs(std::sin(progress->time() * 9.0)) : 0.0;
             const Vec2 feet(a.pos.x, a.pos.y + bob);
-            const Sprite* art = c.art.empty() ? nullptr : findSprite(c.art);
-            if (art) {
+            // Its art: a character sheet (animated), else a part sprite, else the simple figure.
+            const CharacterSheet* sheet = characterExists(c.art) ? findCharacter(c.art) : nullptr;
+            const Sprite* art = sheet || c.art.empty() ? nullptr : findSprite(c.art);
+            const bool speaking = (story.line && story.speaker == (int)i && !(storyView.answered && story.lineOfTalk)) ||
+                                  storyView.speaker == (int)i;
+            if (sheet) {
+                int facing = a.facing;
+                if (storyView.watch && !a.walking && std::fabs(storyView.watchX - a.pos.x) < 4.0 &&
+                    std::fabs(storyView.watchX - a.pos.x) > 0.15)
+                    facing = storyView.watchX > a.pos.x ? 1 : -1;
+                drawCharacter(*sheet, speaking ? "talk" : a.walking ? "walk" : "idle", storyView.clock + i * 0.37,
+                              a.pos, facing, h / kNpcStandardHeight, Color{1.0, 1.0, 1.0, alpha});
+            } else if (art) {
                 drawSprite(*art, Vec2(feet.x, feet.y + h * 0.5), 0.0, w, h, Color{1.0, 1.0, 1.0, alpha});
             } else {
                 const Color body{t.r, t.g, t.b, 0.95 * alpha}, dark{t.r * 0.45, t.g * 0.45, t.b * 0.45, alpha};
@@ -250,7 +274,7 @@ void Renderer::drawLevelElements(const TerrainDesign& terrain, double alpha, con
             }
             if (sel) drawBoxOutline(Vec2(feet.x, feet.y + h * 0.5), 0.0, w * 1.5, h, kSelected, 2.5);
             // Speaking: three dots in a small bubble over the head (the words are in the dialog box).
-            if (story.line && story.speaker == (int)i) {
+            if (speaking) {
                 const Vec2 b(feet.x + a.facing * w * 0.9, feet.y + h + head * 1.2);
                 const double bw = head * 3.0, bh = head * 1.5;
                 drawBox(b, 0.0, bw, bh, Color{0.96, 0.97, 1.0, 0.95 * alpha});
@@ -940,6 +964,30 @@ Renderer::ActorTransform Renderer::actorTransform() const {
 
 Renderer::ActorTransform Renderer::actorTransformFor(double left, double right, double bottom, double top) {
     return midWalkway(depthEye(left, right, bottom, top));
+}
+
+Renderer::SceneTransform Renderer::sceneTransformFor(const SceneLayer& layer, double left, double right,
+                                                     double bottom, double top, bool depth) {
+    const Vec2 eye = depthEye(left, right, bottom, top);
+    SceneTransform xf;
+    double k = 0.0;  // how far towards the eye, as depthBack(): 0 = the walkway's front edge
+    switch (layer.slot) {
+        case SceneLayer::Slot::Backdrop:
+        case SceneLayer::Slot::Foreground:
+            k = 1.0 - layer.parallax;  // a parallax layer moves, but its pictures keep their size
+            break;
+        case SceneLayer::Slot::Behind: xf.size = depth ? 1.0 - kDepthK : 1.0, k = 1.0 - xf.size; break;
+        case SceneLayer::Slot::Actors: xf.size = depth ? 1.0 - kDepthK * 0.5 : 1.0, k = 1.0 - xf.size; break;
+        default: break;
+    }
+    xf.scale = std::max(1e-3, 1.0 - k);
+    xf.offset = Vec2(eye.x * (1.0 - xf.scale), eye.y * (1.0 - xf.scale));
+    return xf;
+}
+
+Renderer::SceneTransform Renderer::sceneTransform(const SceneLayer& layer) const {
+    // The eye is the one setDepthView was given: any rect with that eye gives the same transform.
+    return sceneTransformFor(layer, _eyeX, _eyeX, _eyeY, _eyeY, _actorsMidDepth);
 }
 
 void Renderer::beginActors() {

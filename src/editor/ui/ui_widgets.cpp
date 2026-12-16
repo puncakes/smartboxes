@@ -28,9 +28,13 @@ bool drawButton(Renderer& renderer, const UIRect& r, const std::string& label, b
 
     double ts = Style::FontBody * uiScale;
     double tw = measureText(label, ts);
+    const double room = r.w - 2.0;
+    // A label wider than its button is cut ("..."), never drawn over what is next to it.
+    const std::string cut = tw > room ? fitText(label, ts, room) : std::string();
+    if (!cut.empty()) tw = measureText(cut, ts);
     double tx = r.x + (r.w - tw) * 0.5;
     double ty = r.y + (r.h - 7 * ts) * 0.5;
-    drawText(renderer, tx, ty, ts, label, Color{0.92, 0.92, 0.95});
+    drawText(renderer, tx, ty, ts, cut.empty() ? label : cut, Color{0.92, 0.92, 0.95});
     return hover;
 }
 

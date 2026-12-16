@@ -357,12 +357,19 @@ void Editor::onKey(int key, int scancode, int action, int mods) {
         _tools.selectAll();
         return;
     }
+    // The level designer saves and opens levels; the workshop, robots.
     if ((mods & GLFW_MOD_CONTROL) && key == GLFW_KEY_S) {
-        _uiManager.showSaveDialog();
+        if (_terrainEditor.editMode())
+            _uiManager.showTerrainSaveDialog();
+        else
+            _uiManager.showSaveDialog();
         return;
     }
     if ((mods & GLFW_MOD_CONTROL) && key == GLFW_KEY_O) {
-        requestLoad();
+        if (_terrainEditor.editMode())
+            _uiManager.showTerrainLoadDialog();
+        else
+            requestLoad();
         return;
     }
     if (key == GLFW_KEY_DELETE || key == GLFW_KEY_BACKSPACE) {
@@ -415,6 +422,10 @@ void Editor::onKey(int key, int scancode, int action, int mods) {
         return;
     }
     if (cmd) return;  // no tool keys with Ctrl/Cmd held
+    if (_terrainEditor.editMode()) {  // the level designer: none of the robot's tool keys
+        if (key == GLFW_KEY_H) resetCamera();
+        return;
+    }
     if (key == GLFW_KEY_V) {
         _tools.tool = Tool::Select;
     }

@@ -5,6 +5,7 @@
 #include "editor/commands/property_fields.h"
 #include "editor/ui/properties_layout.h"
 #include "editor/ui/ui_text.h"
+#include "terrain/story_script.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cmath>
@@ -98,6 +99,38 @@ void Editor::commitPropertyEdit(const std::string& fieldName, const std::string&
     }
     if (fieldName == "tNpcName") {
         _terrainEditor.setNpcName(trimmed(value));
+        return;
+    }
+    if (fieldName == "tZoneName" || fieldName == "tZoneTarget") {
+        _terrainEditor.setZoneText(fieldName, trimmed(value));
+        return;
+    }
+    if (fieldName.rfind("tActDo:", 0) == 0) {  // an Effect action's script
+        const std::string wrong = checkStoryEffects(trimmed(value));
+        if (!wrong.empty()) return showToast(wrong);
+        _terrainEditor.setActionText(std::atoi(fieldName.c_str() + 7), trimmed(value));
+        return;
+    }
+    if (fieldName == "tEvIf") {  // (a toast says what is wrong with script that does not parse)
+        _terrainEditor.setEventCond(trimmed(value));
+        return;
+    }
+    if (fieldName == "tDecName") {
+        _terrainEditor.setDecorName(trimmed(value));
+        return;
+    }
+    if (fieldName.rfind("tShopId:", 0) == 0) return _terrainEditor.setShopText(std::atoi(fieldName.c_str() + 8), "id", trimmed(value));
+    if (fieldName.rfind("tShopName:", 0) == 0)
+        return _terrainEditor.setShopText(std::atoi(fieldName.c_str() + 10), "name", trimmed(value));
+    if (fieldName.rfind("tShopPrice:", 0) == 0) {  // "tShopPrice:<shop>.<item>"; empty = the default price
+        const size_t dot = fieldName.find('.');
+        const std::string v = trimmed(value);
+        _terrainEditor.setShopPrice(std::atoi(fieldName.c_str() + 11), dot == std::string::npos ? -1 : std::atoi(fieldName.c_str() + dot + 1),
+                                    v.empty() || v.find_first_not_of("0123456789") != std::string::npos ? -1 : std::atoi(v.c_str()));
+        return;
+    }
+    if (fieldName.rfind("tLayName:", 0) == 0) {
+        _terrainEditor.setLayerName(std::atoi(fieldName.c_str() + 9), trimmed(value));
         return;
     }
     if (fieldName.rfind("tActText:", 0) == 0) {

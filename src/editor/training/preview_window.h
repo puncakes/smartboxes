@@ -2,6 +2,7 @@
 #include "editor/ui/ui_types.h"
 #include "render/renderer.h"
 #include "sim/champion_replay.h"
+#include <functional>
 #include <string>
 
 namespace mech {
@@ -20,6 +21,13 @@ struct WorldView {
     Vec2 toWorld(const UIRect& r, double ux, double uy) const {
         return actorXf.invert(Vec2(left + (ux - r.x) / r.w * (right - left), bottom + (uy - r.y) / r.h * (top - bottom)));
     }
+};
+
+// What a world view shows besides a robot (a location walked by the player's character).
+struct WorldExtras {
+    const LevelProgress* progress = nullptr;  // the level's state when no robot carries it
+    std::function<void()> actors;  // drawn at the robots' depth, over the level's elements
+    bool courseMarkers = true;  // the start / finish posts and distance ticks (a location has no course)
 };
 
 // Which robot the best-robot preview window shows while simulating.
@@ -58,7 +66,8 @@ public:
                      bool& camValid, double halfH = 2.5, WorldView* viewOut = nullptr);
     // The same for any terrain over a given world rect; robot may be null (level previews).
     void drawWorldView(const TerrainDesign& terrain, const Robot* robot, int index, bool replay, const UIRect& r,
-                       double left, double right, double bottom, double top, WorldView* viewOut = nullptr);
+                       double left, double right, double bottom, double top, WorldView* viewOut = nullptr,
+                       const WorldExtras* extras = nullptr);
 
 private:
     Editor& _ed;

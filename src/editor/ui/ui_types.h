@@ -95,8 +95,9 @@ struct LayoutMetrics {
     double rightContentTop() const { return topBarY0() - rightTabH(); }
 };
 
-enum class OpenMenu { None, File, Edit, Simulate, View, Terrain, Add };
-enum class RightTab { Robot, Train, Terrain, Render };
+enum class OpenMenu { None, File, Edit, Simulate, View, Terrain, Add, Level };  // Level: the level designer's
+// Designer: the level designer's page (its mode strip replaces the four tabs; never a tab itself).
+enum class RightTab { Robot, Train, Terrain, Render, Designer };
 
 // ---------------------------------------------------------------------------
 // Theme colours — softened, less saturated for compact UI

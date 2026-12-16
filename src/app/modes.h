@@ -25,6 +25,27 @@ int checkCatalog();
 // lines (unreadable atlas, a picture outside it, a bad descriptor entry). Exit code 0 fine / 1 a problem.
 int checkBiomes();
 
+// --explore: a location (a terrain file) walked by script with a scratch story, no window. Script
+// ops, separated by ';': right:S / left:S (walk for S seconds), run:right:S, jump (on the spot),
+// jump:right:S, wait:S, use ([E]), next, choose:K, print (the status line now). Prints each
+// conversation line as it comes up ("Name: text", then its replies) and ends with the status line
+// "Explore: location=… pos=x,y ground=0|1 falls=n items=n talk=id use=PROMPT [request=…] flags=… …".
+// `door`: the exit to arrive at; `story`: effects applied first. Exit code 0 / 2 could not start.
+// `profileStory`: the profile's story.json instead of a scratch story; it is written at the end,
+// and what was bought is installed into the profile's robots/ (one `Install: …` line each).
+int runExplore(const std::string& file, const std::string& script, const std::string& door, const std::string& story,
+               bool profileStory = false);
+
+// --check-art: one line per scenery picture of gfx/scenery (pixels, size in metres) plus "problem: ..."
+// (unreadable file) / "remark: ..." lines. Exit code 0 fine / 1 a problem.
+int checkArt();
+
+// --play-talk: a conversation of a level file played as text with a scratch story (`story`: effects
+// applied first; `choices`: "2,1" = the reply taken at each choice, 1-based, default the first).
+// Prints one line per line said ("Name: text"), the replies on offer, then "Talk: ended lines=n" and
+// "Story: ..." (StorySave::summary). Exit code 0 / 2 could not start.
+int playTalk(const std::string& levelFile, int talkId, const std::string& choices, const std::string& story);
+
 // --check-campaign: one line per campaign level (chapter, file, title, control, unlock, rewards, starter
 // robot, training courses) plus "problem: ..." / "remark: ..." lines. Exit code 0 fine / 1 a problem.
 int checkCampaignFiles();

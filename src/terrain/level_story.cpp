@@ -24,16 +24,39 @@ double smooth(double t) {
 }
 }  // namespace
 
-StoryState storyAtRest(const LevelData& level) {
+StoryState storyAtRest(const LevelData& level, const Scenery* scenery) {
     StoryState s;
     s.actors.resize(level.npcs.size());
     for (size_t i = 0; i < level.npcs.size(); ++i) s.actors[i].pos = level.npcs[i].pos;
+    if (scenery) {
+        s.decor.resize(scenery->decor.size());
+        for (size_t i = 0; i < scenery->decor.size(); ++i) {
+            s.decor[i].pos = scenery->decor[i].pos;
+            // Not there at the start exactly when some event shows it, as for story actors.
+            s.decor[i].visible = !level.shownByEvent(LevelAction::Target::Decor, scenery->decor[i].id);
+        }
+    }
     return s;
 }
 
+bool storyMovesScenery(const LevelData& level) {
+    for (const LevelEvent& e : level.events)
+        for (const LevelAction& a : e.actions)
+            if (a.kind == LevelAction::Target::Decor) return true;
+    return false;
+}
+
+std::vector<DecorPose> sceneryPoses(const LevelData& authored, const Scenery& scenery, const LevelProgress* watched) {
+    if (scenery.decor.empty() || !storyMovesScenery(watched ? watched->level() : authored)) return {};
+    if (!watched) return storyAtRest(authored, &scenery).decor;
+    return storyAt(watched->level(), watched->cues(), watched->time(), -1.0, &scenery).decor;
+}
+
 StoryState storyAt(const LevelData& level, const std::vector<LevelProgress::Cue>& cues, double time,
-                   double skipBefore) {
-    StoryState s = storyAtRest(level);
+                   double skipBefore, const Scenery* scenery) {
+    StoryState s = storyAtRest(level, scenery);
+    std::vector<Walk> decorWalks(s.decor.size());
+    for (size_t i = 0; i < s.decor.size(); ++i) decorWalks[i].from = decorWalks[i].to = s.decor[i].pos;
     std::vector<Walk> walks(level.npcs.size());
     for (size_t i = 0; i < level.npcs.size(); ++i) {
         walks[i].from = walks[i].to = level.npcs[i].pos;
@@ -46,12 +69,18 @@ StoryState storyAt(const LevelData& level, const std::vector<LevelProgress::Cue>
         if (c.action < 0 || c.action >= (int)actions.size()) continue;
         const LevelAction& a = actions[c.action];
         const int who = a.kind == LevelAction::Target::Npc ? level.npcIndex(a.target) : -1;
+        const int thing = a.kind == LevelAction::Target::Decor && scenery ? scenery->decorIndex(a.target) : -1;
         switch (a.type) {
             case LevelAction::Type::Show:
             case LevelAction::Type::Hide:
                 if (who >= 0) s.actors[who].visible = a.type == LevelAction::Type::Show;
+                if (thing >= 0) s.decor[thing].visible = a.type == LevelAction::Type::Show;
                 break;
             case LevelAction::Type::MoveNpc:
+                if (thing >= 0) {
+                    Walk& w = decorWalks[thing];
+                    w = Walk{w.at(c.time), a.pos, c.time, a.seconds, true};
+                }
                 if (who >= 0) {
                     Walk& w = walks[who];
                     w = Walk{w.at(c.time), a.pos, c.time, a.seconds, true};
@@ -77,13 +106,34 @@ StoryState storyAt(const LevelData& level, const std::vector<LevelProgress::Cue>
             }
             case LevelAction::Type::Dialog:
                 if (!a.text.empty() && time <= c.time + (a.seconds > 0.0 ? a.seconds : kStoryLineSeconds)) {
-                    s.line = &a;  // the newest one that is still up
+                    s.line = true;  // the newest one that is still up
+                    s.lineOfTalk = false;
+                    s.lineText = a.text;
                     s.speaker = who;
                 }
                 break;
+            // A conversation in a robot's run: nobody answers, so its first path plays by itself.
+            case LevelAction::Type::Talk: {
+                const LevelTalk* talk = level.findTalk(a.target);
+                if (!talk) break;
+                double at = c.time;
+                for (int k : talkFirstPath(*talk)) {
+                    const TalkNode& n = talk->nodes[k];
+                    const double len = talkLineSeconds(n.text);
+                    if (time >= at && time <= at + len) {
+                        s.line = true;
+                        s.lineOfTalk = true;
+                        s.lineText = n.text;
+                        s.speaker = n.speaker > 0 ? level.npcIndex(n.speaker) : -1;
+                    }
+                    at += len;
+                }
+                break;
+            }
             default: break;
         }
     }
+    for (size_t i = 0; i < decorWalks.size(); ++i) s.decor[i].pos = decorWalks[i].at(time);
     for (size_t i = 0; i < walks.size(); ++i) {
         s.actors[i].pos = walks[i].at(time);
         s.actors[i].walking = walks[i].moving(time);

@@ -1,0 +1,86 @@
+{
+  "format": "neuralmech-terrain",
+  "version": 1,
+  "name": "Dry Creek Trail",
+  "spawnX": 0,
+  "tileset": "desert",
+  "finishX": 46,
+  "killY": -3.1,
+  "genEnabled": 0,
+  "genType": "hills",
+  "genSeed": 4,
+  "genLength": 44,
+  "genDifficulty": 0.3,
+  "surfaces": [
+    {"friction": 0.95, "points": [-6, -2.1, -6, -0.1, 2, -0.1, 2.25, -0.0984840342, 2.5, -0.0919136191, 2.75, -0.0842717613, 3, -0.0843328215, 3.25, -0.0992814516, 3.5, -0.128573123, 3.75, -0.1652717, 4, -0.207256622, 4.25, -0.252146163, 4.5, -0.297378859, 4.75, -0.340363655, 5, -0.378632283, 5.25, -0.409984679, 5.5, -0.432618662, 5.75, -0.445236074, 6, -0.447118959, 6.25, -0.438171235, 6.5, -0.418923379, 6.75, -0.390499913, 7, -0.354551736, 7.25, -0.313157477, 7.5, -0.268699913, 7.75, -0.223724972, 8, -0.180791891, 8.25, -0.142323552, 8.5, -0.110465986, 8.75, -0.0869653959, 9, -0.0730699328, 9.25, -0.0694619001, 9.5, -0.076224154, 9.75, -0.092842366, 10, -0.11824261, 10.25, -0.150861599, 10.5, -0.188744948, 10.75, -0.229667171, 11, -0.271265916, 11.25, -0.31118214, 11.5, -0.347197703, 11.75, -0.37736215, 12, -0.400101227, 12.25, -0.414300937, 12.5, -0.419362514, 12.75, -0.415225596, 13, -0.402358841, 13.25, -0.381719279, 13.5, -0.354683543, 13.75, -0.322955838, 14, -0.288458778, 14.25, -0.253214187, 14.5, -0.219221383, 14.75, -0.188340439, 15, -0.162187425, 15.25, -0.142047706, 15.5, -0.128812067, 15.75, -0.122938886, 16, -0.124443854, 16.25, -0.132916951, 16.5, -0.147564685, 16.75, -0.167274061, 17, -0.190693481, 17.25, -0.216324852, 17.5, -0.242620668, 17.75, -0.268079695, 18, -0.291335253, 18.25, -0.311230753, 18.5, -0.326878177, 18.75, -0.337696509, 19, -0.34342851, 19.25, -0.344135793, 19.5, -0.340173547, 19.75, -0.332147625, 20, -0.320857768, 20.25, -0.307231533, 20.5, -0.292253949, 20.75, -0.276897998, 21, -0.262060753, 21.25, -0.248509383, 21.5, -0.236840367, 21.75, -0.227454152, 22, -0.220546254, 22.25, -0.216114575, 22.5, -0.213981472, 22.75, -0.213828064, 23, -0.215237449, 23.25, -0.217742864, 23.5, -0.22087665, 23.75, -0.224215871, 24, -0.227420871, 24.25, -0.230263688, 24.5, -0.232644157, 24.75, -0.234592563, 25, -0.236258861, 25.25, -0.237889571, 25.5, -0.239794525, 25.75, -0.242306448, 26, -0.245737021, 26.25, -0.25033337, 26.5, -0.256238969, 26.75, -0.263462637, 27, -0.271858707, 27.25, -0.281120624, 27.5, -0.290789162, 27.75, -0.300275299, 28, -0.308896615, 28.25, -0.315924924, 28.5, -0.320641874, 28.75, -0.322398495, 29, -0.320674171, 29.25, -0.315130376, 29.5, -0.305654686, 29.75, -0.292391126, 30, -0.27575375, 30.25, -0.25642143, 30.5, -0.235313159, 30.75, -0.213544507, 31, -0.192367305, 31.25, -0.173095887, 31.5, -0.157024335, 31.75, -0.145340014, 32, -0.139039141, 32.25, -0.138850265, 32.5, -0.145171227, 32.75, -0.158024482, 33, -0.17703461, 33.25, -0.201430515, 33.5, -0.230073247, 33.75, -0.261508707, 34, -0.294042838, 34.25, -0.325835318, 34.5, -0.355006445, 34.75, -0.379750833, 35, -0.398450914, 35.25, -0.40978302, 35.5, -0.412809057, 35.75, -0.407047516, 36, -0.392518694, 36.25, -0.369760494, 36.5, -0.339812943, 36.75, -0.304171497, 37, -0.264711168, 37.25, -0.223585399, 37.5, -0.183105295, 37.75, -0.145606161, 38, -0.113309267, 38.25, -0.0881872099, 38.5, -0.0718412012, 38.75, -0.0653980295, 39, -0.0694333812, 39.25, -0.083926696, 39.5, -0.108250877, 39.75, -0.141198089, 40, -0.181040686, 40.25, -0.225624124, 40.5, -0.272486735, 40.75, -0.318999508, 41, -0.362517712, 41.25, -0.400535406, 41.5, -0.430833544, 41.75, -0.451612751, 42, -0.461602617, 42.25, -0.460140759, 42.5, -0.447216641, 42.75, -0.423477274, 43, -0.390194164, 43.25, -0.349193259, 43.5, -0.302751845, 43.75, -0.253468402, 44, -0.204113056, 44.25, -0.157467459, 44.5, -0.116163618, 44.75, -0.0838252272, 45, -0.0692316442, 45.25, -0.0726518434, 45.5, -0.085423354, 45.75, -0.0965878597, 46, -0.1, 52, -0.1, 52, -2.1]}
+  ],
+  "obstacles": [
+  ],
+  "lvAttemptOnly": 1,
+  "lvLocation": 1,
+  "lvZones": [
+    {"id": 1, "kind": "exit", "x": -3.5, "y": 1, "w": 1.4, "h": 2.2, "zName": "west", "zTarget": "loc_town#east"},
+    {"id": 2, "kind": "exit", "x": 48, "y": 1, "w": 1.4, "h": 2.2, "zName": "east", "zTarget": "loc_outpost#west"}
+  ],
+  "lvItems": [
+    {"id": 1, "x": 9, "y": 0.9, "r": 0.25},
+    {"id": 2, "x": 19, "y": 0.9, "r": 0.25},
+    {"id": 3, "x": 29, "y": 0.9, "r": 0.25}
+  ],
+  "lvEvents": [
+    {"evId": 1, "evX": 51.1, "evY": 2.4, "evWhen": "interact", "evRef": 2, "evRefKind": "zone", "evIf": "!flag:gate_open", "evActions": [{"acType": "dialog", "acText": "The gate is locked. A note on it says - ask Finn, by the tent.", "acSeconds": 4}]},
+    {"evId": 2, "evX": 20.2, "evY": 3, "evWhen": "item_collected", "evRef": 0, "evIf": "!flag:trail_scrap", "evActions": [{"acType": "effect", "acText": "credits:+15, set:trail_scrap"}, {"acType": "dialog", "acText": "Three good bearings from the old road. Worth 15 credits.", "acSeconds": 4}]},
+    {"evId": 3, "evX": 9.6, "evY": 3, "evWhen": "start", "evIf": "flag:trail_scrap", "evActions": [{"acType": "hide", "acKind": "item", "acTarget": 1}, {"acType": "hide", "acKind": "item", "acTarget": 2}, {"acType": "hide", "acKind": "item", "acTarget": 3}]}
+  ],
+  "lvNpcs": [
+    {"npId": 1, "npName": "Finn", "npX": 37.5, "npY": -0.165103647, "npH": 1.6, "npArt": "elder", "npTalk": 1}
+  ],
+  "lvTalks": [
+    {"tlId": 1, "tlName": "Finn", "tlNodes": [
+      {"tnId": 1, "tnSpeaker": 1, "tnText": "Gate's open. The outpost is a short walk east. Mind the drones out there.", "tnNext": -1, "tnIf": "flag:gate_open"},
+      {"tnId": 2, "tnSpeaker": 1, "tnText": "Mara's pupil, are you? Then your robots stay on their feet. Go on through - I have unlocked the gate.", "tnNext": -1, "tnIf": "quest:tutor_scrap=done", "tnDo": "set:gate_open"},
+      {"tnId": 3, "tnSpeaker": 1, "tnText": "Road's closed. Past this gate the ground shoots back. Come back when Mara in Rustwater says you are ready.", "tnNext": -1}
+    ]}
+  ],
+  "scLayers": [
+    {"slId": 1, "slName": "Far background", "slSlot": "backdrop", "slParallax": 0.3, "slShade": 0.75},
+    {"slId": 2, "slName": "Background", "slSlot": "backdrop", "slParallax": 0.7, "slShade": 0.9},
+    {"slId": 3, "slName": "Behind", "slSlot": "behind"},
+    {"slId": 4, "slName": "Front", "slSlot": "front"},
+    {"slId": 5, "slName": "Foreground", "slSlot": "foreground", "slParallax": 1.3, "slShade": 0.35}
+  ],
+  "scDecor": [
+    {"dcId": 1, "dcLayer": 3, "dcArt": "town_sign", "dcX": -2, "dcY": -0.4},
+    {"dcId": 2, "dcLayer": 3, "dcArt": "wild_oak", "dcX": 3, "dcY": -0.4},
+    {"dcId": 3, "dcLayer": 3, "dcArt": "wild_bush", "dcX": 7, "dcY": -0.4},
+    {"dcId": 4, "dcLayer": 3, "dcArt": "wild_rock", "dcX": 11, "dcY": -0.4},
+    {"dcId": 5, "dcLayer": 3, "dcArt": "wild_pine", "dcX": 14, "dcY": -0.4},
+    {"dcId": 6, "dcLayer": 3, "dcArt": "wild_dead_tree", "dcX": 22, "dcY": -0.4},
+    {"dcId": 7, "dcLayer": 3, "dcArt": "wild_boulder", "dcX": 26, "dcY": -0.4},
+    {"dcId": 8, "dcLayer": 3, "dcArt": "wild_pine", "dcX": 31, "dcY": -0.4},
+    {"dcId": 9, "dcLayer": 3, "dcArt": "wild_tent", "dcX": 35, "dcY": -0.4},
+    {"dcId": 10, "dcLayer": 3, "dcArt": "wild_campfire", "dcX": 39.5, "dcY": -0.4},
+    {"dcId": 11, "dcLayer": 3, "dcArt": "town_fence", "dcX": 45, "dcY": -0.4},
+    {"dcId": 12, "dcLayer": 3, "dcArt": "town_fence", "dcX": 47, "dcY": -0.4},
+    {"dcId": 13, "dcLayer": 3, "dcArt": "town_fence", "dcX": 49, "dcY": -0.4},
+    {"dcId": 14, "dcLayer": 3, "dcArt": "town_sign", "dcX": 46.5, "dcY": -0.4},
+    {"dcId": 15, "dcLayer": 2, "dcArt": "far_ridge", "dcX": -4, "dcY": -1.2},
+    {"dcId": 16, "dcLayer": 2, "dcArt": "far_ridge", "dcX": 6, "dcY": -1.2},
+    {"dcId": 17, "dcLayer": 2, "dcArt": "far_ridge", "dcX": 16, "dcY": -1.2},
+    {"dcId": 18, "dcLayer": 2, "dcArt": "far_ridge", "dcX": 26, "dcY": -1.2},
+    {"dcId": 19, "dcLayer": 2, "dcArt": "far_ridge", "dcX": 36, "dcY": -1.2},
+    {"dcId": 20, "dcLayer": 2, "dcArt": "far_ridge", "dcX": 44, "dcY": -1.2},
+    {"dcId": 21, "dcLayer": 1, "dcArt": "far_mountains", "dcX": -6, "dcY": -6.7},
+    {"dcId": 22, "dcLayer": 1, "dcArt": "far_mountains", "dcX": 3, "dcY": -6.7},
+    {"dcId": 23, "dcLayer": 1, "dcArt": "far_mountains", "dcX": 12, "dcY": -6.7},
+    {"dcId": 24, "dcLayer": 1, "dcArt": "far_mountains", "dcX": 21, "dcY": -6.7},
+    {"dcId": 25, "dcLayer": 4, "dcArt": "wild_grass", "dcX": 5, "dcY": 0},
+    {"dcId": 26, "dcLayer": 4, "dcArt": "wild_grass", "dcX": 17, "dcY": 0},
+    {"dcId": 27, "dcLayer": 4, "dcArt": "wild_rock", "dcX": 24, "dcY": 0},
+    {"dcId": 28, "dcLayer": 4, "dcArt": "wild_grass", "dcX": 33, "dcY": 0},
+    {"dcId": 29, "dcLayer": 4, "dcArt": "wild_bush", "dcX": 42, "dcY": 0},
+    {"dcId": 30, "dcLayer": 5, "dcArt": "wild_pine", "dcX": 9, "dcY": 0.7},
+    {"dcId": 31, "dcLayer": 5, "dcArt": "wild_bush", "dcX": 28, "dcY": 0.7},
+    {"dcId": 32, "dcLayer": 5, "dcArt": "wild_dead_tree", "dcX": 43, "dcY": 0.7}
+  ]
+}

@@ -3,6 +3,7 @@
 #include "editor/ui/ui_text.h"
 #include "editor/ui/ui_widgets.h"
 #include "terrain/level_story.h"
+#include "render/character_sprite.h"
 #include <GLFW/glfw3.h>
 #include <iostream>
 #include <cmath>
@@ -70,7 +71,10 @@ void Editor::render() {
     double bottom = _cam.y - _cam.halfH;
     double top = _cam.y + _cam.halfH;
 
-    _manip.updateHover();
+    if (_terrainEditor.editMode())
+        setCanvasCursor(0);  // the level designer: the robot is not there to be hovered
+    else
+        _manip.updateHover();
     _renderer.beginFrameWithCamera(left, right, bottom, top);
     _renderer.pushSubViewport((int)canvasX, (int)canvasY, (int)canvasW, (int)canvasH, left, right, bottom, top);
     renderWorld();
@@ -154,7 +158,7 @@ void Editor::drawLevelHud(const UIRect& area, const std::string& hint) {
     const StoryState story = storyAt(lv, lp.cues(), lp.time(), _storySkip);
     if (story.line) {
         // A story actor's line carries its name (a small bubble marks who is speaking on the map).
-        std::string said = story.line->text;
+        std::string said = story.lineText;
         if (story.speaker >= 0 && !lv.npcs[story.speaker].name.empty())
             said = lv.npcs[story.speaker].name + ": " + said;
         const double fs = lm.fontSmall() * 1.25, lineH = 7.0 * fs + 6.0, pad = 10.0;
@@ -416,24 +420,55 @@ void Editor::renderWorld() {
 
     _renderer.setDepthView(view.left, view.right, view.bottom, view.top, _render.depthEffects);
     _renderer.drawTerrainBackground(view.terrain, view.left, view.right, view.bottom, view.top, view.groundAlpha);
+    // Hand-placed scenery, slot by slot between the terrain's passes (render/scenery_renderer.cpp).
+    // A run shows it as its story has it; the level designer also shows, faintly, what an event
+    // will bring in, leaves out the layers switched off, and lets it step back in the other modes.
+    using Slot = SceneLayer::Slot;
+    const bool designing = _terrainEditor.editMode() && !running;
+    Renderer::SceneDraw scene;
+    scene.alpha = view.groundAlpha * (designing && _terrainEditor.mode() != TerrainEditor::Mode::Scenery ? 0.7 : 1.0);
+    const Robot* sceneRobot = running ? liveLeader() : nullptr;
+    const std::vector<DecorPose> poses =
+        sceneryPoses(view.terrain.level, view.terrain.scenery, sceneRobot ? &sceneRobot->level() : nullptr);
+    if (!poses.empty()) scene.poses = &poses;
+    if (designing) {
+        scene.ghostAlpha = 0.35;
+        scene.hiddenLayers = &_terrainEditor.hiddenLayers();
+    }
+    _renderer.drawScenery(view.terrain, Slot::Backdrop, scene);
     queueContactShadows(shown, view.groundAlpha);
     _renderer.drawTerrainBack(view.terrain, view.bottom, Color{0.22, 0.25, 0.30, view.groundAlpha});
+    _renderer.drawScenery(view.terrain, Slot::Behind, scene);
+    _renderer.drawScenery(view.terrain, Slot::Actors, scene);
     // The design uses designXf (the mouse maps through its inverse).
     _mainActorXf = running ? _renderer.actorTransform() : designXf();
     const auto drawTerrainFront = [&] {
         _renderer.drawTerrainFront(view.terrain, view.bottom, view.groundAlpha);
         _renderer.drawGroundMarkers(view.terrain, view.left, view.right, _render.alpha(RenderLayer::GroundMarkers));
+        _renderer.drawScenery(view.terrain, Slot::Front, scene);
         // Level elements share the robots' depth, and show the watched robot's pickups.
         const Robot* watched = running ? liveLeader() : nullptr;
         const bool edit = _terrainEditor.editMode();
         const auto sel = _terrainEditor.selType();
+        // The level designer: what the mode at hand does not edit steps back.
+        Renderer::LevelFade fade;
+        if (edit && !running) {
+            using Mode = TerrainEditor::Mode;
+            const Mode m = _terrainEditor.mode();
+            if (m == Mode::Ground || m == Mode::Scenery)
+                fade = Renderer::LevelFade{0.35, 0.25, 0.35, 0.35, 0.35, 0.35};
+            else if (m == Mode::Gameplay)
+                fade = Renderer::LevelFade{1.0, 0.3, 1.0, 1.0, 1.0, 0.4};
+            else if (m == Mode::Story)
+                fade = Renderer::LevelFade{0.35, 1.0, 0.7, 0.7, 0.5, 1.0};
+        }
         _renderer.beginActors(_mainActorXf);
         _renderer.drawLevelElements(view.terrain, 1.0, watched ? &watched->level() : nullptr,
                                     edit && sel == TerrainEditor::Sel::Zone ? _terrainEditor.selA() : -1,
                                     edit && sel == TerrainEditor::Sel::Item ? _terrainEditor.selA() : -1,
                                     edit && sel == TerrainEditor::Sel::Enemy ? _terrainEditor.selA() : -1,
                                     edit && sel == TerrainEditor::Sel::Prop ? _terrainEditor.selA() : -1,
-                                    edit && sel == TerrainEditor::Sel::Npc ? _terrainEditor.selA() : -1);
+                                    edit && sel == TerrainEditor::Sel::Npc ? _terrainEditor.selA() : -1, &fade);
         _renderer.endActors();
     };
 
@@ -443,25 +478,57 @@ void Editor::renderWorld() {
         if (_render.foregroundProps)
             _renderer.drawTerrainForeground(view.terrain, view.left, view.right, view.bottom, view.top,
                                             view.groundAlpha);
+        _renderer.drawScenery(view.terrain, Slot::Foreground, scene);
         return;
     }
 
     // Everything up to the grid is in design coordinates, drawn mid-walkway.
     const Renderer::ActorTransform dxf = designXf();
+    const bool terrainEdit = _terrainEditor.editMode();
     _renderer.beginActors(dxf);
-    drawDesign();
+    if (terrainEdit) {
+        // The level designer does not edit the robot: a faint shape of it at the spawn point
+        // gives the scale, and nothing of the workshop's gizmos is drawn.
+        const Color ghost{0.80, 0.86, 0.95, 0.16}, edge{0.80, 0.86, 0.95, 0.38};
+        // A location is walked by the player's character: that stands at the spawn instead.
+        const CharacterSheet* player = terrain().level.location ? findCharacter("player") : nullptr;
+        if (player) {
+            _renderer.endActors();  // (the character stands in the world, not in design coordinates)
+            _renderer.beginActors();
+            const double sx = terrain().spawnX;
+            double ground = terrain().heightAt(sx);
+            terrain().groundBelow(sx, ground + 0.5, ground);
+            _renderer.drawCharacter(*player, "idle", 0.0, Vec2(sx, ground), 1, 1.0, Color{1.0, 1.0, 1.0, 0.55});
+            _renderer.endActors();
+            _renderer.beginActors(dxf);
+        }
+        for (const DesignPart& p : _doc.design.parts) {
+            if (player) break;
+            if (p.shape == DesignPart::Circle) {
+                _renderer.drawCircle(p.pos, p.radius, ghost);
+                _renderer.drawCircleOutline(p.pos, p.radius, edge, 1.0);
+            } else {
+                _renderer.drawBox(p.pos, p.angle, p.width, p.height, ghost);
+                _renderer.drawBoxOutline(p.pos, p.angle, p.width, p.height, edge, 1.0);
+            }
+        }
+    } else
+        drawDesign();
     // The floor's front now covers anything moved into it; editing overlays stay on top.
     _renderer.endActors();
     drawTerrainFront();
+    // (The workshop leaves the foreground out: it would cover the robot being built.)
+    if (terrainEdit) _renderer.drawScenery(view.terrain, Slot::Foreground, scene);
     _renderer.beginActors(dxf);
-    if (_sel.type == SelType::Subsystem) _slots.drawSubsystemItems(_sel.id, 1.0);
-    _manip.drawHoverHighlight();
-    _manip.drawParentLinks();
-    _manip.drawPartHandles();
-    _manip.drawSnapGuides();
-    if (_dragSelecting) drawMarquee();
+    if (!terrainEdit) {
+        if (_sel.type == SelType::Subsystem) _slots.drawSubsystemItems(_sel.id, 1.0);
+        _manip.drawHoverHighlight();
+        _manip.drawParentLinks();
+        _manip.drawPartHandles();
+        _manip.drawSnapGuides();
+        if (_dragSelecting) drawMarquee();
+    }
     // Terrain editing: the grid matches terrain vertices (raw world), so leave design space first.
-    const bool terrainEdit = _terrainEditor.editMode();
     if (terrainEdit) _renderer.endActors();
     const Renderer::ActorTransform gridXf = terrainEdit ? Renderer::ActorTransform{} : dxf;
     drawGrid(gridXf.invert(Vec2(view.left, view.bottom)), gridXf.invert(Vec2(view.right, view.top)));
@@ -476,6 +543,7 @@ void Editor::queueContactShadows(const std::vector<int>& shown, double groundA) 
         for (int i : shown) _painter.queueRobotShadow(_simRunner.population()[i], robotAlpha(i, leader));
         return;
     }
+    if (_terrainEditor.editMode()) return;  // the level designer shows no robot, only its outline
     const double partA = _render.alpha(RenderLayer::Bodies);
     for (auto& p : _doc.design.parts) {
         const double hw = p.shape == DesignPart::Circle ? p.radius : 0.5 * std::max(p.width, p.height) * 0.8;

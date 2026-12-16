@@ -78,6 +78,56 @@ double TerrainDesign::heightAt(double x) const {
     return std::isfinite(best) ? best : killY;
 }
 
+namespace {
+// The surface's height at x on segment a-b; false when x is outside it.
+bool segmentY(const Vec2& a, const Vec2& b, double x, double& y) {
+    const double lo = std::min(a.x, b.x), hi = std::max(a.x, b.x);
+    if (x < lo - 1e-9 || x > hi + 1e-9) return false;
+    y = hi - lo < 1e-9 ? std::max(a.y, b.y) : a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x);
+    return true;
+}
+}  // namespace
+
+bool TerrainDesign::groundBelow(double x, double maxY, double& ground) const {
+    double best = -std::numeric_limits<double>::infinity();
+    for (const auto& s : surfaces)
+        for (size_t i = 0; i + 1 < s.points.size(); ++i) {
+            double y;
+            if (segmentY(s.points[i], s.points[i + 1], x, y) && y <= maxY) best = std::max(best, y);
+        }
+    for (const auto& o : obstacles) {
+        const Vec2 he = boxHalfExtents(o);
+        if (std::fabs(x - o.pos.x) <= he.x && o.pos.y + he.y <= maxY) best = std::max(best, o.pos.y + he.y);
+    }
+    if (!std::isfinite(best)) return false;
+    ground = best;
+    return true;
+}
+
+bool TerrainDesign::solidAt(double x, double y0, double y1) const {
+    for (const auto& s : surfaces)
+        for (size_t i = 0; i + 1 < s.points.size(); ++i) {
+            double y;
+            if (segmentY(s.points[i], s.points[i + 1], x, y) && y > y0 && y < y1) return true;
+        }
+    for (const auto& o : obstacles) {
+        const Vec2 he = boxHalfExtents(o);
+        if (std::fabs(x - o.pos.x) <= he.x && o.pos.y - he.y < y1 && o.pos.y + he.y > y0) return true;
+    }
+    return false;
+}
+
+bool TerrainDesign::walkRangeX(double& minX, double& maxX) const {
+    bool any = false;
+    for (const auto& s : surfaces)
+        for (const Vec2& p : s.points) {
+            minX = any ? std::min(minX, p.x) : p.x;
+            maxX = any ? std::max(maxX, p.x) : p.x;
+            any = true;
+        }
+    return any;
+}
+
 double TerrainDesign::maxHeightOver(double x0, double x1) const {
     if (x1 < x0) std::swap(x0, x1);
     double best = std::max(heightAt(x0), heightAt(x1));
@@ -188,13 +238,16 @@ void TerrainDesign::mirrorX(double about) {
     spawnX = mx(spawnX);
     if (hasFinish()) finishX = mx(finishX);
     level.mirrorX(about);
+    scenery.mirrorX(about);
 }
 
 void TerrainDesign::regenerate() {
     if (!generator.enabled) return;
     const std::string keepTileset = tileset;
+    Scenery keepScenery = std::move(scenery);  // the look stays, whatever ground is generated under it
     *this = generateTerrain(generator);
     tileset = keepTileset;
+    scenery = std::move(keepScenery);
 }
 
 // ---------------------------------------------------------------------------
@@ -237,7 +290,7 @@ std::string TerrainDesign::toJson() const {
           << ", \"h\": " << b.h << ", \"friction\": " << b.friction << "}" << (i + 1 < obstacles.size() ? "," : "")
           << "\n";
     }
-    o << "  ]" << level.toJsonMembers() << "\n}\n";
+    o << "  ]" << level.toJsonMembers() << scenery.toJsonMembers() << "\n}\n";
     return o.str();
 }
 
@@ -274,6 +327,7 @@ bool TerrainDesign::fromJson(const std::string& text, std::string* err) {
     t.generator.crates = std::max(0, toInt(extractValue(text, "genCrates"), 0));
     t.generator.spawners = std::max(0, toInt(extractValue(text, "genSpawners"), 0));
     t.level.fromJson(text);
+    t.scenery.fromJson(text);
 
     forEachArrayObject(text, "surfaces", [&](const std::string& obj) {
         TerrainSurface s;

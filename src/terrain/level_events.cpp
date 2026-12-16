@@ -9,13 +9,15 @@ namespace mech {
 
 namespace {
 const char* const kWhenNames[kLevelEventWhenCount] = {"start",          "time",            "every",          "zone_entered",
-                                                      "objective_done", "enemy_destroyed", "item_collected", "event_done"};
+                                                      "objective_done", "enemy_destroyed", "item_collected", "event_done",
+                                                      "interact"};
 const char* const kWhenLabels[kLevelEventWhenCount] = {"At the start",   "At a time",       "Every so often", "Zone entered",
-                                                       "Objective done", "Enemy destroyed", "Item collected", "After an event"};
+                                                       "Objective done", "Enemy destroyed", "Item collected", "After an event",
+                                                       "Player uses it"};
 const char* const kActionNames[kLevelActionTypeCount] = {"show",   "hide",   "spawn",    "open_door",
                                                          "camera", "dialog", "move_npc", "wait",
-                                                         "move_enemy"};
-const char* const kTargetNames[7] = {"", "enemy", "item", "spawner", "prop", "zone", "actor"};
+                                                         "move_enemy", "talk", "effect"};
+const char* const kTargetNames[8] = {"", "enemy", "item", "spawner", "prop", "zone", "actor", "decor"};
 const char* const kEnemyKindNames[kLevelEnemyKindCount] = {"target", "turret", "drone"};
 
 uint64_t mix(uint64_t a, uint64_t b) {
@@ -47,7 +49,7 @@ const char* levelActionTypeName(const LevelAction& a) {
 }
 const char* levelActionTargetName(LevelAction::Target t) {
     const int i = (int)t;
-    return i >= 0 && i < 7 ? kTargetNames[i] : "";
+    return i >= 0 && i < 8 ? kTargetNames[i] : "";
 }
 
 double eventRoll(uint64_t seed, int eventId, int fire) {
@@ -99,6 +101,23 @@ int LevelData::nextNpcId() const {
     return id;
 }
 
+const LevelTalk* LevelData::findTalk(int id) const {
+    const int i = talkIndex(id);
+    return i >= 0 ? &talks[i] : nullptr;
+}
+
+int LevelData::talkIndex(int id) const {
+    for (size_t i = 0; i < talks.size(); ++i)
+        if (talks[i].id == id) return (int)i;
+    return -1;
+}
+
+int LevelData::nextTalkId() const {
+    int id = 1;
+    for (const auto& t : talks) id = std::max(id, t.id + 1);
+    return id;
+}
+
 int LevelData::nextSpawnerId() const {
     int id = 1;
     for (const auto& s : spawners) id = std::max(id, s.id + 1);
@@ -131,7 +150,15 @@ std::string LevelData::describe(const LevelEvent& e) const {
             s = e.ref > 0 ? "Item " + ref + " collected" : e.ref == 0 ? "No item left" : "Item collected (pick one)";
             break;
         case LevelEvent::When::EventDone: s = findEvent(e.ref) ? "After event " + ref : "After an event (pick one)"; break;
+        case LevelEvent::When::Interact: {
+            const LevelNpc* c = e.refKind == LevelAction::Target::Npc ? findNpc(e.ref) : nullptr;
+            s = c && !c->name.empty()             ? "Player uses " + c->name
+                : e.refKind == LevelAction::Target::None || e.ref <= 0 ? std::string("Player uses (pick what)")
+                : "Player uses " + std::string(e.refKind == LevelAction::Target::Decor ? "scenery" : levelActionTargetName(e.refKind)) + " " + ref;
+            break;
+        }
     }
+    if (!e.cond.empty()) s += " if " + e.cond;
     if (e.repeats() && e.repeat > 1) s += ", " + std::to_string(e.repeat) + "x";
     if (e.chance < 1.0) s += ", " + std::to_string((int)std::lround(e.chance * 100.0)) + "%";
     return s;
@@ -145,6 +172,7 @@ std::string LevelData::describe(const LevelAction& a) const {
     if (a.kind == LevelAction::Target::Npc)
         if (const LevelNpc* c = findNpc(a.target))
             if (!c->name.empty()) what = c->name;
+    if (a.kind == LevelAction::Target::Decor) what = "scenery " + std::to_string(a.target);
     const auto timed = [&](const std::string& verb) {
         return a.seconds > 0.0 ? verb + " in " + seconds(a.seconds) : verb;
     };
@@ -160,6 +188,12 @@ std::string LevelData::describe(const LevelAction& a) const {
         case LevelAction::Type::MoveNpc:
         case LevelAction::Type::MoveEnemy: s = timed("Move " + what); break;
         case LevelAction::Type::Wait: s = "Wait " + seconds(a.seconds); break;
+        case LevelAction::Type::Talk: {
+            const LevelTalk* t = findTalk(a.target);
+            s = t ? "Talk: " + (t->name.empty() ? "conversation " + std::to_string(t->id) : t->name) : "Talk (pick one)";
+            break;
+        }
+        case LevelAction::Type::Effect: s = "Do: " + a.text; break;
         case LevelAction::Type::Other: s = a.other; break;
     }
     if (a.delay > 0.0) s += " after " + seconds(a.delay);
@@ -174,7 +208,8 @@ void LevelData::forgetTarget(LevelAction::Target kind, int id) {
         // -1 = watches nothing (0 means "all of them" for enemies and items).
         const bool watches = (kind == LevelAction::Target::Zone && e.when == LevelEvent::When::ZoneEntered) ||
                              (kind == LevelAction::Target::Enemy && e.when == LevelEvent::When::EnemyDestroyed) ||
-                             (kind == LevelAction::Target::Item && e.when == LevelEvent::When::ItemCollected);
+                             (kind == LevelAction::Target::Item && e.when == LevelEvent::When::ItemCollected) ||
+                             (kind == e.refKind && e.when == LevelEvent::When::Interact);
         if (watches && e.ref == id) e.ref = -1;
     }
 }
@@ -246,6 +281,9 @@ std::string levelEventsToJson(const LevelData& lv) {
             o << ", \"evX\": " << e.pos.x << ", \"evY\": " << e.pos.y << ", \"evWhen\": \"" << levelEventWhenName(e.when)
               << "\"";
             if (e.usesRef()) o << ", \"evRef\": " << e.ref;
+            if (e.when == LevelEvent::When::Interact && e.refKind != LevelAction::Target::None)
+                o << ", \"evRefKind\": \"" << levelActionTargetName(e.refKind) << "\"";
+            if (!e.cond.empty()) o << ", \"evIf\": \"" << json::escape(e.cond) << "\"";
             if (e.usesSeconds()) o << ", \"evSeconds\": " << e.seconds;
             if (e.repeats() && e.repeat != 1) o << ", \"evRepeat\": " << e.repeat;
             if (e.chance < 1.0) o << ", \"evChance\": " << e.chance;
@@ -256,6 +294,8 @@ std::string levelEventsToJson(const LevelData& lv) {
                 if (a.delay > 0.0) o << ", \"acDelay\": " << a.delay;
                 if (a.kind != LevelAction::Target::None)
                     o << ", \"acKind\": \"" << levelActionTargetName(a.kind) << "\", \"acTarget\": " << a.target;
+                else if (a.target != 0)  // a Talk action: its target is a conversation, not an element
+                    o << ", \"acTarget\": " << a.target;
                 if (!a.text.empty()) o << ", \"acText\": \"" << json::escape(a.text) << "\"";
                 if (a.hasPoint() || a.pos.x != 0.0 || a.pos.y != 0.0) o << ", \"acX\": " << a.pos.x << ", \"acY\": " << a.pos.y;
                 if (a.seconds > 0.0) o << ", \"acSeconds\": " << a.seconds;
@@ -299,10 +339,13 @@ std::string levelEventsToJson(const LevelData& lv) {
             o << ", \"npX\": " << c.pos.x << ", \"npY\": " << c.pos.y << ", \"npH\": " << c.height;
             if (c.tint != 0) o << ", \"npTint\": " << c.tint;
             if (!c.art.empty()) o << ", \"npArt\": \"" << json::escape(c.art) << "\"";
+            if (c.talk != 0) o << ", \"npTalk\": " << c.talk;
             o << "}" << (i + 1 < lv.npcs.size() ? "," : "") << "\n";
         }
         o << "  ]";
     }
+    o << talksToJson(lv.talks);
+    o << shopsToJson(lv.shops);
     return o.str();
 }
 
@@ -320,6 +363,10 @@ void levelEventsFromJson(const std::string& text, LevelData& d) {
         for (int i = 0; i < kLevelEventWhenCount; ++i)
             if (when == kWhenNames[i]) e.when = (LevelEvent::When)i;
         e.ref = toInt(extractValue(obj, "evRef"), 0);
+        const std::string refKind = extractValue(obj, "evRefKind");
+        for (int i = 1; i < 8; ++i)
+            if (refKind == kTargetNames[i]) e.refKind = (LevelAction::Target)i;
+        e.cond = extractValue(obj, "evIf");
         e.seconds = std::clamp(toDouble(extractValue(obj, "evSeconds"), e.seconds), 0.0, 3600.0);
         e.repeat = std::clamp(toInt(extractValue(obj, "evRepeat"), 1), 1, kMaxEventRepeat);
         e.chance = std::clamp(toDouble(extractValue(obj, "evChance"), 1.0), 0.0, 1.0);
@@ -335,7 +382,7 @@ void levelEventsFromJson(const std::string& text, LevelData& d) {
                 }
             a.delay = std::clamp(toDouble(extractValue(act, "acDelay"), 0.0), 0.0, 3600.0);
             const std::string kind = extractValue(act, "acKind");
-            for (int i = 1; i < 7; ++i)
+            for (int i = 1; i < 8; ++i)
                 if (kind == kTargetNames[i]) a.kind = (LevelAction::Target)i;
             a.target = toInt(extractValue(act, "acTarget"), 0);
             a.text = extractValue(act, "acText");
@@ -383,8 +430,11 @@ void levelEventsFromJson(const std::string& text, LevelData& d) {
         c.height = std::clamp(toDouble(extractValue(obj, "npH"), c.height), 0.3, 10.0);
         c.tint = std::clamp(toInt(extractValue(obj, "npTint"), 0), 0, kNpcTintCount - 1);
         c.art = extractValue(obj, "npArt");
+        c.talk = toInt(extractValue(obj, "npTalk"), 0);
         d.npcs.push_back(c);
     });
+    talksFromJson(text, d.talks);
+    shopsFromJson(text, d.shops);
 }
 
 }  // namespace mech

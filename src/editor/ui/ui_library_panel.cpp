@@ -4,11 +4,13 @@
 #include "editor/ui/ui_help.h"
 #include "render/renderer.h"
 #include "render/robot_painter.h"
+#include "render/sprite.h"
 #include "robot/part_catalog.h"
 #include "editor/editor.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <initializer_list>
 
 namespace mech {
@@ -20,9 +22,11 @@ LibraryPanel::LibraryPanel() {
 
 // The Level Library: everything a terrain can hold. An item's id is what TerrainEditor::armPlace
 // takes ("level_select" = no placing tool).
-void LibraryPanel::setLevelEvents(bool on) {
-    if (on == _levelEvents) return;
-    _levelEvents = on;
+void LibraryPanel::setLevelPalette(int mode, bool events) {
+    if (mode == _levelPalette && events == _levelEvents) return;
+    if (mode != _levelPalette && _levelMode) _scrollOffset = 0.0;
+    _levelPalette = mode;
+    _levelEvents = events;
     buildLevelCategories();
 }
 
@@ -41,33 +45,73 @@ void LibraryPanel::buildLevelCategories() {
         _collapsed[c.name] = false;
         _levelCategories.push_back(std::move(c));
     };
-    // Descriptions are one short line: the panel is narrow.
-    cat("Level Tools", {{"level_select", "Select / Move", "Drag, resize, turn"}});
-    cat("Ground", {{"surface", "Surface", "Click point by point"},
-                   {"obstacle", "Obstacle", "Solid box"},
-                   {"finish", "Finish Line", "End of a plain course"}});
-    cat("Zones", {{"zone_goal", "Goal Zone", "Reach it / stay in it"},
-                  {"zone_hazard", "Hazard Zone", "Touch it and lose"},
-                  {"zone_checkpoint", "Checkpoint", "Recover returns here"},
-                  {"zone_switch", "Switch Zone", "Opens its doors"}});
-    cat("Pickups", {{"item", "Collectible", "Picked up on touch"}});
-    cat("Enemies", {{"enemy_target", "Target", "Harmless, to shoot"},
-                    {"enemy_turret", "Turret", "Shoots what it sees"},
-                    {"enemy_drone", "Drone", "A turret that patrols"}});
-    cat("Objects", {{"crate", "Crate", "Push, deliver, protect"},
-                    {"platform", "Moving Platform", "Goes there and back"},
-                    {"door", "Door", "Opened by a switch"}});
-    // Spawners run themselves: all a training course needs for things that pop up at random.
-    cat("Spawners", {{"spawner_target", "Target Spawner", "Targets pop up at random"},
-                     {"spawner_turret", "Turret Spawner", "Turrets appear on the ground"},
-                     {"spawner_drone", "Drone Spawner", "Drones fly in"},
-                     {"spawner_item", "Pickup Spawner", "Collectibles appear"}});
+    // Descriptions are one short line: the panel is narrow. Each mode of the designer lists only
+    // what it places (TerrainEditor::modeOfPlace says which mode an id belongs to).
+    using Mode = TerrainEditor::Mode;
+    const Mode mode = (Mode)_levelPalette;
+    cat("Select", {{"level_select", "Select / Move", "Drag, resize, turn"}});  // ("Tools" is a parts category)
+    if (mode == Mode::Ground)
+        cat("Ground", {{"surface", "Surface", "Click point by point"},
+                       {"obstacle", "Obstacle", "Solid box"},
+                       {"finish", "Finish Line", "End of a plain course"}});
+    if (mode == Mode::Gameplay) {
+        cat("Zones", {{"zone_goal", "Goal Zone", "Reach it / stay in it"},
+                      {"zone_hazard", "Hazard Zone", "Touch it and lose"},
+                      {"zone_checkpoint", "Checkpoint", "Recover returns here"},
+                      {"zone_switch", "Switch Zone", "Opens its doors"}});
+        cat("Pickups", {{"item", "Collectible", "Picked up on touch"}});
+        cat("Enemies", {{"enemy_target", "Target", "Harmless, to shoot"},
+                        {"enemy_turret", "Turret", "Shoots what it sees"},
+                        {"enemy_drone", "Drone", "A turret that patrols"}});
+        cat("Objects", {{"crate", "Crate", "Push, deliver, protect"},
+                        {"platform", "Moving Platform", "Goes there and back"},
+                        {"door", "Door", "Opened by a switch"}});
+        // Spawners run themselves: all a training course needs for things that pop up at random.
+        cat("Spawners", {{"spawner_target", "Target Spawner", "Targets pop up at random"},
+                         {"spawner_turret", "Turret Spawner", "Turrets appear on the ground"},
+                         {"spawner_drone", "Drone Spawner", "Drones fly in"},
+                         {"spawner_item", "Pickup Spawner", "Collectibles appear"}});
+    }
+    // Scenery: every picture of gfx/scenery, grouped by the part of its name before the first
+    // underscore ("town_house_small" = Town > House small). No code lists them: a new file shows up.
+    if (mode == Mode::Scenery) {
+        std::vector<std::string> order;
+        std::unordered_map<std::string, LibraryCategory> groups;
+        for (const std::string& art : sceneryNames()) {
+            const size_t us = art.find('_');
+            std::string group = us == std::string::npos ? std::string("other") : art.substr(0, us);
+            std::string label = us == std::string::npos ? art : art.substr(us + 1);
+            for (char& ch : label)
+                if (ch == '_') ch = ' ';
+            group[0] = (char)std::toupper((unsigned char)group[0]);
+            if (!label.empty()) label[0] = (char)std::toupper((unsigned char)label[0]);
+            double w = 1.0, hgt = 1.0;
+            scenerySize(art, w, hgt);
+            char size[48];
+            std::snprintf(size, sizeof size, "%.1f x %.1f m", w, hgt);
+            if (!groups.count(group)) {
+                order.push_back(group);
+                groups[group].name = group;
+            }
+            LibraryItem it{"scene_" + art, label, size, group, Tool::Select, ""};
+            it.picture = art;
+            groups[group].items.push_back(it);
+        }
+        for (const std::string& g : order) {
+            if (!_collapsed.count(g)) _collapsed[g] = false;
+            _levelCategories.push_back(std::move(groups[g]));
+        }
+    }
     // Scripting is for levels only (TerrainEditor::offersEvents): a course never lists it.
-    if (_levelEvents)
+    if (mode == Mode::Story && _levelEvents) {
+        cat("Actors", {{"npc", "Story Actor", "Shown only: walks, talks"}});
         cat("Events", {{"event_timer", "Timer", "After a time, do things"},
                        {"event_zone", "Trigger Zone", "When the robot enters"},
                        {"event_chain", "When...", "Enemy, item, objective, event"},
-                       {"npc", "Story Actor", "Shown only: walks, talks"}});
+                       {"event_use", "When used...", "The player uses an actor"}});
+        cat("Places", {{"story_exit", "Door / Exit", "Leads to a place or a level"},
+                       {"story_spot", "Interact Spot", "A spot the player can use"}});
+    }
 }
 
 void LibraryPanel::buildDefaultCategories() {
@@ -168,7 +212,8 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
     drawUIRectOutline(renderer, px, panelY0, pw, panelH, Theme::PanelBorder);
 
     double curY = pyTop - layout.gapL() - layout.gapS();
-    drawText(renderer, px + layout.wPct(10), curY, layout.fontTitle(), _levelMode ? "Level Library" : "Parts Library",
+    drawText(renderer, px + layout.wPct(10), curY, layout.fontTitle(),
+             _levelMode ? TerrainEditor::modeLabel((TerrainEditor::Mode)_levelPalette) : "Parts Library",
              Theme::TitleText);
     curY -= layout.gapXS();
     drawUILine(renderer, px + layout.wPct(8), curY, px + pw - layout.wPct(8), curY, Color{0.22, 0.23, 0.27});
@@ -247,6 +292,27 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
                 RobotPainter::drawThumbnail(renderer, it.entry->fragment, it.entry->hostId, thumb.x + box * 0.5,
                                             thumb.y + box * 0.5, box - layout.hPct(6));
                 textX = thumb.x + box + layout.wPct(5);
+            } else if (!it.picture.empty()) {
+                // A scenery picture: itself, fitted into the box.
+                const double box = row.h - layout.hPct(6);
+                const UIRect thumb{row.x + layout.wPct(3), row.y + (row.h - box) * 0.5, box, box};
+                drawUIRect(renderer, thumb, Color{0.10, 0.11, 0.14});
+                if (const Sprite* sp = findScenery(it.picture); sp && sp->w > 0 && sp->h > 0) {
+                    const double k = (box - layout.hPct(4)) / std::max(sp->w, sp->h), w = sp->w * k, h = sp->h * k;
+                    const double x0 = thumb.x + (box - w) * 0.5, y0 = thumb.y + (box - h) * 0.5;
+                    glEnable(GL_TEXTURE_2D);
+                    glBindTexture(GL_TEXTURE_2D, sp->tex);
+                    glColor4d(1.0, 1.0, 1.0, 1.0);
+                    glBegin(GL_QUADS);
+                    glTexCoord2d(0.0, 1.0), glVertex2d(x0, y0);
+                    glTexCoord2d(1.0, 1.0), glVertex2d(x0 + w, y0);
+                    glTexCoord2d(1.0, 0.0), glVertex2d(x0 + w, y0 + h);
+                    glTexCoord2d(0.0, 0.0), glVertex2d(x0, y0 + h);
+                    glEnd();
+                    glBindTexture(GL_TEXTURE_2D, 0);
+                    glDisable(GL_TEXTURE_2D);
+                }
+                textX = thumb.x + box + layout.wPct(5);
             } else {
                 drawUIRect(renderer, row.x + layout.wPct(4), row.y + (row.h - layout.hPct(10)) * 0.5, layout.wPct(9),
                            layout.hPct(9), libraryItemColor(it.id));
@@ -265,15 +331,17 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
                      locked.empty() ? Color{0.92, 0.93, 0.96} : Color{0.55, 0.56, 0.60});
             const double tinyH = 7 * layout.fontTiny();
             // Catalog rows have a third line: what the part adds to the robot's cost.
-            const double aboutY = it.entry ? row.y + (row.h - tinyH) * 0.5 - layout.hPct(1) : row.y + layout.gapXS();
+            const double aboutY = it.entry || !it.picture.empty() ? row.y + (row.h - tinyH) * 0.5 - layout.hPct(1)
+                                                                  : row.y + layout.gapXS();
             drawText(renderer, textX, aboutY, layout.fontTiny(),
-                     ui::fitText(locked.empty() ? it.description : "Locked: first win",
+                     ui::fitText(locked.empty() ? it.description : locked[0] == '$' ? "Locked: sold at" : "Locked: first win",
                                  layout.fontTiny(), row.x + row.w - textX - layout.wPct(4)),
                      Color{0.53, 0.55, 0.60});
             if (it.entry)
                 drawText(renderer, textX, row.y + layout.gapXS(), layout.fontTiny(),
                          locked.empty() ? "Cost " + std::to_string((int)it.entry->cost)
-                                        : ui::fitText(locked, layout.fontTiny(), row.x + row.w - textX - layout.wPct(4)),
+                                        : ui::fitText(locked[0] == '$' ? locked.substr(1) : locked, layout.fontTiny(),
+                                                      row.x + row.w - textX - layout.wPct(4)),
                          locked.empty() ? Color{0.86, 0.74, 0.38} : Color{0.90, 0.55, 0.40});
             if (!locked.empty()) drawUIRect(renderer, row, Color{0.05, 0.06, 0.08, 0.45});
         }
@@ -281,7 +349,12 @@ void LibraryPanel::render(Renderer& renderer, const LayoutMetrics& layout, Tool 
 
     if (lyt.contentTopY - lyt.finalY < lyt.visibleH) {
         drawText(renderer, px + layout.wPct(8), panelY0 + layout.gapS(), layout.fontTiny(),
-                 _levelMode ? "Click, then click the terrain" : "Click to select tool", Color{0.44, 0.45, 0.51});
+                 !_levelMode                      ? "Click to select tool"
+                 : _levelCategories.size() > 1  ? "Click, then click the terrain"
+                 : _levelPalette == (int)TerrainEditor::Mode::Story ? "Scripting is for levels (Settings)"
+                 : _levelPalette == (int)TerrainEditor::Mode::Scenery ? "No pictures in gfx/scenery"
+                                                                    : "Nothing to place in this mode",
+                 Color{0.44, 0.45, 0.51});
     }
     if (lyt.hasScrollbar) {
         drawUIRect(renderer, lyt.scrollbarThumb, Color{0.32, 0.33, 0.38});
@@ -352,7 +425,9 @@ bool LibraryPanel::handleMouseButton(Editor& editor, int button, int action, int
                     editor.terrainEditor().armPlace(itPtr->id == "level_select" ? "" : itPtr->id);
                 } else if (const std::string locked = itPtr->entry && lockReason ? lockReason(itPtr->entry->id) : "";
                            !locked.empty()) {
-                    editor.showToast(itPtr->label + " is locked: win '" + locked + "' in the campaign (File > Play Levels)");
+                    editor.showToast(locked[0] == '$'
+                                         ? itPtr->label + " is locked: it is sold at " + locked.substr(1) + " for credits"
+                                         : itPtr->label + " is locked: win '" + locked + "' in the campaign (File > Play Levels)");
                 } else if (!itPtr->isAction) {
                     editor.tools().setTool(itPtr->tool);
                     if (itPtr->tool == Tool::PlacePreset) editor.tools().presetId = itPtr->id;

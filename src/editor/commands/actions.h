@@ -34,4 +34,12 @@ const char* actionHelp(const std::string& id);
 // While a run is shown only run-related buttons work: sessions, Skills & Sessions, save best, test panel.
 bool actionAllowedWhileRunning(const std::string& id);
 
+// Pick lists of the level designer (Builder::chooserRow). A list's id is "<name>" or
+// "<name>.<index>" (objType.0 = the type of objective 0); the table in actions.cpp gives, per name,
+// what is chosen now, what choosing a value does, and the tooltip. Buttons: "pick:<id>" opens or
+// closes the list, "pickSet:<id>:<value>" chooses.
+// The value chosen now ("" = none of the options).
+std::string chooserValue(const Editor& editor, const std::string& id);
+bool chooserOpen(const Editor& editor, const std::string& id);
+
 }  // namespace mech

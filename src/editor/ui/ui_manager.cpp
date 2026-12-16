@@ -100,6 +100,22 @@ void UIManager::renderPanelControls(const LayoutMetrics& lm) {
         ui::drawButton(*_renderer, r, pointLeft ? "<" : ">", hov, lm.uiScale, lm.winH);
         if (hov) tip = collapsed ? "Expand panel" : "Collapse panel (drag the edge to resize)";
     }
+    // The level designer's mode strip (laid out by render() just before).
+    if (!modal && designerOpen() && !lm.rightCollapsed) {
+        static const char* kModeTips[TerrainEditor::kModeCount] = {
+            "Ground [1]: the shape of the place. Surfaces and obstacles, where the robot starts and the course ends, "
+            "the terrain generator and the biome.",
+            "Gameplay [2]: what the robot deals with. Zones, pickups, enemies, crates, platforms, doors and spawners, "
+            "the objectives and the rules of an attempt.",
+            "Scenery [3]: what the place looks like. Pictures (houses, trees, signs, ...) placed by hand on draw "
+            "layers, from the far background to the foreground. A look only: nothing collides with it.",
+            "Story [4]: what is told. Story actors, events (when ..., do ...), trigger zones, dialog and camera moves.",
+            "Settings [5]: the level's name and briefing, the check for what would stop it being won, playtest and "
+            "save.",
+        };
+        for (int i = 0; i < TerrainEditor::kModeCount; ++i)
+            if (_tabRects[i].contains(mx, uiY)) tip = kModeTips[i];
+    }
     // Splitter: highlight + resize cursor when hovered or dragged.
     PanelSide hot = _panelDrag != PanelSide::None
                         ? _panelDrag
@@ -188,8 +204,8 @@ void UIManager::updateFieldValidity() {
 }
 bool UIManager::activeFieldRect(UIRect& out) const {
     if (!_editingField || !_editor) return false;
-    if (_rightTab == RightTab::Render) return false;
-    auto lyt = _propertiesPanel.layout(layout(), *_editor, _rightTab);
+    if (activeTab() == RightTab::Render) return false;
+    auto lyt = _propertiesPanel.layout(layout(), *_editor, activeTab());
     for (auto& f : lyt.fields) {
         if (f.name == _editFieldName && f.partId == _editPartId) {
             out = f.rect;
@@ -203,8 +219,8 @@ void UIManager::tabField(int dir) {
     int pid = _editPartId;
     applyEditBuffer();
     if (!_editor) return;
-    if (_rightTab == RightTab::Render) return;
-    auto lyt = _propertiesPanel.layout(layout(), *_editor, _rightTab);
+    if (activeTab() == RightTab::Render) return;
+    auto lyt = _propertiesPanel.layout(layout(), *_editor, activeTab());
     int n = (int)lyt.fields.size();
     if (n == 0) return;
     int idx = -1;
@@ -255,23 +271,26 @@ void UIManager::rightPanelClick(int button, int action, int mods, double mx, dou
     const double uiY = lm.winH - my;
     if (isPress && button == GLFW_MOUSE_BUTTON_LEFT) {
         layoutRightTabs(lm);
-        for (int i = 0; i < kRightTabCount; ++i) {
+        for (int i = 0; i < stripCount(); ++i) {
             if (_tabRects[i].contains(mx, uiY)) {
                 applyEditBuffer();
-                _rightTab = (RightTab)i;
+                if (designerOpen())
+                    _editor->terrainEditor().setMode((TerrainEditor::Mode)i);
+                else
+                    _rightTab = (RightTab)i;
                 closeMenu();
                 return;
             }
         }
     }
-    if (_rightTab == RightTab::Render) {
+    if (activeTab() == RightTab::Render) {
         bool changed = false;
         if (_renderPanel.handleMouseButton(button, action, mx, my, lm, _editor->renderSettings(), changed)) closeMenu();
         if (changed) _editor->markRenderSettingsChanged();
         return;
     }
     if (isPress && button == GLFW_MOUSE_BUTTON_LEFT) {
-        if (_propertiesPanel.handleMouseButton(*_editor, button, action, mods, mx, my, lm, _rightTab)) closeMenu();
+        if (_propertiesPanel.handleMouseButton(*_editor, button, action, mods, mx, my, lm, activeTab())) closeMenu();
     }
 }
 
@@ -319,6 +338,7 @@ bool UIManager::onMouseButton(int button, int action, int mods, double mx, doubl
     if (_fitnessEditor.isVisible() && _editor) {
         return _fitnessEditor.handleMouseButton(*_editor, button, action, mods, mx, my, lm);
     }
+    if (talkEditorVisible()) return _talkEditor.handleMouseButton(*_editor, button, action, mods, mx, my, lm);
     if (_skillTrainer.isVisible() && _editor) {
         return _skillTrainer.handleMouseButton(*_editor, button, action, mods, mx, my, lm);
     }
@@ -331,7 +351,7 @@ bool UIManager::onMouseButton(int button, int action, int mods, double mx, doubl
     }
 
     // Top bar + dropdown. A click outside an open dropdown closes it and falls through.
-    if (_menuBar.handleMouseButton(*_editor, button, action, mx, my, lm, _openMenu)) {
+    if (_menuBar.handleMouseButton(*_editor, button, action, mx, my, lm, _openMenu)) {  // it asks the editor which bar
         return true;
     }
 
@@ -397,6 +417,7 @@ bool UIManager::onKey(int key, int scancode, int action, int mods) {
     if (_fitnessEditor.isVisible() && _editor) {
         return _fitnessEditor.handleKey(*_editor, key, mods, _renderer ? _renderer->window() : nullptr);
     }
+    if (talkEditorVisible()) return _talkEditor.handleKey(*_editor, key, mods, _renderer ? _renderer->window() : nullptr);
     if (_skillTrainer.isVisible() && _editor) {
         return _skillTrainer.handleKey(*_editor, key, mods, _renderer ? _renderer->window() : nullptr);
     }
@@ -441,6 +462,7 @@ bool UIManager::onChar(unsigned int cp) {
     if (_fitnessEditor.isVisible()) {
         return _fitnessEditor.handleChar(cp);
     }
+    if (talkEditorVisible()) return _talkEditor.handleChar(*_editor, cp);
     if (_skillTrainer.isVisible() && _editor) {
         return _skillTrainer.handleChar(*_editor, cp);
     }
@@ -459,12 +481,13 @@ bool UIManager::onScroll(double xoff, double yoff) {
         if (_confirmDialog.isVisible()) return true;
         if (_fileDialog.isVisible()) return _fileDialog.handleScroll(yoff, mx, my, layout());
         if (_fitnessEditor.isVisible() && _editor) return _fitnessEditor.handleScroll(*_editor, yoff, mx, my, layout());
+        if (talkEditorVisible()) return _talkEditor.handleScroll(*_editor, yoff);
         if (_skillTrainer.isVisible() && _editor) return _skillTrainer.handleScroll(*_editor, yoff, mx, my, layout());
         if (_libraryPanel.handleScroll(xoff, yoff, mx, my, layout())) return true;
         LayoutMetrics lm = layout();
         if (_editor && mx >= lm.rightPanelX0() && lm.winH - my >= lm.statusH() && lm.winH - my < lm.rightContentTop()) {
-            if (_rightTab == RightTab::Render) return _renderPanel.handleScroll(yoff, lm, _editor->renderSettings());
-            return _propertiesPanel.handleScroll(yoff, lm, *_editor, _rightTab);
+            if (activeTab() == RightTab::Render) return _renderPanel.handleScroll(yoff, lm, _editor->renderSettings());
+            return _propertiesPanel.handleScroll(yoff, lm, *_editor, activeTab());
         }
     }
     return false;
@@ -501,7 +524,7 @@ bool UIManager::onCursorPos(double mx, double my) {
         return true;
     }
     if (_editor && _propertiesPanel.rowGestureActive()) {
-        _propertiesPanel.dragRows(*_editor, mx, my, layout(), _rightTab);
+        _propertiesPanel.dragRows(*_editor, mx, my, layout(), activeTab());
         return true;
     }
     if (!_editor || !_renderPanel.isDragging()) return false;
@@ -510,22 +533,35 @@ bool UIManager::onCursorPos(double mx, double my) {
 
 const char* const UIManager::kTabNames[UIManager::kRightTabCount] = {"Robot", "Train", "Terrain", "Render"};
 
+// The level designer has the right panel while it is open; a training run started from it shows
+// the workshop's tabs (its statistics) until it stops.
+bool UIManager::designerOpen() const {
+    return _editor && _editor->terrainEditor().editMode() && (!_editor->isSimRunning() || _editor->isTestDriving());
+}
+int UIManager::stripCount() const {
+    return designerOpen() ? TerrainEditor::kModeCount : kRightTabCount;
+}
+const char* UIManager::stripName(int i) const {
+    return designerOpen() ? TerrainEditor::modeLabel((TerrainEditor::Mode)i) : kTabNames[i];
+}
+
 void UIManager::layoutRightTabs(const LayoutMetrics& lm) {
+    const int n = stripCount();
     double pad = lm.hPct(3);
     // Tabs start after the collapse button at the panel's left edge.
     double x = lm.rightPanelX0() + lm.panelButtonSize() + lm.hPct(8);
-    const double avail = lm.rightPanelX0() + lm.rightPanelW() - lm.wPct(8) - x - pad * (kRightTabCount - 1);
+    const double avail = lm.rightPanelX0() + lm.rightPanelW() - lm.wPct(8) - x - pad * (n - 1);
     // Widths follow the labels; the font shrinks when they don't fit.
     const double fs = Style::FontBody * lm.uiScale, margin = 6.0;
-    double textW[kRightTabCount], total = 0.0;
-    for (int i = 0; i < kRightTabCount; ++i) {
-        textW[i] = measureText(kTabNames[i], fs);
+    double textW[kMaxStrip], total = 0.0;
+    for (int i = 0; i < n; ++i) {
+        textW[i] = measureText(stripName(i), fs);
         total += textW[i];
     }
-    _tabScale = lm.uiScale * std::min(1.0, (avail - margin * kRightTabCount) / std::max(1.0, total));
+    _tabScale = lm.uiScale * std::min(1.0, (avail - margin * n) / std::max(1.0, total));
     double y = lm.rightContentTop() + pad;
     double h = lm.rightTabH() - 2 * pad;
-    for (int i = 0; i < kRightTabCount; ++i) {
+    for (int i = 0; i < n; ++i) {
         const double w = avail * textW[i] / std::max(1.0, total);
         _tabRects[i] = UIRect{x, y, w, h};
         x += w + pad;
@@ -541,13 +577,15 @@ void UIManager::render() {
     // Background for top areas already drawn by caller? UIManager draws all UI backgrounds
     drawUIRect(*_renderer, 0, lm.winH - lm.topBarH(), lm.winW, lm.topBarH(), Color{0.13, 0.14, 0.18});
     drawUIRectOutline(*_renderer, 0, lm.winH - lm.topBarH(), lm.winW, lm.topBarH(), Color{0.22, 0.23, 0.28});
-    _menuBar.render(*_renderer, lm, _openMenu);
+    const bool designer = _editor->terrainEditor().editMode();
+    _menuBar.render(*_renderer, lm, _openMenu, designer);
     {
         bool sim = _editor->isSimRunning();
         std::string title = _editor->testDrive().isAttempt() ? "LEVEL ATTEMPT  -  [Esc] to stop  |  [R] try again"
                             : _editor->isTestDriving()       ? "TEST DRIVE  -  [Esc] to stop  |  [R] respawn"
                             : sim                            ? "SIMULATING  -  [Space] to stop  |  [R] reset"
-                                                     : "EDITOR  -  Click & drag to design";
+                            : designer ? "LEVEL DESIGNER  -  [1-5] modes  |  [F5] playtest  |  [Tab] workshop"
+                                       : "EDITOR  -  Click & drag to design";
         double fs = lm.fontTiny();
         double tw = measureText(title, fs);
         double ty = lm.winH - lm.topBarH() + (lm.topBarH() - 7 * fs) * 0.5;
@@ -555,7 +593,7 @@ void UIManager::render() {
     }
 
     // Left panel – parts library
-    _libraryPanel.setLevelEvents(_editor->terrainEditor().offersEvents());
+    _libraryPanel.setLevelPalette((int)_editor->terrainEditor().mode(), _editor->terrainEditor().offersEvents());
     if (!lm.leftCollapsed)
         _libraryPanel.render(*_renderer, lm, _editor->tools().tool, _editor->isSimRunning(), _editor->tools().presetId,
                              _editor->terrainEditor().editMode(), _editor->terrainEditor().placing());
@@ -579,14 +617,16 @@ void UIManager::render() {
     _wasRunning = running;
     if (!lm.rightCollapsed) {
         layoutRightTabs(lm);
-        for (int i = 0; i < kRightTabCount; ++i)
-            ui::drawToggle(*_renderer, _tabRects[i], kTabNames[i], _rightTab == (RightTab)i, _tabScale, lm.winH);
+        const bool modes = designerOpen();
+        const int cur = modes ? (int)_editor->terrainEditor().mode() : (int)_rightTab;
+        for (int i = 0; i < stripCount(); ++i)
+            ui::drawToggle(*_renderer, _tabRects[i], stripName(i), cur == i, _tabScale, lm.winH);
         drawUILine(*_renderer, lm.rightPanelX0(), lm.rightContentTop(), lm.winW, lm.rightContentTop(),
                    Color{0.22, 0.23, 0.28});
-        if (_rightTab == RightTab::Render)
+        if (activeTab() == RightTab::Render)
             _renderPanel.render(*_renderer, lm, _editor->renderSettings(), !_editor->uiModalOpen());
         else
-            _propertiesPanel.render(*_renderer, lm, *_editor, _rightTab);
+            _propertiesPanel.render(*_renderer, lm, *_editor, activeTab());
     }
     renderPanelControls(lm);
 
@@ -594,13 +634,14 @@ void UIManager::render() {
     _statusBar.render(*_renderer, lm, *_editor);
 
     if (_openMenu != OpenMenu::None) {
-        _menuBar.renderDropdown(*_renderer, lm, _openMenu, _editor->isSimRunning());
+        _menuBar.renderDropdown(*_renderer, lm, _openMenu, _editor->isSimRunning(), designer);
     }
     if (_reopenSkillTrainer && !_fitnessEditor.isVisible() && !_fileDialog.isVisible()) {
         _reopenSkillTrainer = false;
         _skillTrainer.show("");
     }
     if (_skillTrainer.isVisible()) _skillTrainer.render(*_renderer, lm, *_editor);
+    if (talkEditorVisible()) _talkEditor.render(*_renderer, lm, *_editor);
     if (_fitnessEditor.isVisible()) _fitnessEditor.render(*_renderer, lm, *_editor);
     if (_fileDialog.isVisible()) _fileDialog.render(*_renderer, lm);
     if (_confirmDialog.isVisible()) _confirmDialog.render(*_renderer, lm);

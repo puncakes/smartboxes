@@ -173,16 +173,26 @@ void PreviewWindow::drawRunView(const SimulationRunner& run, const Robot* robot,
 // A terrain (with its level elements) and optionally one robot on it, over the given world rect.
 void PreviewWindow::drawWorldView(const TerrainDesign& terrain, const Robot* robot, int index, bool replay,
                                   const UIRect& r, double left, double right, double bottom, double top,
-                                  WorldView* viewOut) {
+                                  WorldView* viewOut, const WorldExtras* extras) {
     if (r.w < 20 || r.h < 20) return;
+    const LevelProgress* progress = robot ? &robot->level() : extras ? extras->progress : nullptr;
     _renderer.pushSubViewport((int)r.x, (int)r.y, (int)r.w, (int)r.h, left, right, bottom, top);
     _renderer.drawBox(Vec2(0.5 * (left + right), 0.5 * (bottom + top)), 0.0, right - left, top - bottom,
                       Color{0.07, 0.08, 0.10, 1.0});
     _renderer.setDepthView(left, right, bottom, top, _render.depthEffects);
     _renderer.drawTerrainBackground(terrain, left, right, bottom, top, _render.alpha(RenderLayer::Ground));
+    // Hand-placed scenery, slot by slot between the terrain's passes (render/scenery_renderer.cpp).
+    using Slot = SceneLayer::Slot;
+    Renderer::SceneDraw scene;
+    scene.alpha = _render.alpha(RenderLayer::Ground);
+    const std::vector<DecorPose> poses = sceneryPoses(terrain.level, terrain.scenery, progress);
+    if (!poses.empty()) scene.poses = &poses;
+    _renderer.drawScenery(terrain, Slot::Backdrop, scene);
     if (robot) _ed.painter().queueRobotShadow(*robot, 1.0);  // drawn by drawTerrain at floor depth
     _renderer.drawTerrainBack(terrain, bottom, Color{0.22, 0.25, 0.30, _render.alpha(RenderLayer::Ground)});
     if (viewOut) *viewOut = WorldView{left, right, bottom, top, _renderer.actorTransform()};
+    _renderer.drawScenery(terrain, Slot::Behind, scene);
+    _renderer.drawScenery(terrain, Slot::Actors, scene);
 
     if (robot) {
         bool isDead = _ed.painter().isRobotDead(*robot);
@@ -196,12 +206,16 @@ void PreviewWindow::drawWorldView(const TerrainDesign& terrain, const Robot* rob
         _renderer.endActors();
     }
     _renderer.drawTerrainFront(terrain, bottom, _render.alpha(RenderLayer::Ground));
-    _renderer.drawGroundMarkers(terrain, left, right, _render.alpha(RenderLayer::GroundMarkers));
+    if (!extras || extras->courseMarkers)
+        _renderer.drawGroundMarkers(terrain, left, right, _render.alpha(RenderLayer::GroundMarkers));
+    _renderer.drawScenery(terrain, Slot::Front, scene);
     _renderer.beginActors();  // level elements share the robot's depth
-    _renderer.drawLevelElements(terrain, 1.0, robot ? &robot->level() : nullptr);
+    _renderer.drawLevelElements(terrain, 1.0, progress);
+    if (extras && extras->actors) extras->actors();
     _renderer.endActors();
     if (_render.foregroundProps)
         _renderer.drawTerrainForeground(terrain, left, right, bottom, top, _render.alpha(RenderLayer::Ground));
+    _renderer.drawScenery(terrain, Slot::Foreground, scene);
     _renderer.popSubViewport();
 }
 

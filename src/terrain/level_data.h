@@ -1,6 +1,8 @@
 #pragma once
 
 #include "mech_math.h"
+#include "terrain/level_shop.h"
+#include "terrain/level_talk.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -18,11 +20,19 @@ namespace mech {
 struct LevelZone {
     // Hazard: entering it loses the level. Switch: pressed while the chest or a crate is inside
     // (it opens the doors that name it). Trigger: nothing by itself; events name it (ZoneEntered).
-    enum class Kind { Goal, Hazard, Checkpoint, Switch, Trigger };
+    // Exit, Interact: for the player's character in a location (game/explore.h); a robot's run
+    // ignores them. Exit: a door, used with [E]: `target` says where it leads, `name` is what other
+    // doors call it (arriving by "town#gate" puts the character at the exit named "gate").
+    // Interact: a spot to use; events wait for it (LevelEvent::When::Interact).
+    enum class Kind { Goal, Hazard, Checkpoint, Switch, Trigger, Exit, Interact };
     int id = 0;
     Kind kind = Kind::Goal;
     Vec2 pos;  // centre
     double w = 2.0, h = 2.0;
+    std::string name;  // Exit: the door's name; Interact: what the prompt says ("Read the notice")
+    // Exit: a story effect that sends the player somewhere (terrain/story_script.h): "goto:LOCATION#DOOR"
+    // (or just "LOCATION#DOOR"), "level:ID", "workshop", "shop:ID".
+    std::string target;
     bool contains(Vec2 p) const { return std::fabs(p.x - pos.x) <= w * 0.5 && std::fabs(p.y - pos.y) <= h * 0.5; }
 };
 
@@ -133,21 +143,26 @@ struct LevelAction {
         MoveNpc,
         Wait,
         MoveEnemy,  // enemy `target` travels to `pos` in `seconds` (0 = at once); a drone patrols around it
+        Talk,  // conversation `target` (LevelData::talks) starts; a robot level plays its first path as timed lines
+        Effect,  // story script in `text` (terrain/story_script.h); a robot level ignores it
         Other  // a type this build does not know: `other` keeps its name
     };
-    enum class Target { None, Enemy, Item, Spawner, Prop, Zone, Npc };
+    enum class Target { None, Enemy, Item, Spawner, Prop, Zone, Npc, Decor };  // Decor = a scenery object
     Type type = Type::Show;
     double delay = 0.0;  // s after the event fired
     Target kind = Target::None;
     int target = 0;  // id of the element
     std::string text;  // Dialog
-    Vec2 pos;  // Camera: where it looks. MoveNpc / MoveEnemy: where it goes (design coordinates)
+    // Camera: where it looks. MoveNpc / MoveEnemy: where it goes (design coordinates; a scenery
+    // object moved by MoveNpc: its layer's coordinates).
+    Vec2 pos;
     double seconds = 0.0;  // Camera: how long it stays. Moves: travel time. Dialog: how long it is up
     double zoom = 0.0;  // Camera: metres shown above and below the point; 0 = as it was
     std::string other;  // Type::Other: the type name as read
-    // Changes the run (the rest is only shown: cues). Anything done to a story actor is a cue.
+    // Changes the run (the rest is only shown: cues). Anything done to a story actor or to a
+    // scenery object is a cue.
     bool gameplay() const {
-        if (kind == Target::Npc) return false;
+        if (kind == Target::Npc || kind == Target::Decor) return false;
         return type == Type::Show || type == Type::Hide || type == Type::Spawn || type == Type::OpenDoor ||
                type == Type::MoveEnemy;
     }
@@ -163,20 +178,27 @@ struct LevelEvent {
         ObjectiveDone,  // objective number `ref` (0-based) is completed
         EnemyDestroyed,  // enemy `ref` is destroyed; 0 = no enemy that has appeared is left
         ItemCollected,  // item `ref` is collected; 0 = no item that has appeared is left
-        EventDone  // event `ref` fired
+        EventDone,  // event `ref` fired
+        // The player's character uses the story actor / zone / scenery object `ref` (`refKind` says
+        // which). Fires each time (`repeat` is not used); never in a robot's run.
+        Interact
     };
     int id = 0;
     std::string name;
     Vec2 pos;  // its marker in the level designer (design coordinates); nothing else uses it
     When when = When::Time;
     int ref = 0;
+    LevelAction::Target refKind = LevelAction::Target::None;  // Interact: what `ref` is (Npc, Zone or Decor)
+    // Story script (terrain/story_script.h): the event fires only while this holds. Asked of the
+    // player's story where there is one (a location); a robot's run ignores it.
+    std::string cond;
     double seconds = 3.0;
     int repeat = 1;  // how often it may fire (1..kMaxEventRepeat)
     double chance = 1.0;  // per firing
     std::vector<LevelAction> actions;
     bool usesSeconds() const { return when == When::Time || when == When::Every; }
     bool usesRef() const { return when >= When::ZoneEntered; }
-    bool repeats() const { return when != When::Start && when != When::Time; }
+    bool repeats() const { return when != When::Start && when != When::Time && when != When::Interact; }
 };
 
 // An area that brings in enemies or items at random places inside it. It runs itself (its own
@@ -205,14 +227,19 @@ struct LevelNpc {
     Vec2 pos;  // its feet (design coordinates)
     double height = 1.6;
     int tint = 0;  // index into kNpcTintCount colours
-    std::string art;  // sprite name (gfx/parts/<art>.png); empty = a simple figure
+    // What it looks like: a character sheet (gfx/characters/<art>, animated: render/character_sprite.h),
+    // else a part sprite (gfx/parts/<art>.png); empty = a simple figure. A sheet is drawn at its own
+    // size for an actor of kNpcStandardHeight and scaled with the height.
+    std::string art;
+    int talk = 0;  // the conversation the player gets by using it (LevelData::talks); 0 = none
 };
 constexpr int kNpcTintCount = 6;
+constexpr double kNpcStandardHeight = 1.6;
 
 constexpr int kMaxEventRepeat = 50;
 constexpr int kMaxSpawnerTotal = 50;
-constexpr int kLevelEventWhenCount = 8;
-constexpr int kLevelActionTypeCount = 9;  // without Other
+constexpr int kLevelEventWhenCount = 9;
+constexpr int kLevelActionTypeCount = 11;  // without Other
 const char* levelEventWhenName(LevelEvent::When w);  // "start", "time", ... (JSON ids)
 const char* levelEventWhenLabel(LevelEvent::When w);  // "At the start", "At time", ...
 const char* levelActionTypeName(const LevelAction& a);  // "show", "hide", ... (JSON ids)
@@ -244,7 +271,7 @@ inline bool levelAssistNeedsPoint(LevelAssist::Type t) {  // spent by clicking a
     return t == LevelAssist::Type::Waypoint || t == LevelAssist::Type::AirStrike;
 }
 
-constexpr int kLevelZoneKindCount = 5;
+constexpr int kLevelZoneKindCount = 7;
 constexpr int kLevelObjectiveTypeCount = 7;
 constexpr int kLevelEnemyKindCount = 3;
 constexpr int kLevelPropKindCount = 3;
@@ -269,6 +296,13 @@ struct LevelData {
     std::vector<LevelEvent> events;
     std::vector<LevelSpawner> spawners;
     std::vector<LevelNpc> npcs;  // story actors: shown only
+    std::vector<LevelTalk> talks;  // conversations (terrain/level_talk.h): shown only
+    std::vector<LevelShop> shops;  // a location's shops (terrain/level_shop.h): the story effect "shop:ID" opens one
+    const LevelShop* findShop(const std::string& id) const {
+        for (const LevelShop& s : shops)
+            if (s.id == id) return &s;
+        return nullptr;
+    }
     // Runtime only, never saved: picks the spawners' places and the events' chances. A training
     // generation shares one, an attempt uses its attempt seed.
     uint64_t eventSeed = 1;
@@ -286,6 +320,9 @@ struct LevelData {
     // A level to be attempted, not a course to train on: the workshop's terrain dialog refuses it
     // (the command line still opens it, for authoring).
     bool attemptOnly = false;
+    // A location: a place the player's character walks around in (game/explore.h), not a robot's
+    // exam. It has no objectives; its actors, conversations, doors and events are the content.
+    bool location = false;
     // The author's winning playtest of exactly this level (see level_check.h): what makes a level
     // in the list "verified".
     LevelProof proof;
@@ -297,8 +334,11 @@ struct LevelData {
     // Nothing to write or track.
     bool empty() const {
         return zones.empty() && items.empty() && enemies.empty() && props.empty() && objectives.empty() &&
-               events.empty() && spawners.empty() && npcs.empty() && timeLimit <= 0.0;
+               events.empty() && spawners.empty() && npcs.empty() && talks.empty() && timeLimit <= 0.0;
     }
+    const LevelTalk* findTalk(int id) const;
+    int talkIndex(int id) const;  // -1 = none
+    int nextTalkId() const;
     bool hasEvents() const { return !events.empty() || !spawners.empty(); }
     const LevelNpc* findNpc(int id) const;
     int npcIndex(int id) const;  // -1 = none

@@ -52,9 +52,10 @@ public:
     bool applyGeneratorField(const std::string& field, double value);  // seed / difficulty / length
 
     // ---- Edit mode ----
-    enum class Sel { None, Vertex, Obstacle, Spawn, Finish, Zone, Item, Enemy, Prop, Spawner, Event, Npc };
+    enum class Sel { None, Vertex, Obstacle, Spawn, Finish, Zone, Item, Enemy, Prop, Spawner, Event, Npc, Decor };
     // One element of the terrain: `a` = surface / obstacle / zone / item / enemy / prop / spawner /
-    // event index, `b` = vertex index. Zones, items, enemies, props, spawners and event markers
+    // event / scenery object index, `b` = vertex index. A scenery object (Decor) lives in the
+    // coordinates of its layer (Editor::sceneXf). Zones, items, enemies, props, spawners and event markers
     // live in design coordinates (they are drawn at the robots' depth: Editor::designXf()),
     // everything else in raw world coordinates.
     struct Ref {
@@ -64,6 +65,30 @@ public:
     };
     bool editMode() const { return _editMode; }
     void toggleEditMode();
+    // The Level Designer's modes: each shows its own palette (left), its own page (right) and
+    // makes only its own elements pickable on the canvas; the rest is drawn dimmed.
+    //   Ground   = surfaces, obstacles, the spawn / finish markers, generator and biome
+    //   Gameplay = zones, pickups, enemies, objects, spawners, objectives and attempt rules
+    //   Scenery  = draw layers and the pictures placed on them (a look only)
+    //   Story    = story actors, events and trigger zones
+    //   Settings = name, briefing, check, playtest, save (nothing is pickable)
+    enum class Mode { Ground, Gameplay, Scenery, Story, Settings };
+    static constexpr int kModeCount = 5;
+    static const char* modeLabel(Mode m);  // "Ground", ...
+    static const char* modeName(Mode m);  // "ground", ... (scripts)
+    Mode mode() const { return _mode; }
+    void setMode(Mode m);
+    Mode modeOf(const Ref& r) const;  // the mode that edits that element
+    bool inMode(const Ref& r) const { return _mode != Mode::Settings && modeOf(r) == _mode; }
+    static Mode modeOfPlace(const std::string& what);  // the mode whose palette lists that element
+    // "z3" / "i0" / "e1" / "p2" / "o0" / "w1" / "t0" / "n2" / "vS.V" / "spawn" / "finish" (the
+    // --screenshot-edit REFs): selected alone, its mode opened; `centre` moves the view onto it.
+    bool selectTag(const std::string& tag, bool centre);
+
+    // Pick lists of the right panel (Builder::chooserRow): at most one is open, by its id.
+    const std::string& chooser() const { return _chooser; }
+    void toggleChooser(const std::string& id) { _chooser = _chooser == id ? std::string() : id; }
+    void closeChooser() { _chooser.clear(); }
     // The selection: any number of elements. The single-element accessors describe it only while
     // exactly one is selected: that is when the Terrain tab shows its fields and the canvas its handles.
     const std::vector<Ref>& selection() const { return _sels; }
@@ -125,9 +150,63 @@ public:
     void toggleSequential();
     void cycleControl();
     void toggleAttemptOnly();
+    // The same settings by value (the pick lists; the cycle* calls above step through these).
+    void setZoneKind(LevelZone::Kind kind);
+    void setEnemyKind(LevelEnemy::Kind kind);
+    void setPropKind(LevelProp::Kind kind);
+    void setPropZone(int zoneId);  // 0 = none
+    void setSpawnerKind(int kind);  // an enemy kind, or kLevelEnemyKindCount = collectibles
+    void setEventWhen(LevelEvent::When when);
+    void setEventRef(int ref);
+    std::vector<int> eventRefChoices() const;  // what the selected event may wait for, in order
+    void setActionType(int index, LevelAction::Type type);  // Show <-> Hide
+    // What an action is about: 'e' enemy, 'i' item, 'n' story actor, 'w' spawner + its id; id 0 with
+    // a dialog = no speaker. Refused when the action cannot be about that kind of thing.
+    void setActionTarget(int index, char kind, int id);
+    // A new action of the selected event: "dialog", "camera", "moveNpc", "moveEnemy", "show",
+    // "hide", "spawn" (the last three start on the first element they can name).
+    void addAction(const std::string& what);
+    void setObjectiveType(int index, LevelObjective::Type type);
+    void setObjectiveZone(int index, int zoneId);
+    void setControl(LevelControl control);
+    void setNpcTint(int tint);
+    void setAttemptOnly(bool on);
+    void setLevelUse(const std::string& use);  // "course", "level" or "location"
+    // A location's shops (Story page): `index` into LevelData::shops, `item` into the shop's stock.
+    void addShop();
+    void removeShop(int index);
+    void setShopText(int index, const std::string& field, const std::string& value);  // "id", "name", "stock"
+    void addShopItem(int index, const std::string& term);  // "part:ID", "robot:PACK", "skill:PACK:SKILL"
+    void removeShopItem(int index, int item);
+    void setShopPrice(int index, int item, int price);  // below 0 = the default price
+    void setNpcArt(const std::string& art);  // the selected actor's character sheet ("" = a simple figure)
+    void setZoneText(const std::string& field, const std::string& value);  // tZoneName, tZoneTarget of the selected zone
     void setLevelText(const std::string& field, const std::string& value);  // tLevelName, tLevelBrief
     // Generator: goal zone at the end of a generated course (items are the "terrainItems" field).
     void toggleGeneratorGoal();
+
+    // ---- Scenery (scenery_edit.cpp): draw layers and the pictures on them ----
+    // The layer new pictures go to (its id; 0 while the scene has no layer). Hidden and locked are
+    // the designer's own switches and are not saved: a hidden layer is not drawn on the canvas, a
+    // locked one is drawn but cannot be picked.
+    int activeLayer() const;
+    void setActiveLayer(int id);
+    bool layerHidden(int id) const { return std::find(_hiddenLayers.begin(), _hiddenLayers.end(), id) != _hiddenLayers.end(); }
+    bool layerLocked(int id) const { return std::find(_lockedLayers.begin(), _lockedLayers.end(), id) != _lockedLayers.end(); }
+    void toggleLayerHidden(int id);
+    void toggleLayerLocked(int id);
+    const std::vector<int>& hiddenLayers() const { return _hiddenLayers; }
+    void addLayer();  // after the active one, in its slot; becomes the active one
+    void removeLayer(int id);  // with everything on it
+    void moveLayer(int id, int dir);  // -1 = drawn earlier (further back), +1 = later
+    void setLayerSlot(int id, SceneLayer::Slot slot);
+    void setLayerName(int id, const std::string& name);
+    // The selected pictures.
+    void setDecorLayer(int layerId);
+    void toggleDecorFlip();
+    void setDecorName(const std::string& name);
+    void orderDecor(int dir);  // within its layer: +1 = drawn later (in front), -1 = earlier
+    bool applySceneryField(const std::string& field, double value);  // tDec*, tLay*:<layer id>
 
     // ---- Designing levels ----
     void newLevel();  // a blank flat terrain, in edit mode (undo brings the old terrain back)
@@ -159,6 +238,32 @@ public:
     void debugSelectLevel(char what, int index);
     bool debugScript(const std::string& script, std::string* err = nullptr);
 
+    // ---- Story (story_edit.cpp): conversations, what using an actor starts, event conditions ----
+    static constexpr int kMaxTalkReplies = 4;
+    int talkOpen() const { return _terrain.level.findTalk(_talkOpen) ? _talkOpen : 0; }  // in the dialog editor; 0 = none
+    int talkLine() const { return _talkLine; }  // the selected line's id
+    void editTalk(int id);  // opens the dialog editor on it; 0 closes
+    int addTalk(int speaker = 0);  // a new conversation of one line; returns its id
+    void removeTalk(int id);
+    void setTalkName(const std::string& name);
+    void selectTalkLine(int nodeId);
+    void addTalkLine();  // below the selected line
+    void removeTalkLine();
+    void moveTalkLine(int dir);
+    void setTalkSpeaker(int speaker);  // a story actor's id, kTalkNarrator or kTalkPlayer
+    void setTalkText(const std::string& text);
+    void setTalkNext(int next);  // a line's id, kTalkNext or kTalkEnd
+    bool setTalkCond(const std::string& cond);  // false + a toast: it does not parse
+    bool setTalkEffects(const std::string& effects);
+    void addTalkReply();
+    void removeTalkReply(int k);
+    void setReplyText(int k, const std::string& text);
+    void setReplyNext(int k, int next);
+    bool setReplyCond(int k, const std::string& cond);
+    void setNpcTalk(int talkId);  // of the selected actor; 0 = nothing, -1 = a new conversation (opens it)
+    bool setEventCond(const std::string& cond);
+    void setEventUse(char kind, int id);  // an Interact event: 'n' actor / 'z' zone / 'd' scenery it waits for
+
     // ---- Undo (its own history: terrain edits are not design edits) ----
     DesignHistory& history() { return _history; }
     void restoreSnapshot(const std::string& json);
@@ -174,6 +279,8 @@ private:
     std::string _file;
     bool _randomize = false;
     bool _editMode = false;
+    Mode _mode = Mode::Ground;
+    std::string _chooser;  // the open pick list ("" = none)
     DesignHistory _history;
 
     // ---- Edit mode state ----
@@ -196,10 +303,11 @@ private:
         std::vector<LevelSpawner> spawners;
         std::vector<LevelEvent> events;
         std::vector<LevelNpc> npcs;
+        std::vector<SceneDecor> decor;
         Vec2 anchor;  // raw world: the middle of what was copied
         int count() const {
             return (int)(surfaces.size() + obstacles.size() + zones.size() + items.size() + enemies.size() +
-                         props.size() + spawners.size() + events.size() + npcs.size());
+                         props.size() + spawners.size() + events.size() + npcs.size() + decor.size());
         }
     };
     std::vector<Ref> _sels;
@@ -219,6 +327,8 @@ private:
     Clipboard _clip;
     double _lastClickTime = -10.0;
     Ref _lastClickRef;
+    int _layer = 0;  // the active scenery layer (id)
+    std::vector<int> _hiddenLayers, _lockedLayers;  // layer ids (not saved)
 
     double pickRadius() const;
     void selectItem(Sel t, int a = -1, int b = -1) {
@@ -226,6 +336,7 @@ private:
         if (t != Sel::None) _sels.push_back(Ref{t, a, b});
     }
     void handEdited();  // a manual edit turns the generator off ("baked")
+    void generateKeepingLook(const GeneratorParams& gp);
     LevelObjective* objectiveAt(int index);
     bool applyLevelFieldEdit(const std::string& field, double value);  // tZone*, tItem*, tEnemy*, tLevel*, tObj*:<i>
     void addAtCamera(const std::string& what, double above);  // `above`: centre height over the ground
@@ -235,16 +346,25 @@ private:
     Vec2 toOwn(Sel type, Vec2 world) const;  // raw world -> the coordinates elements of that type live in
     Vec2 toWorld(Sel type, Vec2 own) const;
     double ownScale(Sel type) const;  // own units per world unit
+    // The same for one element: a scenery object has its layer's coordinates.
+    Vec2 toOwn(const Ref& r, Vec2 world) const;
+    Vec2 toWorld(const Ref& r, Vec2 own) const;
+    double ownScale(const Ref& r) const;
     double snapNow() const;  // the grid step in force (0 = none), with the Alt override
-    Ref pick(Vec2 worldPos) const;
+    // `anyMode`: also elements of the other modes (a link dropped on one, a double click).
+    Ref pick(Vec2 worldPos, bool anyMode = false) const;
+    bool refFromTag(const std::string& tag, Ref& out) const;
     Handle handleAt(Vec2 worldPos, int* index = nullptr) const;
-    static std::vector<HandlePos> handlesOf(const TerrainDesign& t, const Ref& r, double gap);
+    std::vector<HandlePos> handlesOf(const TerrainDesign& t, const Ref& r, double gap) const;
     bool insertVertex(Vec2 worldPos);  // Shift+click on a segment; selects the new vertex
     void moveSelection(const TerrainDesign& base, Vec2 worldDelta);  // positions = base + delta
     void dragHandle(Vec2 worldPos);
     // The link handle was dropped at worldPos: an action on the element there joins the selected event.
     void dropLink(Vec2 worldPos);
     LevelEvent* selectedEvent();
+    LevelTalk* talkBeingEdited();
+    TalkNode* talkLineBeingEdited();
+    int _talkOpen = 0, _talkLine = 0;
     LevelSpawner* selectedSpawner();
     LevelNpc* selectedNpc();
     void placeClick(Vec2 worldPos, bool keepTool);
@@ -254,6 +374,18 @@ private:
     bool copyTo(Clipboard& clip) const;
     void pruneSelection();  // drop references to elements that no longer exist
     void drawOutline(const TerrainDesign& t, const Ref& r, const Color& color, double width);
+
+    // scenery_edit.cpp
+    SceneTransform decorXf(const TerrainDesign& t, int index) const;  // of the object's layer, on the canvas
+    void decorCorners(const TerrainDesign& t, int index, Vec2 out[4]) const;  // raw world, from its bottom left
+    bool decorPickable(int index) const;  // its layer is shown and not locked
+    Ref pickDecor(Vec2 worldPos) const;  // the topmost picture there
+    void decorHandles(const TerrainDesign& t, int index, double gap, std::vector<HandlePos>& out) const;
+    void dragDecorHandle(Vec2 worldPos);
+    void placeDecor(const std::string& art, Vec2 worldPos);
+    void drawDecorOutline(const TerrainDesign& t, int index, const Color& color, double width);
+    void drawDecorGhost(const std::string& art, Vec2 worldPos, const Color& color);  // the placing preview
+    void sceneEdited();  // after a scenery edit: the generator stays on, the file link goes
 };
 
 }  // namespace mech

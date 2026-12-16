@@ -118,9 +118,327 @@ void cycleTerrainType(Editor& e) {
 }
 
 // ---------------------------------------------------------------------------
+// Pick lists of the level designer: name, what is chosen now, choosing a value, tooltip.
+// `index`: the number after the name's dot (objType.2 -> 2), -1 without one.
+// ---------------------------------------------------------------------------
+struct ChooserSpec {
+    const char* name;
+    std::string (*get)(const Editor&, int index);
+    void (*set)(Editor&, int index, const std::string& value);
+    const char* help;
+};
+
+using TSel = TerrainEditor::Sel;
+
+template <class T>
+const T* selectedOf(const Editor& e, TSel type, const std::vector<T>& list) {
+    const TerrainEditor& te = e.terrainEditor();
+    return te.selType() == type && te.selA() >= 0 && te.selA() < (int)list.size() ? &list[te.selA()] : nullptr;
+}
+const LevelAction* selectedAction(const Editor& e, int index) {
+    const LevelEvent* ev = selectedOf(e, TSel::Event, e.terrain().level.events);
+    return ev && index >= 0 && index < (int)ev->actions.size() ? &ev->actions[index] : nullptr;
+}
+const LevelObjective* objectiveAt(const Editor& e, int index) {
+    const auto& obs = e.terrain().level.objectives;
+    return index >= 0 && index < (int)obs.size() ? &obs[index] : nullptr;
+}
+std::string num(int v) {
+    return std::to_string(v);
+}
+
+const ChooserSpec kChoosers[] = {
+    {"zoneKind",
+     [](const Editor& e, int) {
+         const LevelZone* z = selectedOf(e, TSel::Zone, e.terrain().level.zones);
+         return z ? num((int)z->kind) : std::string();
+     },
+     [](Editor& e, int, const std::string& v) { e.terrainEditor().setZoneKind((LevelZone::Kind)std::atoi(v.c_str())); },
+     "Kind of the selected zone: goal (green) and checkpoint (blue) are places objectives send the robot to; hazard "
+     "(red) loses the level as soon as the chest enters it; switch (orange) opens the doors that name it while the "
+     "robot's chest or a crate is inside."},
+    {"enemyKind",
+     [](const Editor& e, int) {
+         const LevelEnemy* x = selectedOf(e, TSel::Enemy, e.terrain().level.enemies);
+         return x ? num((int)x->kind) : std::string();
+     },
+     [](Editor& e, int, const std::string& v) {
+         e.terrainEditor().setEnemyKind((LevelEnemy::Kind)std::atoi(v.c_str()));
+     },
+     "Kind of the selected enemy. Target: harmless, something to shoot. Turret: stands still and shoots the nearest "
+     "robot part it can see within its range. Drone: a turret that flies back and forth."},
+    {"propKind",
+     [](const Editor& e, int) {
+         const LevelProp* p = selectedOf(e, TSel::Prop, e.terrain().level.props);
+         return p ? num((int)p->kind) : std::string();
+     },
+     [](Editor& e, int, const std::string& v) { e.terrainEditor().setPropKind((LevelProp::Kind)std::atoi(v.c_str())); },
+     "Kind of the selected object. Crate: a loose box to push, carry (sticky grip) or deliver. Platform: moves to "
+     "the outlined place and back, forever. Door: blocks the way until its switch zone is pressed."},
+    {"propZone",
+     [](const Editor& e, int) {
+         const LevelProp* p = selectedOf(e, TSel::Prop, e.terrain().level.props);
+         return p ? num(p->zoneId) : std::string();
+     },
+     [](Editor& e, int, const std::string& v) { e.terrainEditor().setPropZone(std::atoi(v.c_str())); },
+     "The switch zone that opens this door (a thin line joins them). The door is open while the robot's chest or a "
+     "crate is inside that zone. None = it never opens."},
+    {"spawnerKind",
+     [](const Editor& e, int) {
+         const LevelSpawner* s = selectedOf(e, TSel::Spawner, e.terrain().level.spawners);
+         return !s ? std::string() : num(s->make == LevelSpawner::Make::Item ? kLevelEnemyKindCount : (int)s->proto.kind);
+     },
+     [](Editor& e, int, const std::string& v) { e.terrainEditor().setSpawnerKind(std::atoi(v.c_str())); },
+     "What this spawner brings in: targets, turrets, drones or collectibles. Each one appears at a random place "
+     "inside the area."},
+    {"eventWhen",
+     [](const Editor& e, int) {
+         const LevelEvent* ev = selectedOf(e, TSel::Event, e.terrain().level.events);
+         return ev ? num((int)ev->when) : std::string();
+     },
+     [](Editor& e, int, const std::string& v) {
+         e.terrainEditor().setEventWhen((LevelEvent::When)std::atoi(v.c_str()));
+     },
+     "What makes this event fire: the start, a level time, every so often, the robot entering a zone, an objective "
+     "being done, an enemy destroyed, an item collected, or another event firing."},
+    {"eventRef",
+     [](const Editor& e, int) {
+         const LevelEvent* ev = selectedOf(e, TSel::Event, e.terrain().level.events);
+         return ev ? num(ev->ref) : std::string();
+     },
+     [](Editor& e, int, const std::string& v) { e.terrainEditor().setEventRef(std::atoi(v.c_str())); },
+     "Which zone, objective, enemy, item or event this one waits for (a dashed line joins them). For enemies and "
+     "items the first choice is 'none left'."},
+    {"actDoes",
+     [](const Editor& e, int i) {
+         const LevelAction* a = selectedAction(e, i);
+         return !a ? std::string() : a->type == LevelAction::Type::Hide ? std::string("hide") : std::string("show");
+     },
+     [](Editor& e, int i, const std::string& v) {
+         e.terrainEditor().setActionType(i, v == "hide" ? LevelAction::Type::Hide : LevelAction::Type::Show);
+     },
+     "Show: the element is not there at the start and appears when the event fires. Hide: it is there and goes away "
+     "(it then counts as neither destroyed nor collected)."},
+    {"actTarget",
+     [](const Editor& e, int i) {
+         const LevelAction* a = selectedAction(e, i);
+         if (!a) return std::string();
+         if (a->type == LevelAction::Type::Talk) return "t" + num(a->target);
+         const char k = a->kind == LevelAction::Target::Enemy     ? 'e'
+                        : a->kind == LevelAction::Target::Item    ? 'i'
+                        : a->kind == LevelAction::Target::Npc     ? 'n'
+                        : a->kind == LevelAction::Target::Spawner ? 'w'
+                        : a->kind == LevelAction::Target::Decor   ? 'd'
+                                                                  : '-';
+         return k == '-' ? std::string("-") : std::string(1, k) + num(a->target);
+     },
+     [](Editor& e, int i, const std::string& v) {
+         if (!v.empty()) e.terrainEditor().setActionTarget(i, v[0], std::atoi(v.c_str() + 1));
+     },
+     "What this action is about: the enemy, pickup or story actor it shows, hides or moves, the spawner it fires, "
+     "or who says a line of dialog (a small speech bubble marks the actor, and its name goes in front of the text; "
+     "no one = a plain text box)."},
+    {"shopItem", [](const Editor&, int) { return std::string(); },
+     [](Editor& e, int shop, const std::string& v) {
+         e.terrainEditor().addShopItem(shop, v);
+         e.terrainEditor().closeChooser();
+     },
+     "Put something on this shop's shelf: a part of the catalog (it stays locked in the Parts Library until the "
+     "player buys it), a shipped robot (the player gets a copy with its trained networks) or one trained skill of "
+     "a shipped robot (added to a robot of the player's that has the same body)."},
+    {"addAction", [](const Editor&, int) { return std::string(); },
+     [](Editor& e, int, const std::string& v) {
+         e.terrainEditor().addAction(v);
+         e.terrainEditor().closeChooser();
+     },
+     "Add something this event does when it fires. Dialog, camera and story-actor moves are only shown and never "
+     "change what happens; showing, hiding, spawning and moving an enemy change the level (they happen in training "
+     "too, and a verified level has to be won again). Dragging the event's violet knob onto an element adds an "
+     "action too."},
+    {"objType",
+     [](const Editor& e, int i) {
+         const LevelObjective* o = objectiveAt(e, i);
+         return o ? num((int)o->type) : std::string();
+     },
+     [](Editor& e, int i, const std::string& v) {
+         e.terrainEditor().setObjectiveType(i, (LevelObjective::Type)std::atoi(v.c_str()));
+     },
+     "What this objective asks for: reach a zone, collect pickups, survive for a time, stay in a zone, destroy "
+     "enemies, deliver crates to a zone, or keep crates intact."},
+    {"objZone",
+     [](const Editor& e, int i) {
+         const LevelObjective* o = objectiveAt(e, i);
+         return o ? num(o->zoneId) : std::string();
+     },
+     [](Editor& e, int i, const std::string& v) { e.terrainEditor().setObjectiveZone(i, std::atoi(v.c_str())); },
+     "The zone this objective is about: any goal, checkpoint or switch zone of the level."},
+    {"control", [](const Editor& e, int) { return num((int)e.terrain().level.control); },
+     [](Editor& e, int, const std::string& v) { e.terrainEditor().setControl((LevelControl)std::atoi(v.c_str())); },
+     "Who drives the robot when this level is attempted. Autonomous: its trained networks only. Assisted: the "
+     "networks drive and the player may spend the assists set below (waypoints, recover, extra time) without taking "
+     "control. Piloted: the player also switches trained skills with the test keys. Any help costs the 'unaided' "
+     "star."},
+    {"npcTint",
+     [](const Editor& e, int) {
+         const LevelNpc* c = selectedOf(e, TSel::Npc, e.terrain().level.npcs);
+         return c ? num(c->tint) : std::string();
+     },
+     [](Editor& e, int, const std::string& v) { e.terrainEditor().setNpcTint(std::atoi(v.c_str())); },
+     "The colour this story actor is drawn in, to tell actors apart."},
+    {"npcArt",
+     [](const Editor& e, int) {
+         const LevelNpc* c = selectedOf(e, TSel::Npc, e.terrain().level.npcs);
+         return c ? (c->art.empty() ? std::string("-") : c->art) : std::string();
+     },
+     [](Editor& e, int, const std::string& v) { e.terrainEditor().setNpcArt(v == "-" ? "" : v); },
+     "Who this is: one of the animated characters of gfx/characters (it idles, walks when an event moves it and "
+     "gestures while it speaks), or a simple figure in a colour of your choice. Shown only."},
+    {"npcTalk",
+     [](const Editor& e, int) {
+         const LevelNpc* c = selectedOf(e, TSel::Npc, e.terrain().level.npcs);
+         return c ? num(c->talk) : std::string();
+     },
+     [](Editor& e, int, const std::string& v) { e.terrainEditor().setNpcTalk(std::atoi(v.c_str())); },
+     "What the player gets by walking up to this actor and using it [E]: one of the level's conversations, or "
+     "nothing. 'New conversation' makes one and opens the dialog editor. In a robot level nobody walks up to "
+     "actors: start a conversation there with an event's Talk action."},
+    {"eventUse",
+     [](const Editor& e, int) {
+         const LevelEvent* ev = selectedOf(e, TSel::Event, e.terrain().level.events);
+         if (!ev || ev->ref <= 0) return std::string();
+         const char k = ev->refKind == LevelAction::Target::Npc     ? 'n'
+                        : ev->refKind == LevelAction::Target::Zone  ? 'z'
+                        : ev->refKind == LevelAction::Target::Decor ? 'd'
+                                                                    : '-';
+         return k == '-' ? std::string() : std::string(1, k) + num(ev->ref);
+     },
+     [](Editor& e, int, const std::string& v) {
+         if (!v.empty()) e.terrainEditor().setEventUse(v[0], std::atoi(v.c_str() + 1));
+     },
+     "What the player has to use [E] for this event to fire: a story actor, a zone to stand in, or a scenery "
+     "object (a door, a notice board). It fires every time; give it a condition to limit that."},
+    // Scenery: `index` of layerSlot is the layer's id.
+    {"layerSlot",
+     [](const Editor& e, int id) {
+         const SceneLayer* l = e.terrain().scenery.findLayer(id);
+         return l ? num((int)l->slot) : std::string();
+     },
+     [](Editor& e, int id, const std::string& v) {
+         e.terrainEditor().setLayerSlot(id, (SceneLayer::Slot)std::clamp(std::atoi(v.c_str()), 0, kSceneSlotCount - 1));
+     },
+     "Where the layer is drawn. Backdrop: behind the ground, following the camera slowly (its parallax). Behind the "
+     "walkway: on the walkway's far edge, where buildings and trees stand. With the actors: at the robot's depth, "
+     "drawn before it. Front edge: over the robot, on the near edge. Foreground: over everything, sweeping past "
+     "faster than the ground. The pictures stay where they are on the canvas."},
+    {"decorLayer",
+     [](const Editor& e, int) {
+         const SceneDecor* d = selectedOf(e, TSel::Decor, e.terrain().scenery.decor);
+         return d ? num(d->layer) : std::string();
+     },
+     [](Editor& e, int, const std::string& v) { e.terrainEditor().setDecorLayer(std::atoi(v.c_str())); },
+     "The layer the selected pictures are on. They stay where they are on the canvas; what changes is what they are "
+     "drawn behind and in front of, and how they move with the camera."},
+    {"levelUse",
+     [](const Editor& e, int) {
+         const LevelData& lv = e.terrain().level;
+         return std::string(lv.location ? "location" : lv.attemptOnly ? "level" : "course");
+     },
+     [](Editor& e, int, const std::string& v) { e.terrainEditor().setLevelUse(v); },
+     "Level: the file is an exam. The workshop's Load Terrain refuses it, so it can not be used as a training "
+     "course; it is attempted from Play Levels, and the Story mode can script it. Level or course: it can be both, "
+     "without scripting. Location: a place the player's character walks around in (a town, a trail): no robot, "
+     "no objectives; its actors, conversations, doors and events are what it is for. Playtest [F5] walks it."},
+};
+
+// "objType.2" -> its table row and 2 (-1 without an index).
+const ChooserSpec* findChooser(const std::string& id, int& index) {
+    const size_t dot = id.find('.');
+    const std::string name = id.substr(0, dot);
+    index = dot == std::string::npos ? -1 : std::atoi(id.c_str() + dot + 1);
+    for (const ChooserSpec& c : kChoosers)
+        if (name == c.name) return &c;
+    return nullptr;
+}
+
+// "pickSet:<id>:<value>" without the prefix.
+void chooserSet(Editor& e, const std::string& arg) {
+    const size_t c = arg.find(':');
+    if (c == std::string::npos) return;
+    int index = -1;
+    const ChooserSpec* spec = findChooser(arg.substr(0, c), index);
+    if (!spec) return;
+    spec->set(e, index, arg.substr(c + 1));
+    if (e.terrainEditor().chooser() == arg.substr(0, c)) e.terrainEditor().closeChooser();
+}
+bool chooserIsSet(const Editor& e, const std::string& arg) {
+    const size_t c = arg.find(':');
+    return c != std::string::npos && chooserValue(e, arg.substr(0, c)) == arg.substr(c + 1);
+}
+
+// ---------------------------------------------------------------------------
 // The table: id, is-prefix, click, shows-as-on, tooltip.
 // ---------------------------------------------------------------------------
 const ActionSpec kActions[] = {
+    // ---- Level designer: pick lists, lists of elements ----
+    {"pick:", true, [](Editor& e, const std::string& arg) { e.terrainEditor().toggleChooser(arg); },
+     [](const Editor& e, const std::string& arg) { return e.terrainEditor().chooser() == arg; }, nullptr},
+    {"pickSet:", true, chooserSet, chooserIsSet, "Choose this."},
+    {"sel:", true, [](Editor& e, const std::string& arg) { e.terrainEditor().selectTag(arg, true); }, nullptr,
+     "Select it and bring it into view (its mode opens with it)."},
+    // ---- Level designer: scenery layers (the argument is the layer's id) and pictures ----
+    {"layerPick:", true, [](Editor& e, const std::string& arg) { e.terrainEditor().setActiveLayer(std::atoi(arg.c_str())); },
+     [](const Editor& e, const std::string& arg) { return e.terrainEditor().activeLayer() == std::atoi(arg.c_str()); },
+     "Make this the active layer: pictures placed from the palette go onto it, and its settings open here. The list "
+     "runs from the furthest back (top) to the nearest."},
+    {"layerAdd", false, [](Editor& e, const std::string&) { e.terrainEditor().addLayer(); }, nullptr,
+     "Add a draw layer after the active one (the first click makes the five standard layers: far background, "
+     "background, behind, front, foreground)."},
+    {"layerDel:", true, [](Editor& e, const std::string& arg) { e.terrainEditor().removeLayer(std::atoi(arg.c_str())); },
+     nullptr, "Delete this layer and every picture on it. Undo with Ctrl+Z."},
+    {"layerUp:", true, [](Editor& e, const std::string& arg) { e.terrainEditor().moveLayer(std::atoi(arg.c_str()), -1); },
+     nullptr, "Draw this layer earlier: behind the layer before it (layers of one kind are drawn in list order)."},
+    {"layerDown:", true, [](Editor& e, const std::string& arg) { e.terrainEditor().moveLayer(std::atoi(arg.c_str()), 1); },
+     nullptr, "Draw this layer later: in front of the layer after it."},
+    {"layerHide:", true,
+     [](Editor& e, const std::string& arg) { e.terrainEditor().toggleLayerHidden(std::atoi(arg.c_str())); },
+     [](const Editor& e, const std::string& arg) { return e.terrainEditor().layerHidden(std::atoi(arg.c_str())); },
+     "Hide this layer while designing (to reach what is behind it). Only here: the game always draws it."},
+    {"layerLock:", true,
+     [](Editor& e, const std::string& arg) { e.terrainEditor().toggleLayerLocked(std::atoi(arg.c_str())); },
+     [](const Editor& e, const std::string& arg) { return e.terrainEditor().layerLocked(std::atoi(arg.c_str())); },
+     "Lock this layer: it is drawn, but clicks go through it to what is behind."},
+    {"decorFlip", false, [](Editor& e, const std::string&) { e.terrainEditor().toggleDecorFlip(); }, nullptr,
+     "Mirror the selected pictures left to right."},
+    {"decorBack", false, [](Editor& e, const std::string&) { e.terrainEditor().orderDecor(-1); }, nullptr,
+     "Draw this picture behind the one before it on its layer ([ key)."},
+    {"decorFront", false, [](Editor& e, const std::string&) { e.terrainEditor().orderDecor(1); }, nullptr,
+     "Draw this picture in front of the next one on its layer (] key)."},
+    // ---- Level designer: conversations (the argument is the conversation's id) ----
+    {"shopAdd", false, [](Editor& e, const std::string&) { e.terrainEditor().addShop(); }, nullptr,
+     "A new shop for this location. It has no place of its own: whatever applies the effect shop:ID opens it (a "
+     "conversation line's Does, an event's Story effect, a door that leads to shop:ID)."},
+    {"shopDel:", true, [](Editor& e, const std::string& arg) { e.terrainEditor().removeShop(std::atoi(arg.c_str())); },
+     nullptr, "Delete this shop. Undo with Ctrl+Z."},
+    {"shopDrop:", true,
+     [](Editor& e, const std::string& arg) {
+         const size_t dot = arg.find('.');
+         e.terrainEditor().removeShopItem(std::atoi(arg.c_str()), dot == std::string::npos ? -1 : std::atoi(arg.c_str() + dot + 1));
+     },
+     nullptr, "Take this item off the shelf."},
+    {"talkNew", false,
+     [](Editor& e, const std::string&) { e.terrainEditor().editTalk(e.terrainEditor().addTalk()); }, nullptr,
+     "A new conversation, opened in the dialog editor. Start it from a story actor (its 'When used') or from an "
+     "event (a Talk action)."},
+    {"talkEdit:", true, [](Editor& e, const std::string& arg) { e.terrainEditor().editTalk(std::atoi(arg.c_str())); },
+     nullptr, "Open this conversation in the dialog editor: its lines, replies, conditions and effects."},
+    {"levelDelete", false, [](Editor& e, const std::string&) { e.terrainEditor().deleteSelected(); }, nullptr,
+     "Remove what is selected from the level (Del key). Objectives and events that named it let go of it. Undo with "
+     "Ctrl+Z."},
+    {"levelSaveAs", false, [](Editor& e, const std::string&) { e.ui().showTerrainSaveDialog(); }, nullptr,
+     "Save the level to a file of your choice (to share it, or to keep working copies). 'Save to My Levels' is what "
+     "puts it in the game's level list."},
+    {"levelNew", false, [](Editor& e, const std::string&) { e.terrainEditor().newLevel(); }, nullptr,
+     "Start a new, empty level and open it in the Level Designer. Ctrl+Z brings the terrain you had back."},
     // ---- Robot (nothing selected) ----
     {"selfCollisionToggle", false,
      [](Editor& e, const std::string&) { e.design().selfCollision = !e.design().selfCollision; },
@@ -392,8 +710,9 @@ const ActionSpec kActions[] = {
      "judged on fixed validation terrains."},
     {"terrainEditToggle", false, [](Editor& e, const std::string&) { e.terrainEditor().toggleEditMode(); },
      [](const Editor& e, const std::string&) { return e.terrainEditor().editMode(); },
-     "Edit the terrain by hand in the canvas (Tab): the left panel becomes the Level Library, whose elements are "
-     "placed with a click and then dragged, resized and turned by their handles."},
+     "Open or leave the Level Designer (Tab): the canvas edits the terrain instead of the robot. Its modes (Ground, "
+     "Gameplay, Story, Settings) each show their own palette on the left, whose elements are placed with a click "
+     "and then dragged, resized and turned by their handles."},
     {"addObstacle", false, [](Editor& e, const std::string&) { e.terrainEditor().addObstacle(); }, nullptr,
      "Add a box obstacle to the terrain. This switches the terrain to hand-edited."},
     {"terrainSnapCycle", false, [](Editor& e, const std::string&) { e.terrainEditor().cycleSnap(); }, nullptr,
@@ -591,8 +910,23 @@ bool actionIsOn(const Editor& editor, const std::string& id) {
 }
 
 const char* actionHelp(const std::string& id) {
+    if (id.rfind("pick:", 0) == 0) {  // a pick list's button: the list's own tooltip
+        int index = -1;
+        const ChooserSpec* c = findChooser(id.substr(5), index);
+        return c ? c->help : nullptr;
+    }
     const ActionSpec* spec = findAction(id);
     return spec ? spec->help : nullptr;
+}
+
+std::string chooserValue(const Editor& editor, const std::string& id) {
+    int index = -1;
+    const ChooserSpec* c = findChooser(id, index);
+    return c ? c->get(editor, index) : std::string();
+}
+
+bool chooserOpen(const Editor& editor, const std::string& id) {
+    return editor.terrainEditor().chooser() == id;
 }
 
 }  // namespace mech

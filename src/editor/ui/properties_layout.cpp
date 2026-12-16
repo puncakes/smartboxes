@@ -39,6 +39,7 @@ PropertiesLayout::Layout PropertiesLayout::buildUnclipped(const LayoutMetrics& l
     switch (tab) {
         case RightTab::Train: b.trainTab(); break;
         case RightTab::Terrain: b.terrainTab(); break;
+        case RightTab::Designer: b.designerPage(); break;
         default: b.robotTab(); break;
     }
     b.out.curY = b.curY;

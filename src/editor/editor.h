@@ -186,6 +186,9 @@ public:
     Vec2 screenToCanvas(double sx, double sy) const;
     Vec2 screenToWorldCursor();
     Renderer::ActorTransform designXf() const;
+    // The transform the canvas draws a scenery layer with (the level designer maps the mouse back
+    // through it: every layer has its own coordinates).
+    SceneTransform sceneXf(const SceneLayer& layer) const;
     // Where the main canvas drew robots last frame (2.5D mid-walkway), for overlays tied to them.
     const Renderer::ActorTransform& mainActorXf() const { return _mainActorXf; }
     double worldPerPixel() const;  // design units per screen pixel

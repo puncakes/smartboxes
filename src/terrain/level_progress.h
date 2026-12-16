@@ -122,6 +122,14 @@ public:
         int event = 0, action = 0;  // indices into level().events / its actions
     };
     const std::vector<Cue>& cues() const { return _cues; }
+    // ---- A player's character in a location (game/explore.h). A robot's run uses neither, and
+    // then everything behaves exactly as without them. ----
+    // The character uses the story actor / zone / scenery object `id`: the Interact events about
+    // it fire. Returns how many did.
+    int interact(LevelAction::Target kind, int id);
+    // Story conditions are judged outside (nothing here knows a story): an event that is not
+    // allowed does not fire until it is. Every event is allowed until told otherwise.
+    void setEventAllowed(size_t i, bool allowed);
     bool objectiveDone(size_t i) const { return i < _done.size() && _done[i]; }
     int requiredDone() const;
     int requiredTotal() const { return _required; }
@@ -192,6 +200,7 @@ private:
     std::vector<SpawnerState> _spawners;  // parallel to _level.spawners
     int _eventsFired = 0;
     std::vector<Cue> _cues;
+    std::vector<char> _eventBlocked;  // parallel to _level.events once setEventAllowed was called; else empty
 
     void stepEvents(Vec2 chestPos);
     bool eventCondition(const LevelEvent& e, Vec2 chestPos) const;

@@ -737,6 +737,55 @@ FieldInfo findInfo(const std::string& name) {
         return FieldInfo{"tActZoom", "Zoom (m):",
                          "Camera: metres shown above and below the point (the frame on the canvas). 0 = the view "
                          "keeps the zoom it has."};
+    if (name == "tZoneName")
+        return FieldInfo{"tZoneName", "Name:",
+                         "A door: the name other doors use to lead here ('town#gate' arrives at the door named gate "
+                         "of the location town). A spot: what the prompt says while the player stands in it "
+                         "('Read the notice')."};
+    if (name == "tZoneTarget")
+        return FieldInfo{"tZoneTarget", "Leads to:",
+                         "Where the door takes the player: LOCATION#DOOR (a door of another location file; without "
+                         "#DOOR: its start), level:ID (a robot level's briefing, e.g. level:campaign/01_first_steps), "
+                         "workshop (the robot workshop) or shop:ID (a shop of this location)."};
+    if (name.rfind("tActDo:", 0) == 0)
+        return FieldInfo{"tActDo", "Does:",
+                         "Story effects, separated by commas, in order: set:NAME, clear:NAME, credits:+N, "
+                         "quest:start:ID, quest:done:ID, part:ID, robot:PACK, and where the player goes next: shop:ID, "
+                         "level:ID, goto:LOCATION#DOOR, workshop. A robot's run ignores them."};
+    if (name == "tEvIf")
+        return FieldInfo{"tEvIf", "Only if:",
+                         "Optional story condition: the event fires only while it holds. flag:NAME, !flag:NAME, "
+                         "won:LEVEL, quest:ID=new|active|done, credits>=N, owns:PART, separated by commas. Asked of "
+                         "the player's story in a location; a robot's run ignores it."};
+    // Scenery: the selected picture, and one set of fields per layer.
+    if (name == "tDecName")
+        return FieldInfo{"tDecName", "Name:", "Optional: what lists and event rows call this picture."};
+    if (name == "tDecX" || name == "tDecY")
+        return FieldInfo{"tDecXY", "Place:",
+                         "Where the picture stands: the middle of its bottom edge, in its layer's coordinates (m). On "
+                         "a parallax layer that is where it is seen when the view is centred on it."};
+    if (name == "tDecScale")
+        return FieldInfo{"tDecScale", "Scale:", "Size of the picture: 1 = 64 pixels per metre. Its corner handles set this."};
+    if (name == "tDecAngle")
+        return FieldInfo{"tDecAngle", "Angle (deg):", "Turned about the middle of its bottom edge (the knob above it)."};
+    if (name.rfind("tShopId:", 0) == 0)
+        return FieldInfo{"tShopId", "Id:", "What the effect shop:ID names: one word. Changing it does not change the effects that open the shop."};
+    if (name.rfind("tShopName:", 0) == 0) return FieldInfo{"tShopName", "Name:", "The shop's title on its screen ('Otto's Parts')."};
+    if (name.rfind("tShopPrice:", 0) == 0)
+        return FieldInfo{"tShopPrice", "Price:",
+                         "What it costs in credits. Empty = the default: a part its catalog cost, a robot what its "
+                         "design costs to build, a skill 40."};
+    if (name.rfind("tLayName:", 0) == 0) return FieldInfo{"tLayName", "Name:", "What the layer is called in the layer list."};
+    if (name.rfind("tLayParallax:", 0) == 0)
+        return FieldInfo{"tLayParallax", "Parallax:",
+                         "How fast the layer follows the camera. Backdrop: 0 = fixed to the screen (the far distance), "
+                         "1 = moves with the ground. Foreground: above 1, it sweeps past faster than the ground."};
+    if (name.rfind("tLayShade:", 0) == 0)
+        return FieldInfo{"tLayShade", "Shade:",
+                         "Brightness of everything on the layer: 1 = as painted, 0 = black silhouettes (a dark "
+                         "foreground, a hazy distance)."};
+    if (name.rfind("tLayOpacity:", 0) == 0)
+        return FieldInfo{"tLayOpacity", "Opacity:", "How solid the layer is drawn: 1 = solid, 0 = invisible."};
     // One field per action of the selected event.
     if (name.rfind("tActDelay:", 0) == 0)
         return FieldInfo{"tActDelay", "After (s):", "Seconds between the event firing and this action. 0 = at once."};

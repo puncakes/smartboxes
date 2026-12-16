@@ -26,4 +26,21 @@ std::string spriteFile(const std::string& name);
 // Names of every sprite in gfx/parts, sorted (no GL needed).
 std::vector<std::string> spriteNames();
 
+// The folder gfx/<sub> next to the binary (or in the source tree when run from a build folder); "" when there is none.
+std::string gfxFolder(const std::string& sub);
+
+// Scenery pictures (terrain/level_scenery.h): gfx/scenery/<name>.png, drawn standing on the middle
+// of their bottom edge (made by tools/gen_scenery_sprites.cpp until real art replaces the files).
+// A name is "<category>_<what>": the designer's palette groups pictures by the part before the
+// first underscore.
+constexpr double kSceneryPxPerMetre = 64.0;
+// Cached; loads and uploads on first use (needs a current GL context). nullptr for a missing or
+// broken file (reported once): the object is then drawn as a box.
+const Sprite* findScenery(const std::string& name);
+std::string sceneryFile(const std::string& name);  // "" when there is none (no GL needed)
+std::vector<std::string> sceneryNames();  // sorted (no GL needed)
+// A picture's size in metres at scale 1, read from the file's header (no GL needed). False, and
+// 1 x 1, for a missing or unreadable picture.
+bool scenerySize(const std::string& name, double& w, double& h);
+
 }  // namespace mech

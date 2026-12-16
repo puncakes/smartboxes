@@ -18,10 +18,17 @@ public:
         std::function<void(Editor&)> action;
         bool isSeparator() const { return label.empty(); }
     };
-    static std::vector<Item> items(OpenMenu menu, bool simRunning);
+    // `designer`: the level designer is open. Its bar is Level / Edit / View, and Edit and View
+    // hold the designer's own commands.
+    static std::vector<Item> items(OpenMenu menu, bool simRunning, bool designer = false);
+    // The place of the story the workshop was entered from ("Scrap Town"; "" = none): the first
+    // menu then starts with "Back to Scrap Town". Set by the game shell.
+    static std::string backTo;
+    static std::vector<Item> baseItems(OpenMenu menu, bool simRunning, bool designer);  // items() without that row
 
-    void render(Renderer& renderer, const LayoutMetrics& lm, OpenMenu openMenu) const;
-    void renderDropdown(Renderer& renderer, const LayoutMetrics& lm, OpenMenu openMenu, bool simRunning) const;
+    void render(Renderer& renderer, const LayoutMetrics& lm, OpenMenu openMenu, bool designer = false) const;
+    void renderDropdown(Renderer& renderer, const LayoutMetrics& lm, OpenMenu openMenu, bool simRunning,
+                        bool designer = false) const;
     // Opens/closes menus and runs the clicked item. True when the click was consumed.
     bool handleMouseButton(Editor& editor, int button, int action, double mx, double my, const LayoutMetrics& lm,
                            OpenMenu& openMenu) const;
@@ -37,8 +44,8 @@ private:
         std::vector<Item> items;
         std::vector<UIRect> rows;  // one per item (separators are shorter)
     };
-    std::vector<Tab> tabs(const LayoutMetrics& lm) const;
-    Dropdown dropdown(const LayoutMetrics& lm, OpenMenu menu, bool simRunning) const;
+    std::vector<Tab> tabs(const LayoutMetrics& lm, bool designer) const;
+    Dropdown dropdown(const LayoutMetrics& lm, OpenMenu menu, bool simRunning, bool designer) const;
 };
 
 }  // namespace mech

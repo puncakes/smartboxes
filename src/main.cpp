@@ -15,16 +15,26 @@ int main(int argc, char** argv) {
     CliOptions opts;
     // Precedence, lowest first: built-in defaults, the design's saved setup, explicit flags.
     applyDesignTrainingDefaults(argc, argv, opts);
-    switch (parseCliOptions(argc, argv, opts)) {
+    const CliAction action = parseCliOptions(argc, argv, opts);
+    // Before any mode runs: --explore-story and the checks read (and write) the profile too.
+    if (!opts.profileDir.empty()) profile::setDir(opts.profileDir);
+    switch (action) {
         case CliAction::Help: printUsage(); return 0;
         case CliAction::CheckDesign: return checkDesign(opts.checkDesignPath);
         case CliAction::CheckLevel: return checkLevelFile(opts.checkDesignPath);
         case CliAction::CheckCatalog: return checkCatalog();
         case CliAction::CheckBiomes: return checkBiomes();
+        case CliAction::CheckArt: return checkArt();
+        case CliAction::Explore:
+            if (opts.exploreStory && opts.profileDir.empty()) {  // never the player's real story by accident
+                std::cerr << "--explore-story needs --profile DIR\n";
+                return 2;
+            }
+            return runExplore(opts.explorePath, opts.exploreScript, opts.exploreDoor, opts.talkStory, opts.exploreStory);
+        case CliAction::PlayTalk: return playTalk(opts.playTalkPath, opts.talkId, opts.talkChoices, opts.talkStory);
         case CliAction::CheckCampaign: return checkCampaignFiles();
         case CliAction::Run: break;
     }
-    if (!opts.profileDir.empty()) profile::setDir(opts.profileDir);
     setCampaignUnlockAll(opts.unlockAll);
     if (!opts.packRobotPath.empty()) return packRobotFile(opts.designPath, opts.packRobotPath);
     if (!opts.unpackRobotPath.empty()) return unpackRobotFile(opts.unpackRobotPath);

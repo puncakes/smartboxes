@@ -7,7 +7,7 @@
 namespace mech {
 
 namespace {
-const char* const kZoneKinds[kLevelZoneKindCount] = {"goal", "hazard", "checkpoint", "switch", "trigger"};
+const char* const kZoneKinds[kLevelZoneKindCount] = {"goal", "hazard", "checkpoint", "switch", "trigger", "exit", "interact"};
 const char* const kObjectiveTypes[kLevelObjectiveTypeCount] = {"reach_zone", "collect", "survive", "stay_in_zone",
                                                                "destroy",    "deliver", "protect"};
 const char* const kEnemyKinds[kLevelEnemyKindCount] = {"target", "turret", "drone"};
@@ -238,6 +238,7 @@ std::string LevelData::toJsonMembers() const {
     if (parTime > 0.0) o << ",\n  \"lvParTime\": " << parTime;
     if (!brief.empty()) o << ",\n  \"lvBrief\": \"" << json::escape(brief) << "\"";
     if (attemptOnly) o << ",\n  \"lvAttemptOnly\": 1";
+    if (location) o << ",\n  \"lvLocation\": 1";
     if (proof.set())
         o << ",\n  \"lvProofHash\": \"" << json::escape(proof.hash) << "\",\n  \"lvProofTime\": " << proof.time
           << ",\n  \"lvProofHelp\": \"" << json::escape(proof.help) << "\"";
@@ -247,8 +248,10 @@ std::string LevelData::toJsonMembers() const {
         for (size_t i = 0; i < zones.size(); ++i) {
             const auto& z = zones[i];
             o << "    {\"id\": " << z.id << ", \"kind\": \"" << levelZoneKindName(z.kind) << "\", \"x\": " << z.pos.x
-              << ", \"y\": " << z.pos.y << ", \"w\": " << z.w << ", \"h\": " << z.h << "}"
-              << (i + 1 < zones.size() ? "," : "") << "\n";
+              << ", \"y\": " << z.pos.y << ", \"w\": " << z.w << ", \"h\": " << z.h;
+            if (!z.name.empty()) o << ", \"zName\": \"" << json::escape(z.name) << "\"";
+            if (!z.target.empty()) o << ", \"zTarget\": \"" << json::escape(z.target) << "\"";
+            o << "}" << (i + 1 < zones.size() ? "," : "") << "\n";
         }
         o << "  ]";
     }
@@ -332,6 +335,8 @@ void LevelData::fromJson(const std::string& text) {
         z.pos = Vec2(toDouble(extractValue(obj, "x")), toDouble(extractValue(obj, "y")));
         z.w = std::max(0.05, toDouble(extractValue(obj, "w"), 2.0));
         z.h = std::max(0.05, toDouble(extractValue(obj, "h"), 2.0));
+        z.name = extractValue(obj, "zName");
+        z.target = extractValue(obj, "zTarget");
         d.zones.push_back(z);
     });
     forEachArrayObject(text, "lvItems", [&](const std::string& obj) {
@@ -354,6 +359,7 @@ void LevelData::fromJson(const std::string& text) {
     d.parTime = std::max(0.0, toDouble(extractValue(text, "lvParTime"), 0.0));
     d.brief = extractValue(text, "lvBrief");
     d.attemptOnly = toInt(extractValue(text, "lvAttemptOnly"), 0) != 0;
+    d.location = toInt(extractValue(text, "lvLocation"), 0) != 0;
     d.proof.hash = extractValue(text, "lvProofHash");
     d.proof.time = std::max(0.0, toDouble(extractValue(text, "lvProofTime"), 0.0));
     d.proof.help = extractValue(text, "lvProofHelp");

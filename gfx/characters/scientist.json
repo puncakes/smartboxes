@@ -1,0 +1,16 @@
+{
+  "label": "Scientist",
+  "frameW": 96,
+  "frameH": 128,
+  "pxPerMetre": 64,
+  "feetX": 48,
+  "feetY": 122,
+  "anims": [
+    {"anim": "idle", "row": 0, "count": 4, "fps": 3},
+    {"anim": "walk", "row": 1, "count": 8, "fps": 11},
+    {"anim": "run", "row": 2, "count": 8, "fps": 15},
+    {"anim": "jump", "row": 3, "count": 2, "fps": 6},
+    {"anim": "fall", "row": 4, "count": 2, "fps": 6},
+    {"anim": "talk", "row": 5, "count": 4, "fps": 6}
+  ]
+}

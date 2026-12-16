@@ -82,6 +82,26 @@ NEAT breeding (also under *Train → NEAT Settings → Advanced breeding*, colla
 offspring made by crossover, the rest are mutated copies, default 0.7), `--parent-pool P` (best share
 of each species that may be a parent, default 0.5).
 
+## The game: story, levels and the Level Designer
+
+`./neuralmech` opens the main menu:
+
+- **Start / Continue Story** puts your character (not a robot) in Rustwater, a scrapyard town. Walk with `A` / `D`,
+  run with `Shift`, jump with `Space`, use things and talk with `E`, answer with `1`-`4`, `J` opens the quest log.
+  People hand out jobs: each job is a robot level, opened from the conversation. The garage door leads to the
+  workshop, where the robots are built and trained. Wins pay credits; shops sell parts, trained robots and
+  trained skills for them. The story is kept in `story.json` in your profile folder.
+- **Free Play** is the level list: levels you have won, and levels of your own.
+- **Workshop** is the robot editor and trainer described below.
+- **Level Designer** builds levels and locations. Its five modes show only their own tools: Ground, Gameplay
+  (zones, pickups, enemies, crates), Scenery (pictures from `gfx/scenery` on draw layers with parallax), Story
+  (actors, conversations, events, doors, shops) and Settings. `F5` playtests: a level is attempted by the
+  workshop's robot, a location is walked by your character.
+
+A location is a level file with Use = Location; `levels/campaign.json` names the one the story starts in and the
+quests. `--check-campaign` checks the whole world (doors that lead nowhere, quests nothing starts, shop stock),
+`--explore FILE --explore-script "right:2;use;choose:1"` walks a location without a window.
+
 ## Terrain and vision
 
 Robots can train on more than flat ground. The default is the legacy flat 40 m ground.

@@ -4,6 +4,7 @@
 #include "editor/ui/properties_layout.h"
 #include "editor/editor.h"
 #include "editor/commands/property_fields.h"
+#include "editor/commands/actions.h"
 #include "robot/robot_design.h"
 #include "editor/ui/ui_text.h"
 #include "editor/ui/ui_widgets.h"
@@ -194,6 +195,36 @@ struct Builder {
         curY -= lm.gapXS();
     }
 
+    // Pick list (the level designer): "Label  [Chosen  v]" and, while it is open, one row per
+    // option under it. `id` names the list (commands/actions.h: chooserValue and the "pick:" /
+    // "pickSet:" buttons); options are (value, label). `none`: what the button says when the value
+    // chosen now is not among the options. An empty `label` makes the button as wide as the panel
+    // (a list that adds something: "Add action...").
+    using Options = std::vector<std::pair<std::string, std::string>>;
+    void chooserRow(const std::string& id, const std::string& label, const Options& options,
+                    const std::string& none = "pick one") {
+        const std::string value = chooserValue(editor, id);
+        std::string chosen = none;
+        for (const auto& o : options)
+            if (o.first == value) chosen = o.second;
+        const bool open = chooserOpen(editor, id);
+        const double x0 = out.px + (label.empty() ? lm.wPct(12) : lm.wPct(100));
+        const double w = lm.rightPanelW() - (label.empty() ? lm.wPct(24) : lm.wPct(112));
+        if (!label.empty())
+            out.statics.push_back(StaticText{label, out.px + lm.wPct(12), curY, lm.fontSmall(), Theme::LabelText});
+        out.buttons.push_back(
+            Button{"pick:" + id, chosen + (open ? " ^" : " v"), UIRect{x0, curY - lm.hPct(2), w, lm.hPct(14)}});
+        curY -= lm.gapL();
+        if (!open) return;
+        for (const auto& o : options) {
+            out.buttons.push_back(Button{"pickSet:" + id + ":" + o.first, o.second,
+                                         UIRect{x0 + lm.wPct(6), curY - lm.hPct(2), w - lm.wPct(6), lm.hPct(14)}});
+            curY -= lm.gapL();
+        }
+        if (options.empty()) note("  (nothing to choose from yet)");
+        curY -= lm.gapXS();
+    }
+
     // Collapsible section header; returns true when open. Sections with more
     // than `autoCollapse` items start collapsed until toggled.
     bool section(const std::string& id, const std::string& title, int count = -1, int autoCollapse = 1000) {
@@ -218,7 +249,19 @@ struct Builder {
     void trainTab();
     void trainStats(const SimulationRunner& runner);
     void terrainTab();
-    void levelSection();  // zones, items, objectives (Terrain tab)
+    void generatorSection();  // shared by the Terrain tab and the designer's Ground page
+    void biomeSection();
+    void markersSection();  // spawn, finish, kill line, direction
+    // The level designer (properties_designer.cpp): the selected element's card, else the mode's page.
+    void designerPage();
+    bool elementCard();  // false: nothing (or more than one element) is selected
+    void groundPage();
+    void gameplayPage();
+    void sceneryPage();
+    void storyPage();
+    void settingsPage();
+    void objectiveList();
+    void levelCheck();  // problems, playtest, proof
     void robotTab();
     void robotOverview();
     void structureTree();

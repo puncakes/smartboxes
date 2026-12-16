@@ -9,6 +9,7 @@
 #include "editor/ui/ui_confirm_dialog.h"
 #include "editor/ui/ui_fitness_editor.h"
 #include "editor/ui/ui_skill_trainer.h"
+#include "editor/ui/ui_talk_editor.h"
 #include "editor/ui/ui_render_panel.h"
 #include "editor/ui/text_edit.h"
 #include <string>
@@ -117,7 +118,7 @@ public:
     bool isEditingField() const { return _editingField; }
     bool isEditingAny() const {
         return _editingField || _fileDialog.isVisible() || _fitnessEditor.isVisible() || _skillTrainer.isVisible() ||
-               _confirmDialog.isVisible();
+               _confirmDialog.isVisible() || talkEditorVisible();
     }
     const std::string& getEditFieldName() const { return _editFieldName; }
     TextEdit& fieldEdit() { return _edit; }
@@ -182,6 +183,8 @@ private:
     ConfirmDialog _confirmDialog;
     FitnessEditor _fitnessEditor;
     SkillTrainer _skillTrainer;
+    TalkEditor _talkEditor;  // the Level Designer's dialog editor (open while TerrainEditor::talkOpen())
+    bool talkEditorVisible() const { return _editor && TalkEditor::isVisible(*_editor); }
     bool _reopenSkillTrainer = false;
 
     bool _editingField = false;
@@ -197,8 +200,15 @@ private:
     RightTab _rightTab = RightTab::Robot;
     static constexpr int kRightTabCount = 4;
     static const char* const kTabNames[kRightTabCount];
+    // The strip above the right panel: the workshop's tabs, or (while the level designer is open)
+    // its modes, which replace them.
+    static constexpr int kMaxStrip = 6;
+    bool designerOpen() const;
+    RightTab activeTab() const { return designerOpen() ? RightTab::Designer : _rightTab; }
+    int stripCount() const;
+    const char* stripName(int i) const;
     double _tabScale = 1.0;  // tab label scale (shrinks to fit the tabs)
-    UIRect _tabRects[kRightTabCount]{};
+    UIRect _tabRects[kMaxStrip]{};
     bool _wasRunning = false;
     RightTab _tabBeforeRun = RightTab::Robot;
     void layoutRightTabs(const LayoutMetrics& lm);

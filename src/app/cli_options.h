@@ -55,6 +55,13 @@ struct CliOptions {
     int benchSessions = 0;  // --bench-sessions (> 0 = benchmark mode)
     double benchSeconds = 20.0;
     std::string checkDesignPath;
+    std::string explorePath;  // --explore: a location walked by script
+    std::string exploreScript, exploreDoor;
+    bool exploreStory = false;  // --explore-story: the profile's story.json (read, written) instead of a scratch story
+    std::string playTalkPath;  // --play-talk: a level file whose conversation is played as text
+    int talkId = 0;  // --talk-id (0 = the first conversation)
+    std::string talkChoices;  // --talk-choices "2,1": the reply taken at each choice (1-based; default 1)
+    std::string talkStory;  // --talk-story: story effects applied before it starts
     ScreenshotOptions shot;
 
     // Headless training setup: population 150, 7 s episodes, then the design's saved training
@@ -66,7 +73,7 @@ struct CliOptions {
 
 // What the command line asks for besides a normal run. Help and CheckDesign stop the parse at
 // that flag (later flags are not read).
-enum class CliAction { Run, Help, CheckDesign, CheckLevel, CheckCatalog, CheckBiomes, CheckCampaign };
+enum class CliAction { Run, Help, CheckDesign, CheckLevel, CheckCatalog, CheckBiomes, CheckCampaign, CheckArt, PlayTalk, Explore };
 CliAction parseCliOptions(int argc, char** argv, CliOptions& o);
 void printUsage();
 

@@ -16,11 +16,14 @@ namespace mech {
 namespace {
 
 // gfx/parts next to the binary, or (run from a build folder) in the source tree.
-std::string spriteDir() {
+std::string gfxDir(const std::string& sub) {
     std::error_code ec;
-    for (const char* d : {"gfx/parts", "../gfx/parts", "../../gfx/parts"})
-        if (std::filesystem::is_directory(d, ec)) return d;
+    for (const char* d : {"gfx/", "../gfx/", "../../gfx/"})
+        if (std::filesystem::is_directory(d + sub, ec)) return d + sub;
     return "";
+}
+std::string spriteDir() {
+    return gfxDir("parts");
 }
 
 // boxes.txt of the sprite folder: where each part's box is in its picture (pixels: left, top, right, bottom).
@@ -106,6 +109,86 @@ const Sprite* findSprite(const std::string& name) {
     auto it = cache.find(name);
     if (it == cache.end()) it = cache.emplace(name, loadSprite(name)).first;
     return it->second.get();
+}
+
+// ---------------------------------------------------------------------------
+// Scenery pictures (gfx/scenery)
+// ---------------------------------------------------------------------------
+
+std::string sceneryFile(const std::string& name) {
+    // Names come from terrain files: keep them inside gfx/scenery.
+    if (name.empty() || name.find_first_of("/\\.:") != std::string::npos) return "";
+    const std::string dir = gfxDir("scenery");
+    if (dir.empty()) return "";
+    const std::string path = dir + "/" + name + ".png";
+    return std::ifstream(path) ? path : "";
+}
+
+std::vector<std::string> sceneryNames() {
+    namespace fs = std::filesystem;
+    std::vector<std::string> out;
+    std::error_code ec;
+    const std::string dir = gfxDir("scenery");
+    if (dir.empty()) return out;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_regular_file(ec) && it->path().extension() == ".png") out.push_back(it->path().stem().generic_string());
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+bool scenerySize(const std::string& name, double& w, double& h) {
+    // From the PNG header alone (width and height follow the signature and "IHDR"), cached.
+    static std::map<std::string, std::array<double, 2>> cache;
+    auto it = cache.find(name);
+    if (it == cache.end()) {
+        std::array<double, 2> size{0.0, 0.0};
+        unsigned char b[24] = {};
+        std::ifstream f(sceneryFile(name), std::ios::binary);
+        if (f && f.read((char*)b, 24) && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') {
+            const auto be = [&](int at) { return (b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]; };
+            size = {be(16) / kSceneryPxPerMetre, be(20) / kSceneryPxPerMetre};
+        }
+        it = cache.emplace(name, size).first;
+    }
+    const bool ok = it->second[0] > 0.0 && it->second[1] > 0.0;
+    w = ok ? it->second[0] : 1.0;
+    h = ok ? it->second[1] : 1.0;
+    return ok;
+}
+
+std::string gfxFolder(const std::string& sub) {
+    return gfxDir(sub);
+}
+
+const Sprite* findScenery(const std::string& name) {
+    if (name.empty()) return nullptr;
+    static std::map<std::string, std::unique_ptr<Sprite>> cache;
+    auto it = cache.find(name);
+    if (it != cache.end()) return it->second.get();
+    std::unique_ptr<Sprite> s;
+    const std::string path = sceneryFile(name);
+    int w = 0, h = 0;
+    std::vector<uint8_t> rgba;
+    std::string err;
+    if (path.empty())
+        std::cerr << "Scenery '" << name << "': gfx/scenery/" << name << ".png not found, drawn as a box\n";
+    else if (!readPngRgba(path, w, h, rgba, &err))
+        std::cerr << "Scenery '" << name << "': " << err << ", drawn as a box\n";
+    else {
+        s = std::make_unique<Sprite>();
+        s->w = w;
+        s->h = h;
+        glGenTextures(1, &s->tex);
+        glBindTexture(GL_TEXTURE_2D, s->tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+    return cache.emplace(name, std::move(s)).first->second.get();
 }
 
 void Renderer::drawSprite(const Sprite& sprite, const Vec2& position, double angle, double w, double h,

@@ -2,6 +2,7 @@
 
 #include "render/color.h"
 #include "mech_math.h"
+#include "terrain/level_scenery.h"
 #include <vector>
 #include <GLFW/glfw3.h>
 #if defined(__APPLE__)
@@ -15,6 +16,7 @@ namespace mech {
 struct TerrainDesign;
 struct Tileset;
 struct Sprite;
+struct CharacterSheet;
 class LevelProgress;
 
 class Renderer {
@@ -55,6 +57,26 @@ public:
 
     // Part art (render/sprite.h) stretched over a w x h box at position / angle; tint multiplies its colours.
     void drawSprite(const Sprite& sprite, const Vec2& position, double angle, double w, double h, const Color& tint);
+    // One frame of an animated character (render/character_sprite.h), standing on `feet`:
+    // animation `anim` at `time` seconds into it, mirrored when `facing` is negative. `scale` 1 =
+    // the sheet's own size (its pixels per metre).
+    void drawCharacter(const CharacterSheet& sheet, const std::string& anim, double time, const Vec2& feet, int facing,
+                       double scale, const Color& tint);
+    // How story actors are shown by drawLevelElements, set by whoever draws the frame:
+    // `clock` runs their animations (seconds; it keeps running while a level's own time stands
+    // still), `speaker` is the index of the actor that speaks in a conversation the level's cues
+    // know nothing about (the player's, in a location; -1 = none).
+    // `answered`: conversations are played by whoever draws (the player answers), so the lines a
+    // Talk action would play by itself are not shown.
+    struct StoryView {
+        double clock = 0.0;
+        int speaker = -1;
+        bool answered = false;
+        // The player's character is at watchX: actors standing within a few metres turn to it.
+        bool watch = false;
+        double watchX = 0.0;
+    };
+    StoryView storyView;
 
     // Connected line strip whose alpha fades linearly from aStart to aEnd
     void drawPolyline(const std::vector<Vec2>& pts, const Color& color, double aStart, double aEnd,
@@ -73,8 +95,14 @@ public:
     // Level elements of a terrain: zones (goal green, hazard red, checkpoint blue) and collectible
     // items. With `progress` (the watched robot's), items it collected fade to a ring and
     // zones of objectives it completed dim. selZone / selItem: index highlighted by the terrain editor.
+    // `fade` (the level designer): how strongly each kind is drawn, so what the mode at hand does
+    // not edit steps back; null = everything as usual.
+    struct LevelFade {
+        double zones = 1.0, triggers = 1.0, items = 1.0, enemies = 1.0, props = 1.0, npcs = 1.0;
+    };
     void drawLevelElements(const TerrainDesign& terrain, double alpha, const LevelProgress* progress = nullptr,
-                           int selZone = -1, int selItem = -1, int selEnemy = -1, int selProp = -1, int selNpc = -1);
+                           int selZone = -1, int selItem = -1, int selEnemy = -1, int selProp = -1, int selNpc = -1,
+                           const LevelFade* fade = nullptr);
 
     // Filled terrain (surfaces down to viewBottom, obstacles) plus spawn/finish
     // markers. Colour is the fill; the surface edge is drawn lighter.
@@ -97,6 +125,28 @@ public:
     // The mid-walkway transform a view with this world rect would use (pure math;
     // the caller decides whether the depth look applies).
     static ActorTransform actorTransformFor(double left, double right, double bottom, double top);
+    // Hand-placed scenery (terrain/level_scenery.h, render/scenery_renderer.cpp). A layer's objects
+    // go through its transform: a position p is drawn at p * scale + offset, sizes times `size`
+    // (parallax layers move without shrinking; the walkway's edges shrink as the walkway does).
+    using SceneTransform = mech::SceneTransform;
+    // Pure math: the transform a view with this world rect gives the layer. `depth`: the 2.5D
+    // look is on (as for actorTransformFor, the caller knows).
+    static SceneTransform sceneTransformFor(const SceneLayer& layer, double left, double right, double bottom,
+                                            double top, bool depth);
+    SceneTransform sceneTransform(const SceneLayer& layer) const;  // in the view being drawn
+    struct SceneDraw {
+        double alpha = 1.0;
+        // A run's story (storyAt): where each object is and whether it is there, parallel to
+        // Scenery::decor. Null = everything as placed.
+        const std::vector<DecorPose>* poses = nullptr;
+        double ghostAlpha = 0.0;  // objects that are not there are drawn this faint (the designer)
+        const std::vector<int>* hiddenLayers = nullptr;  // the level designer: ids of layers switched off
+    };
+    // The layers of one slot, in list order. Call once per slot, in the draw order given at the
+    // top of scenery_renderer.cpp.
+    void drawScenery(const TerrainDesign& terrain, SceneLayer::Slot slot, const SceneDraw& how);
+    void drawScenery(const TerrainDesign& terrain, SceneLayer::Slot slot) { drawScenery(terrain, slot, SceneDraw()); }
+
     void beginActors();  // pushes the actor transform onto the modelview matrix
     void beginActors(const ActorTransform& xf);
     void endActors();
@@ -176,5 +226,10 @@ private:
     double _projLeft = 0.0, _projRight = 0.0;
     double _projBottom = 0.0, _projTop = 0.0;
 };
+
+// The four corners of a scenery object as it is drawn through its layer's transform, counter-
+// clockwise from its bottom left (`pos`: where it is now, in its layer's coordinates). The level
+// designer picks and outlines objects with the same corners.
+void sceneDecorCorners(const SceneDecor& d, const Vec2& pos, const SceneTransform& xf, Vec2 out[4]);
 
 }  // namespace mech

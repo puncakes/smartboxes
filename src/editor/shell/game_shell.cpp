@@ -33,6 +33,34 @@ std::string seconds(double s) {
 void GameShell::scan() {
     _levels = scanLevels(kCampaignLevelDir, profile::path("levels"), &_campaign);
     _scanned = true;
+    // The world's places: every location file, with the parts its shops sell.
+    _places.clear();
+    std::error_code ec;
+    for (const std::string& dir : {std::string(kCampaignLevelDir), profile::path("levels")})
+        for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            if (!it->is_regular_file(ec) || it->path().extension() != ".json") continue;
+            TerrainDesign t;
+            if (!t.loadFromFile(it->path().generic_string()) || !t.level.location) continue;
+            Place p;
+            p.name = it->path().stem().generic_string();
+            p.title = t.name;
+            for (const LevelShop& s : t.level.shops)
+                for (const ShopItem& item : parseShopStock(s.stock))
+                    if (item.kind == ShopItem::Kind::Part) p.sold.push_back({item.id, s.name.empty() ? s.id : s.name});
+            _places.push_back(std::move(p));
+        }
+    _storyMode = !_campaign.start.empty() && !placeName(_campaign.start).empty();
+}
+
+bool GameShell::storyMode() {
+    if (!_scanned) scan();
+    return _storyMode;
+}
+
+std::string GameShell::placeName(const std::string& location) const {
+    for (const Place& p : _places)
+        if (p.name == location) return p.title.empty() ? p.name : p.title;
+    return "";
 }
 
 const CampaignLevel* GameShell::campaignLevel(const LevelEntry* lv) const {
@@ -46,16 +74,31 @@ bool GameShell::levelOpen(int index, std::string* why) {
     const CampaignLevel* cl = campaignLevel(&_levels[index]);
     if (!cl) return true;  // the player's own levels and unlisted ones are always open
     progress();
+    if (storyMode()) {  // the world decides who gets in; the list replays what was won
+        if (campaignUnlockAll() || _levels[index].id == _worldLevel) return true;
+        const LevelRecord* r = _progress.find(_levels[index].id);
+        if (r && r->wins > 0) return true;
+        if (why) *why = "the story leads here (Continue Story)";
+        return false;
+    }
     return _campaign.unlocked(_levels[index].campaignIndex, _progress, why);
 }
 
 std::string GameShell::partLockReason(const std::string& catalogId) {
     if (!_scanned) scan();
     progress();
-    if (!_campaign.partLocked(catalogId, _progress)) return "";
-    const int at = _campaign.rewardLevel(catalogId);
-    for (const LevelEntry& e : _levels)
-        if (e.campaign && e.campaignIndex == at) return e.terrain.name;
+    if (campaignUnlockAll() || story().owns(catalogId)) return "";  // bought, or handed out by the story
+    if (_campaign.partLocked(catalogId, _progress)) {
+        const int at = _campaign.rewardLevel(catalogId);
+        for (const LevelEntry& e : _levels)
+            if (e.campaign && e.campaignIndex == at) return e.terrain.name;
+        return "";
+    }
+    if (_campaign.rewardLevel(catalogId) >= 0) return "";  // a reward that is won
+    // Some shop of the world sells it: locked until it is bought ("$" marks a shop).
+    for (const Place& p : _places)
+        for (const auto& sold : p.sold)
+            if (sold.first == catalogId) return "$" + sold.second + " (" + p.title + ")";
     return "";
 }
 
@@ -85,6 +128,18 @@ void GameShell::open(Screen s) {
             if (_levels[i].id == keep) _level = (int)i;
     }
     if ((s == Screen::Briefing || s == Screen::Play) && !level()) s = Screen::Levels;
+    if (s == Screen::Explore && !_explore.isOpen()) s = Screen::MainMenu;
+    if (s == Screen::Explore) {
+        _exploreLast = glfwGetTime();
+        _exploreAcc = 0.0;
+        _usePressed = _nextPressed = false;
+        _choosePressed = 0;
+        _jumpLock = true;  // (a key that is still down from the screen before does nothing here)
+    }
+    if (s == Screen::MainMenu || s == Screen::Explore || s == Screen::Levels) {
+        _fromWorld = false;
+        MenuBar::backTo.clear();
+    }
     _screen = s;
     _hoverId.clear();
     progress();
@@ -122,6 +177,7 @@ void GameShell::play() {
 }
 
 void GameShell::update() {
+    if (_screen == Screen::Explore) return updateExplore();
     if (_screen != Screen::Play) return;
     if (!_ed.testDrive().isAttempt()) {  // the run ended some other way
         _screen = Screen::Briefing;
@@ -143,8 +199,20 @@ void GameShell::update() {
                 const CatalogEntry* e = findCatalogEntry(part);
                 _earned.push_back(e ? e->label : part);
             }
+        // Credits: the level's fee on the first win, and for every star the player did not have yet.
+        const LevelRecord* before = _progress.find(lv->id);
+        const bool wonBefore = before && before->wins > 0;
+        const int starsBefore = before ? before->stars : 0;
         _newBest = _progress.record(lv->id, res);
         if (!_progress.save()) _ed.showToast("Could not write " + _progress.file());
+        if (const CampaignLevel* cl = campaignLevel(lv); cl && res.won()) {
+            const int gain = (wonBefore ? 0 : cl->credits) + std::max(0, res.stars - starsBefore) * cl->starCredits;
+            if (gain > 0) {
+                story().addCredits(gain);
+                _story.save();
+                _earned.push_back("+" + std::to_string(gain) + " credits");
+            }
+        }
     }
 }
 
@@ -253,6 +321,21 @@ void GameShell::quit() {
 void GameShell::debugOpen(const std::string& spec) {
     if (spec == "menu") return open(Screen::MainMenu);
     if (spec == "levels") return open(Screen::Levels);
+    if (spec == "story" || spec.rfind("story:", 0) == 0) {  // "story[:SCRIPT]": Continue Story, walked by script
+        click("story");
+        if (_screen == Screen::Explore && spec.size() > 6) runExploreScript(_explore, spec.substr(6), nullptr);
+        return;
+    }
+    if (spec.rfind("explore:", 0) == 0) {  // "explore:FILE[:SCRIPT]": a location, walked by script first
+        size_t colon = spec.find(':', 8);
+        if (colon == 9) colon = spec.find(':', 10);  // (a drive letter)
+        const std::string file = spec.substr(8, colon == std::string::npos ? std::string::npos : colon - 8);
+        TerrainDesign t;
+        if (!t.loadFromFile(file)) return open(Screen::MainMenu);
+        playtestLocation(t, std::filesystem::path(file).stem().string());
+        if (colon != std::string::npos) runExploreScript(_explore, spec.substr(colon + 1), nullptr);
+        return;
+    }
     if (spec.rfind("import:", 0) == 0) {  // "import:FILE": Terrain > Import Level, then the list
         importLevel(spec.substr(7));
         return open(Screen::Levels);
@@ -274,6 +357,7 @@ void GameShell::debugOpen(const std::string& spec) {
         _level = n - 1;
         open(Screen::Briefing);
     }
+    if (level()) _worldLevel = level()->id;  // (opened as the world would: not locked by the story)
     for (size_t i = 2; i < f.size(); ++i) {
         std::string id = f[i];
         if (id == "course" && i + 1 < f.size()) id += ":" + f[++i];
@@ -287,11 +371,48 @@ void GameShell::debugOpen(const std::string& spec) {
 // ---------------------------------------------------------------------------
 
 void GameShell::click(const std::string& id) {
-    if (id == "play")
+    if (id == "levels" && _fromWorld)  // a briefing reached from the world goes back there
+        backToWorld();
+    else if (id.rfind("reply:", 0) == 0)
+        _choosePressed = std::atoi(id.c_str() + 6);
+    else if (id == "talkNext")
+        _nextPressed = true;
+    else if (id == "leaveExplore")
+        leaveExplore();
+    else if (id == "shopClose")
+        _explore.closeShop();
+    else if (id == "questLog")
+        _questLog = !_questLog;
+    else if (id.rfind("buy:", 0) == 0) {
+        const size_t k = (size_t)std::atoi(id.c_str() + 4);
+        const std::string label = k < _explore.offers().size() ? _explore.offers()[k].label : "";
+        std::string why;
+        if (_explore.buy(k, &why)) {
+            _ed.showToast("Bought: " + label);
+            afterPurchase();
+        } else
+            _ed.showToast(why);
+    }
+    else if (id == "play")
         open(Screen::Levels);
-    else if (id == "workshop")
+    else if (id == "story") {  // where the player was, else where the story starts
+        if (!storyMode()) return;
+        StorySave& st = story();
+        const bool resume = !st.location.empty() && !placeName(st.location).empty();
+        const std::string door = st.door;
+        if (!enterLocation(resume ? st.location : _campaign.start, resume ? door : ""))
+            _ed.showToast("The story's place is missing: " + std::string(kCampaignLevelDir) + "/" + _campaign.start + ".json");
+    } else if (id == "world")
+        backToWorld();
+    else if (id == "workshop") {
+        if (_ed.terrainEditor().editMode()) _ed.terrainEditor().toggleEditMode();  // the robot's side of it
+        const bool world = _fromWorld && _explore.isOpen() && !_playtest;
         open(Screen::Workshop);
-    else if (id == "quit")
+        if (world) MenuBar::backTo = placeName(_explore.name()).empty() ? _explore.name() : placeName(_explore.name());
+    } else if (id == "designer") {
+        if (!_ed.terrainEditor().editMode()) _ed.terrainEditor().toggleEditMode();
+        open(Screen::Workshop);
+    } else if (id == "quit")
         quit();
     else if (id == "menu")
         open(Screen::MainMenu);
@@ -365,9 +486,10 @@ bool GameShell::onKey(int key, int action) {
             if (key == GLFW_KEY_ESCAPE) open(Screen::MainMenu);
             break;
         case Screen::Briefing:
-            if (key == GLFW_KEY_ESCAPE) open(Screen::Levels);
+            if (key == GLFW_KEY_ESCAPE) click("levels");
             if (enter) play();
             break;
+        case Screen::Explore: exploreKey(key); break;
         case Screen::Play:
             if (key == GLFW_KEY_ESCAPE)
                 open(Screen::Briefing);
@@ -387,7 +509,7 @@ bool GameShell::onScroll(double yoff) {
     if (!active()) return false;
     if (_screen == Screen::Levels)
         _scroll = std::max(0, _scroll + (yoff > 0 ? -1 : 1));
-    else if (_screen == Screen::Play)
+    else if (_screen == Screen::Play || _screen == Screen::Explore)
         _halfH = std::clamp(_halfH * (yoff > 0 ? 0.9 : 1.1), 2.0, 9.0);
     return true;
 }
@@ -421,6 +543,8 @@ void GameShell::renderWorld() {
         _ed.preview().drawWorldView(t, nullptr, 0, false, r, cx - halfW, cx + halfW, cy - halfH, cy + halfH);
     } else if (_screen == Screen::Play) {
         _ed.preview().drawRunView(_simRunner, _ed.liveLeader(), false, w, _cam, _camValid, _halfH, &_view);
+    } else if (_screen == Screen::Explore) {
+        renderExploreWorld();
     }
 }
 
@@ -479,6 +603,7 @@ void GameShell::renderUi() {
         case Screen::Levels: drawLevels(); break;
         case Screen::Briefing: drawBriefing(); break;
         case Screen::Play: drawPlay(); break;
+        case Screen::Explore: drawExplore(); break;
         case Screen::Workshop: return;
     }
     drawToast();
@@ -518,20 +643,37 @@ void GameShell::drawMainMenu() {
     const LevelEntry* nextLevel = nullptr;
     for (const LevelEntry& e : _levels)
         if (next >= 0 && e.campaign && e.campaignIndex == next) nextLevel = &e;
-    if (nextLevel) {
+    const bool world = storyMode();
+    if (world) {
+        const StorySave& st = story();
+        const std::string at = placeName(st.location);
+        button("story", at.empty() ? "Start Story" : "Continue Story", UIRect{x, y, bw, bh},
+               at.empty() ? "Walk into " + placeName(_campaign.start) +
+                                ": meet the people there, take their jobs, and build and train the robots that do them."
+                          : "Back to " + at + ", where you left your character. Credits: " + std::to_string(st.credits()) + ".",
+               true, true);
+        y -= bh + gap;
+    }
+    if (nextLevel && !world) {
         button("continue", (next == 0 ? "Start: " : "Continue: ") + nextLevel->terrain.name, UIRect{x, y, bw, bh},
                "The campaign's next level: its briefing says what it asks of a robot, how to train for it, and "
                "offers a starter robot where there is one.",
                true, true);
         y -= bh + gap;
     }
-    button("play", "Levels", UIRect{x, y, bw, bh},
-           "Pick a level and attempt it with the robot that is open in the workshop. Levels are the exam: robots "
-           "are trained in the workshop, on courses of your own.",
-           true, !nextLevel);
+    button("play", world ? "Free Play" : "Levels", UIRect{x, y, bw, bh},
+           world ? "The level list: replay the levels you have won in the story, and play levels of your own or "
+                   "ones you were sent, with the robot that is open in the workshop."
+                 : "Pick a level and attempt it with the robot that is open in the workshop. Levels are the exam: "
+                   "robots are trained in the workshop, on courses of your own.",
+           true, !nextLevel && !world);
     y -= bh + gap;
     button("workshop", "Workshop", UIRect{x, y, bw, bh},
            "Build robots, set up training courses and train their networks. File > Main Menu comes back here.");
+    y -= bh + gap;
+    button("designer", "Level Designer", UIRect{x, y, bw, bh},
+           "Make levels of your own: shape the ground, place what a robot has to deal with, script events and "
+           "dialog, playtest, and save them to My Levels. Level > Main Menu comes back here.");
     y -= bh + gap;
     button("quit", "Quit", UIRect{x, y, bw, bh}, "Close the game (asks first if the workshop has unsaved changes).");
 
@@ -808,7 +950,8 @@ void GameShell::drawBriefing() {
     line("Open in the workshop; its saved networks drive.", Theme::CaptionText);
 
     const double bw = lm.wPct(140), bh = lm.hPct(34), by = lm.hPct(22);
-    button("levels", "Back  (Esc)", UIRect{m, by, bw, bh}, "Back to the level list.");
+    button("levels", "Back  (Esc)", UIRect{m, by, bw, bh},
+           _fromWorld && _explore.isOpen() ? "Back to " + worldName() + "." : "Back to the level list.");
     button("workshop", "Workshop", UIRect{m + bw + lm.wPct(16), by, bw, bh},
            "Go build or train the robot. A level can not be opened as a training course: train on courses of your own "
            "and come back to see if it learned.");
@@ -843,7 +986,13 @@ void GameShell::drawPlay() {
     button("retry", "Retry  (R)", UIRect{x, by, bw, bh},
            "Start the level over. A level with variation moves its items and the start a little every time.");
     x += bw + gap;
-    if (res.finished && res.won() && lvE && levelOpen(_level + 1)) {
+    if (res.finished && _fromWorld && _explore.isOpen()) {
+        const std::string place = worldName();
+        const double ww = std::max(bw, measureText("Back to " + place, lm.fontBody()) + 28.0);
+        button("world", "Back to " + place, UIRect{x, by, ww, bh},
+               "Back to " + place + ": a win counts for the quests there, and pays its credits.", true, res.won());
+        x += ww + gap;
+    } else if (res.finished && res.won() && lvE && levelOpen(_level + 1)) {
         button("next", "Next level", UIRect{x, by, bw, bh}, "On to the next level's briefing.", true, true);
         x += bw + gap;
     }
@@ -899,7 +1048,7 @@ void GameShell::drawPlay() {
         // Above the buttons, on its own plate (the course behind it can be any colour).
         std::string t = _newBest ? "New best!" : "";
         if (!_earned.empty()) {
-            t += t.empty() ? "Unlocked in the Parts Library: " : "   Unlocked in the Parts Library: ";
+            t += t.empty() ? "Earned: " : "   Earned: ";
             for (size_t i = 0; i < _earned.size(); ++i) t += (i ? ", " : "") + _earned[i];
         }
         const double fs = lm.fontBody();

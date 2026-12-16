@@ -38,6 +38,8 @@ bool campaignUnlockAll() {
 bool Campaign::loadFromFile(const std::string& path, std::string* err) {
     chapters.clear();
     levels.clear();
+    quests.clear();
+    start.clear();
     std::ifstream f(path);
     if (!f) return true;  // no campaign file: no structure
     std::stringstream ss;
@@ -59,6 +61,8 @@ bool Campaign::loadFromFile(const std::string& path, std::string* err) {
             lv.starter = json::extractValue(obj, "starter");
             lv.needStars = std::max(0, json::toInt(json::extractValue(obj, "needStars"), 0));
             lv.rewards = splitList(json::extractValue(obj, "rewards"));
+            lv.credits = std::max(0, json::toInt(json::extractValue(obj, "credits"), 0));
+            lv.starCredits = std::max(0, json::toInt(json::extractValue(obj, "starCredits"), 0));
             json::forEachArrayObject(obj, "courses", [&](const std::string& c) {
                 CampaignCourse course;
                 course.name = json::extractValue(c, "course");
@@ -70,6 +74,16 @@ bool Campaign::loadFromFile(const std::string& path, std::string* err) {
             });
             levels.push_back(std::move(lv));
         });
+    });
+    start = json::extractValue(text, "start");
+    json::forEachArrayObject(text, "quests", [&](const std::string& obj) {
+        StoryQuest q;
+        q.id = json::extractValue(obj, "quest");
+        q.title = json::extractValue(obj, "questTitle");
+        q.text = json::extractValue(obj, "questText");
+        q.goal = json::extractValue(obj, "questGoal");
+        q.reward = json::extractValue(obj, "questReward");
+        if (!q.id.empty() && !findQuest(q.id)) quests.push_back(std::move(q));
     });
     return true;
 }
@@ -216,9 +230,11 @@ bool checkCampaign(const std::string& campaignDir, const std::string& starterDir
     for (fs::directory_iterator it(campaignDir, ec), end; !ec && it != end; it.increment(ec)) {
         const fs::path p = it->path();
         if (p.extension() != ".json" || p.filename() == kCampaignFile) continue;
+        if (TerrainDesign place; place.loadFromFile(p.generic_string()) && place.level.location) continue;  // (checkWorld)
         if (c.indexOf(p.stem().generic_string()) < 0)
             lines.push_back("remark: " + p.filename().generic_string() + " is not listed in the campaign (shown after it, always open)");
     }
+    if (!checkWorld(c, campaignDir, lines)) ok = false;
     return ok;
 }
 

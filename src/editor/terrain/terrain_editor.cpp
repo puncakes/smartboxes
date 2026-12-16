@@ -4,6 +4,7 @@
 #include "editor/commands/property_fields.h"
 #include "terrain/terrain_generator.h"
 #include "terrain/level_check.h"
+#include "game/explore.h"
 #include "sim/simulation_runner.h"
 #include "render/tileset.h"
 #include <iostream>
@@ -26,14 +27,94 @@ void TerrainEditor::toggleEditMode() {
     _gesture = Gesture::None;
     _place.clear();
     _draft.clear();
+    _chooser.clear();
+    _uiManager.closeMenu();  // the designer has its own menus
     if (_editMode) {
         _ed.select(SelType::None, -1);
         _uiManager.showTerrainTab();
     } else
         _uiManager.showRobotTabIfTerrain();
-    std::cout << (_editMode ? "Terrain edit mode: pick elements in the Level Library (left), drag them and their "
-                              "handles, Shift+click a surface to add a vertex, Del removes, Tab returns.\n"
+    std::cout << (_editMode ? "Level Designer: pick a mode (right), then elements in its palette (left); drag them "
+                              "and their handles, Del removes, Tab returns to the workshop.\n"
                             : "Robot edit mode.\n");
+}
+
+const char* TerrainEditor::modeLabel(Mode m) {
+    static const char* kLabels[kModeCount] = {"Ground", "Gameplay", "Scenery", "Story", "Settings"};
+    return kLabels[(int)m];
+}
+const char* TerrainEditor::modeName(Mode m) {
+    static const char* kNames[kModeCount] = {"ground", "gameplay", "scenery", "story", "settings"};
+    return kNames[(int)m];
+}
+
+TerrainEditor::Mode TerrainEditor::modeOf(const Ref& r) const {
+    switch (r.type) {
+        case Sel::Zone:  // a trigger zone is wiring for events; doors and spots are a location's story
+            return r.a >= 0 && r.a < (int)_terrain.level.zones.size() &&
+                           (int)_terrain.level.zones[r.a].kind >= (int)LevelZone::Kind::Trigger
+                       ? Mode::Story
+                       : Mode::Gameplay;
+        case Sel::Item:
+        case Sel::Enemy:
+        case Sel::Prop:
+        case Sel::Spawner: return Mode::Gameplay;
+        case Sel::Event:
+        case Sel::Npc: return Mode::Story;
+        case Sel::Decor: return Mode::Scenery;
+        default: return Mode::Ground;
+    }
+}
+
+TerrainEditor::Mode TerrainEditor::modeOfPlace(const std::string& what) {
+    if (what == "surface" || what == "obstacle" || what == "finish") return Mode::Ground;
+    if (what.rfind("event_", 0) == 0 || what.rfind("story_", 0) == 0 || what == "npc") return Mode::Story;
+    if (what.rfind("scene_", 0) == 0) return Mode::Scenery;  // "scene_<art>": a scenery picture
+    return Mode::Gameplay;
+}
+
+void TerrainEditor::setMode(Mode m) {
+    if (m == _mode) return;
+    _uiManager.applyEditBuffer();
+    _mode = m;
+    _gesture = Gesture::None;
+    _place.clear();
+    _draft.clear();
+    _chooser.clear();
+    _sels.erase(std::remove_if(_sels.begin(), _sels.end(), [&](const Ref& r) { return !inMode(r); }), _sels.end());
+}
+
+bool TerrainEditor::selectTag(const std::string& tag, bool centre) {
+    Ref r;
+    if (!refFromTag(tag, r)) return false;
+    if (!_editMode) toggleEditMode();
+    if (!_editMode) return false;  // a run is on
+    setMode(modeOf(r));
+    _chooser.clear();
+    _sels.assign(1, r);
+    if (centre && r.type != Sel::Spawn && r.type != Sel::Finish) {
+        Vec2 own = r.type == Sel::Vertex     ? _terrain.surfaces[r.a].points[r.b]
+                   : r.type == Sel::Obstacle ? _terrain.obstacles[r.a].pos
+                   : r.type == Sel::Zone     ? _terrain.level.zones[r.a].pos
+                   : r.type == Sel::Item     ? _terrain.level.items[r.a].pos
+                   : r.type == Sel::Enemy    ? _terrain.level.enemies[r.a].pos
+                   : r.type == Sel::Prop     ? _terrain.level.props[r.a].pos
+                   : r.type == Sel::Spawner  ? _terrain.level.spawners[r.a].pos
+                   : r.type == Sel::Event    ? _terrain.level.events[r.a].pos
+                   : r.type == Sel::Decor    ? _terrain.scenery.decor[r.a].pos
+                                             : _terrain.level.npcs[r.a].pos;
+        if (r.type == Sel::Decor) {  // a picture on a layer that was switched off or locked comes back
+            const int layer = _terrain.scenery.decor[r.a].layer;
+            if (layerHidden(layer)) toggleLayerHidden(layer);
+            if (layerLocked(layer)) toggleLayerLocked(layer);
+            _layer = layer;
+            _sels.assign(1, r);
+        }
+        const Vec2 w = toWorld(r, own);
+        _cam.x = w.x;
+        _cam.y = w.y;
+    }
+    return true;
 }
 void TerrainEditor::newLevel() {
     if (_simRunner.isRunning()) return;
@@ -44,7 +125,8 @@ void TerrainEditor::newLevel() {
     _sels.clear();
     changed();
     if (!_editMode) toggleEditMode();
-    _ed.showToast("New level: place elements from the Level Library, add an objective, playtest with F5");
+    setMode(Mode::Ground);
+    _ed.showToast("New level: shape the ground, place gameplay elements, add an objective, playtest with F5");
 }
 
 void TerrainEditor::editLevel(const TerrainDesign& level) {
@@ -87,6 +169,7 @@ void TerrainEditor::addFinish() {
         _terrain.finishX = std::max(_terrain.spawnX + 1.0, mx - 2.0);
         handEdited();
     }
+    setMode(Mode::Ground);
     selectItem(Sel::Finish);
 }
 
@@ -94,11 +177,17 @@ void TerrainEditor::addFinish() {
 // Level elements: zones, items, objectives
 // ---------------------------------------------------------------------------
 
-void TerrainEditor::cycleEnemyKind() {
+void TerrainEditor::setEnemyKind(LevelEnemy::Kind kind) {
     auto& enemies = _terrain.level.enemies;
     if (selType() != Sel::Enemy || selA() < 0 || selA() >= (int)enemies.size()) return;
-    enemies[selA()].kind = (LevelEnemy::Kind)(((int)enemies[selA()].kind + 1) % kLevelEnemyKindCount);
+    if ((int)kind < 0 || (int)kind >= kLevelEnemyKindCount || enemies[selA()].kind == kind) return;
+    enemies[selA()].kind = kind;
     handEdited();
+}
+void TerrainEditor::cycleEnemyKind() {
+    const auto& enemies = _terrain.level.enemies;
+    if (selType() != Sel::Enemy || selA() < 0 || selA() >= (int)enemies.size()) return;
+    setEnemyKind((LevelEnemy::Kind)(((int)enemies[selA()].kind + 1) % kLevelEnemyKindCount));
 }
 
 // Size and travel a prop of that kind starts with.
@@ -144,6 +233,27 @@ TerrainEditor::Ref TerrainEditor::createElement(TerrainDesign& into, const Terra
     if (what == "finish") {
         into.finishX = pos.x;
         return Ref{Sel::Finish};
+    }
+    if (what == "story_exit" || what == "story_spot") {  // a location's door, or a spot to use
+        LevelZone z;
+        z.id = lv.nextZoneId();
+        z.kind = what == "story_exit" ? LevelZone::Kind::Exit : LevelZone::Kind::Interact;
+        z.w = 1.4;
+        z.h = 2.2;
+        z.name = what == "story_exit" ? "door" + std::to_string(z.id) : "Look";
+        rest(z.h * 0.5, 0.0);
+        z.pos = pos;
+        lv.zones.push_back(z);
+        if (what == "story_spot") {  // a spot does something through the event that waits for it
+            LevelEvent e;
+            e.id = lv.nextEventId();
+            e.when = LevelEvent::When::Interact;
+            e.refKind = LevelAction::Target::Zone;
+            e.ref = z.id;
+            e.pos = pos + Vec2(0.0, z.h * 0.5 + 0.6);
+            lv.events.push_back(e);
+        }
+        return Ref{Sel::Zone, (int)lv.zones.size() - 1};
     }
     if (what.rfind("zone_", 0) == 0) {
         LevelZone z;
@@ -240,6 +350,18 @@ TerrainEditor::Ref TerrainEditor::createElement(TerrainDesign& into, const Terra
         } else if (what == "event_chain") {
             e.when = LevelEvent::When::EnemyDestroyed;  // "no enemy left"; its buttons pick anything else
             rest(0.3, -0.7);
+        } else if (what == "event_use") {  // the player uses something: the actor it was dropped at, if any
+            e.when = LevelEvent::When::Interact;
+            e.ref = -1;
+            double best = 1.5;
+            for (const LevelNpc& c : lv.npcs)
+                if (std::fabs(c.pos.x - pos.x) < best) {
+                    best = std::fabs(c.pos.x - pos.x);
+                    e.refKind = LevelAction::Target::Npc;
+                    e.ref = c.id;
+                    pos = c.pos + Vec2(0.0, c.height + 0.7);
+                }
+            if (e.ref < 0) rest(0.3, -0.7);
         } else {
             e.when = LevelEvent::When::Time;
             rest(0.3, -0.7);  // markers float a little above the ground
@@ -255,17 +377,20 @@ TerrainEditor::Ref TerrainEditor::createElement(TerrainDesign& into, const Terra
 // Spawners and events (the selected one)
 // ---------------------------------------------------------------------------
 
-void TerrainEditor::cycleSpawnerKind() {
+void TerrainEditor::setSpawnerKind(int kind) {
     LevelSpawner* s = selectedSpawner();
-    if (!s) return;
-    if (s->make == LevelSpawner::Make::Item) {
-        s->make = LevelSpawner::Make::Enemy;
-        s->proto.kind = LevelEnemy::Kind::Target;
-    } else if ((int)s->proto.kind + 1 < kLevelEnemyKindCount)
-        s->proto.kind = (LevelEnemy::Kind)((int)s->proto.kind + 1);
-    else
+    if (!s || kind < 0 || kind > kLevelEnemyKindCount) return;
+    if (kind == kLevelEnemyKindCount)
         s->make = LevelSpawner::Make::Item;
+    else {
+        s->make = LevelSpawner::Make::Enemy;
+        s->proto.kind = (LevelEnemy::Kind)kind;
+    }
     handEdited();
+}
+void TerrainEditor::cycleSpawnerKind() {  // target -> turret -> drone -> collectibles
+    if (const LevelSpawner* s = selectedSpawner())
+        setSpawnerKind(s->make == LevelSpawner::Make::Item ? 0 : (int)s->proto.kind + 1);
 }
 
 void TerrainEditor::toggleSpawnerGround() {
@@ -275,24 +400,34 @@ void TerrainEditor::toggleSpawnerGround() {
     }
 }
 
-void TerrainEditor::cycleEventWhen() {
+void TerrainEditor::setEventWhen(LevelEvent::When when) {
     LevelEvent* e = selectedEvent();
-    if (!e) return;
-    e->when = (LevelEvent::When)(((int)e->when + 1) % kLevelEventWhenCount);
+    if (!e || (int)when < 0 || (int)when >= kLevelEventWhenCount || e->when == when) return;
+    e->when = when;
     // What it waited for was another kind of thing. Enemies / items: 0 = "none left"; the rest
     // has to be picked.
     e->ref = e->when == LevelEvent::When::EnemyDestroyed || e->when == LevelEvent::When::ItemCollected ? 0 : -1;
     if (e->when == LevelEvent::When::ObjectiveDone && !_terrain.level.objectives.empty()) e->ref = 0;
+    e->refKind = LevelAction::Target::None;
+    if (e->when == LevelEvent::When::Interact && !_terrain.level.npcs.empty()) {  // most often an actor
+        e->refKind = LevelAction::Target::Npc;
+        e->ref = _terrain.level.npcs[0].id;
+    }
     if (!e->repeats()) e->repeat = 1;
     handEdited();
 }
+void TerrainEditor::cycleEventWhen() {
+    if (const LevelEvent* e = selectedEvent())
+        setEventWhen((LevelEvent::When)(((int)e->when + 1) % kLevelEventWhenCount));
+}
 
-// The next thing of the kind the event waits for, in list order.
-void TerrainEditor::cycleEventRef() {
-    LevelEvent* e = selectedEvent();
-    if (!e || !e->usesRef()) return;
+// What the selected event may wait for, in list order.
+std::vector<int> TerrainEditor::eventRefChoices() const {
+    std::vector<int> ids;
+    const auto& events = _terrain.level.events;
+    if (selType() != Sel::Event || selA() < 0 || selA() >= (int)events.size()) return ids;
+    const LevelEvent* e = &events[selA()];
     const LevelData& lv = _terrain.level;
-    std::vector<int> ids;  // what `ref` may be, in order
     switch (e->when) {
         case LevelEvent::When::ZoneEntered:
             for (const LevelZone& z : lv.zones) ids.push_back(z.id);
@@ -314,8 +449,25 @@ void TerrainEditor::cycleEventRef() {
             break;
         default: break;
     }
+    return ids;
+}
+
+void TerrainEditor::setEventRef(int ref) {
+    LevelEvent* e = selectedEvent();
+    if (!e || !e->usesRef()) return;
+    const std::vector<int> ids = eventRefChoices();
+    if (std::find(ids.begin(), ids.end(), ref) == ids.end() || e->ref == ref) return;
+    e->ref = ref;
+    handEdited();
+}
+
+// The next thing of the kind the event waits for, in list order.
+void TerrainEditor::cycleEventRef() {
+    LevelEvent* e = selectedEvent();
+    if (!e || !e->usesRef()) return;
+    const std::vector<int> ids = eventRefChoices();
     if (ids.empty())
-        return _ed.showToast(e->when == LevelEvent::When::ZoneEntered     ? "Add a zone first (Events > Trigger Zone)"
+        return _ed.showToast(e->when == LevelEvent::When::ZoneEntered     ? "Add a zone first (Story > Trigger Zone)"
                              : e->when == LevelEvent::When::ObjectiveDone ? "Add an objective first"
                                                                           : "Add another event first");
     const auto it = std::find(ids.begin(), ids.end(), e->ref);
@@ -324,16 +476,131 @@ void TerrainEditor::cycleEventRef() {
 }
 
 // Show <-> Hide; the other kinds have one meaning for their target.
-void TerrainEditor::cycleActionType(int index) {
+void TerrainEditor::setActionType(int index, LevelAction::Type type) {
     LevelEvent* e = selectedEvent();
     if (!e || index < 0 || index >= (int)e->actions.size()) return;
     LevelAction& a = e->actions[index];
-    if (a.type == LevelAction::Type::Show)
-        a.type = LevelAction::Type::Hide;
-    else if (a.type == LevelAction::Type::Hide)
-        a.type = LevelAction::Type::Show;
-    else
+    const auto showHide = [](LevelAction::Type t) {
+        return t == LevelAction::Type::Show || t == LevelAction::Type::Hide;
+    };
+    if (!showHide(a.type) || !showHide(type) || a.type == type) return;
+    a.type = type;
+    handEdited();
+}
+void TerrainEditor::cycleActionType(int index) {
+    const LevelEvent* e = selectedEvent();
+    if (!e || index < 0 || index >= (int)e->actions.size()) return;
+    setActionType(index, e->actions[index].type == LevelAction::Type::Show ? LevelAction::Type::Hide
+                                                                           : LevelAction::Type::Show);
+}
+
+void TerrainEditor::setActionTarget(int index, char kind, int id) {
+    LevelEvent* e = selectedEvent();
+    if (!e || index < 0 || index >= (int)e->actions.size()) return;
+    LevelAction& a = e->actions[index];
+    const LevelData& lv = _terrain.level;
+    const auto has = [&](char k) {
+        if (k == 'e') return std::any_of(lv.enemies.begin(), lv.enemies.end(), [&](const LevelEnemy& x) { return x.id == id; });
+        if (k == 'i') return std::any_of(lv.items.begin(), lv.items.end(), [&](const LevelItem& x) { return x.id == id; });
+        if (k == 'n') return lv.findNpc(id) != nullptr;
+        if (k == 'w') return lv.findSpawner(id) != nullptr;
+        if (k == 'd') return _terrain.scenery.decorIndex(id) >= 0;
+        if (k == 't') return lv.findTalk(id) != nullptr;
+        return false;
+    };
+    const LevelAction::Target t = kind == 'e'   ? LevelAction::Target::Enemy
+                                  : kind == 'i' ? LevelAction::Target::Item
+                                  : kind == 'n' ? LevelAction::Target::Npc
+                                  : kind == 'w' ? LevelAction::Target::Spawner
+                                  : kind == 'd' ? LevelAction::Target::Decor
+                                                : LevelAction::Target::None;
+    switch (a.type) {
+        case LevelAction::Type::Dialog:  // the speaker, or no one
+            if (id == 0 || kind == '-') {
+                a.kind = LevelAction::Target::None;
+                a.target = 0;
+                break;
+            }
+            if (kind != 'n' || !has('n')) return;
+            a.kind = t;
+            a.target = id;
+            break;
+        case LevelAction::Type::MoveNpc:  // a story actor, or a scenery object
+            if ((kind != 'n' && kind != 'd') || !has(kind)) return;
+            if (a.kind != t && kind == 'd') a.pos = _terrain.scenery.decor[_terrain.scenery.decorIndex(id)].pos + Vec2(2.0, 0.0);
+            a.kind = t;
+            a.target = id;
+            break;
+        case LevelAction::Type::MoveEnemy:
+            if (kind != 'e' || !has('e')) return;
+            a.target = id;
+            break;
+        case LevelAction::Type::Talk:  // (its target is a conversation: `kind` stays None)
+            if (kind != 't' || !has('t')) return;
+            a.target = id;
+            break;
+        case LevelAction::Type::Spawn:
+            if (kind != 'w' || !has('w')) return;
+            a.target = id;
+            break;
+        case LevelAction::Type::Show:
+        case LevelAction::Type::Hide:
+            if ((kind != 'e' && kind != 'i' && kind != 'n' && kind != 'd') || !has(kind)) return;
+            a.kind = t;
+            a.target = id;
+            break;
+        default: return;
+    }
+    handEdited();
+}
+
+void TerrainEditor::addAction(const std::string& what) {
+    if (what == "dialog") return addCueAction();
+    if (what == "camera") return addCameraAction();
+    if (what == "moveNpc") return addMoveAction(false);
+    if (what == "moveEnemy") return addMoveAction(true);
+    LevelEvent* e = selectedEvent();
+    if (!e) return;
+    const LevelData& lv = _terrain.level;
+    LevelAction a;
+    if (what == "spawn") {
+        if (lv.spawners.empty()) return _ed.showToast("Place a spawner first (Gameplay > Spawners)");
+        a.type = LevelAction::Type::Spawn;
+        a.kind = LevelAction::Target::Spawner;
+        a.target = lv.spawners[0].id;
+    } else if (what == "show" || what == "hide") {
+        a.type = what == "show" ? LevelAction::Type::Show : LevelAction::Type::Hide;
+        if (!lv.enemies.empty()) {
+            a.kind = LevelAction::Target::Enemy;
+            a.target = lv.enemies[0].id;
+        } else if (!lv.items.empty()) {
+            a.kind = LevelAction::Target::Item;
+            a.target = lv.items[0].id;
+        } else if (!lv.npcs.empty()) {
+            a.kind = LevelAction::Target::Npc;
+            a.target = lv.npcs[0].id;
+        } else if (!_terrain.scenery.decor.empty()) {
+            a.kind = LevelAction::Target::Decor;
+            a.target = _terrain.scenery.decor[0].id;
+        } else
+            return _ed.showToast("Place an enemy, a pickup, a story actor or scenery first: there is nothing to show or hide");
+    } else if (what == "talk") {  // a conversation starts (a new one when there is none yet)
+        a.type = LevelAction::Type::Talk;
+        a.target = lv.talks.empty() ? addTalk() : lv.talks[0].id;
+        e = selectedEvent();
+    } else if (what == "effect") {  // story script; typed into its row
+        a.type = LevelAction::Type::Effect;
+    } else if (what == "moveDecor") {  // a scenery object glides to a point of its layer (shown only)
+        if (_terrain.scenery.decor.empty()) return _ed.showToast("Place a scenery picture first (Scenery mode)");
+        const SceneDecor& d = _terrain.scenery.decor[0];
+        a.type = LevelAction::Type::MoveNpc;
+        a.kind = LevelAction::Target::Decor;
+        a.target = d.id;
+        a.pos = d.pos + Vec2(2.0, 0.0);
+        a.seconds = 2.0;
+    } else
         return;
+    e->actions.push_back(a);
     handEdited();
 }
 
@@ -425,11 +692,14 @@ void TerrainEditor::cycleActionTarget(int index) {
     handEdited();
 }
 
+void TerrainEditor::setNpcTint(int tint) {
+    LevelNpc* c = selectedNpc();
+    if (!c || tint < 0 || tint >= kNpcTintCount || c->tint == tint) return;
+    c->tint = tint;
+    handEdited();
+}
 void TerrainEditor::cycleNpcTint() {
-    if (LevelNpc* c = selectedNpc()) {
-        c->tint = (c->tint + 1) % kNpcTintCount;
-        handEdited();
-    }
+    if (const LevelNpc* c = selectedNpc()) setNpcTint((c->tint + 1) % kNpcTintCount);
 }
 
 void TerrainEditor::setNpcName(const std::string& name) {
@@ -456,6 +726,7 @@ void TerrainEditor::addAtCamera(const std::string& what, double above) {
     const Ref r = createElement(_terrain, _terrain, what, Vec2(_cam.x, g + above));
     if (r.type == Sel::None) return;
     handEdited();
+    setMode(modeOf(r));
     _sels.assign(1, r);
 }
 
@@ -488,13 +759,29 @@ void TerrainEditor::addProp(LevelProp::Kind kind) {
     addAtCamera(kind == LevelProp::Kind::Door ? "door" : "crate", 0.0);
 }
 
-void TerrainEditor::cyclePropKind() {
+void TerrainEditor::setPropKind(LevelProp::Kind kind) {
     auto& props = _terrain.level.props;
     if (selType() != Sel::Prop || selA() < 0 || selA() >= (int)props.size()) return;
     LevelProp& p = props[selA()];
+    if ((int)kind < 0 || (int)kind >= kLevelPropKindCount || p.kind == kind) return;
     const double foot = p.pos.y - p.h * 0.5;  // keep it standing where it stood
-    propDefaults(p, (LevelProp::Kind)(((int)p.kind + 1) % kLevelPropKindCount));
+    propDefaults(p, kind);
     p.pos.y = foot + p.h * 0.5;
+    handEdited();
+}
+void TerrainEditor::cyclePropKind() {
+    const auto& props = _terrain.level.props;
+    if (selType() != Sel::Prop || selA() < 0 || selA() >= (int)props.size()) return;
+    setPropKind((LevelProp::Kind)(((int)props[selA()].kind + 1) % kLevelPropKindCount));
+}
+
+void TerrainEditor::setPropZone(int zoneId) {
+    auto& props = _terrain.level.props;
+    if (selType() != Sel::Prop || selA() < 0 || selA() >= (int)props.size()) return;
+    const LevelZone* z = zoneId == 0 ? nullptr : _terrain.level.findZone(zoneId);
+    if (zoneId != 0 && (!z || z->kind != LevelZone::Kind::Switch)) return;
+    if (props[selA()].zoneId == zoneId) return;
+    props[selA()].zoneId = zoneId;
     handEdited();
 }
 
@@ -510,7 +797,7 @@ void TerrainEditor::cyclePropZone() {
     int next = 0;
     for (size_t i = from; i < zones.size() && next == 0; ++i)
         if (zones[i].kind == LevelZone::Kind::Switch) next = zones[i].id;
-    if (next == 0 && p.zoneId == 0) return _ed.showToast("Add a switch zone first (Terrain > Add Switch Zone)");
+    if (next == 0 && p.zoneId == 0) return _ed.showToast("Add a switch zone first (Gameplay > Zones > Switch Zone)");
     p.zoneId = next;
     handEdited();
 }
@@ -522,14 +809,23 @@ void TerrainEditor::togglePropLatch() {
     handEdited();
 }
 
-void TerrainEditor::cycleZoneKind() {
+void TerrainEditor::setZoneKind(LevelZone::Kind kind) {
     auto& zones = _terrain.level.zones;
     if (selType() != Sel::Zone || selA() < 0 || selA() >= (int)zones.size()) return;
-    LevelZone::Kind k = (LevelZone::Kind)(((int)zones[selA()].kind + 1) % kLevelZoneKindCount);
-    // Trigger zones belong to a level's events: a training course does not offer them.
-    if (k == LevelZone::Kind::Trigger && !offersEvents()) k = (LevelZone::Kind)(((int)k + 1) % kLevelZoneKindCount);
-    zones[selA()].kind = k;
+    if ((int)kind < 0 || (int)kind >= kLevelZoneKindCount || zones[selA()].kind == kind) return;
+    zones[selA()].kind = kind;
     handEdited();
+}
+void TerrainEditor::cycleZoneKind() {
+    const auto& zones = _terrain.level.zones;
+    if (selType() != Sel::Zone || selA() < 0 || selA() >= (int)zones.size()) return;
+    // (Doors and spots are placed from the Story palette, not cycled to.)
+    const int kinds = (int)LevelZone::Kind::Trigger + 1;
+    if ((int)zones[selA()].kind >= kinds) return;
+    LevelZone::Kind k = (LevelZone::Kind)(((int)zones[selA()].kind + 1) % kinds);
+    // Trigger zones belong to a level's events: a training course does not offer them.
+    if (k == LevelZone::Kind::Trigger && !offersEvents()) k = (LevelZone::Kind)(((int)k + 1) % kinds);
+    setZoneKind(k);
 }
 
 LevelObjective* TerrainEditor::objectiveAt(int index) {
@@ -580,12 +876,24 @@ void TerrainEditor::addObjective() {
     handEdited();
 }
 
-void TerrainEditor::cycleObjectiveType(int index) {
+void TerrainEditor::setObjectiveType(int index, LevelObjective::Type type) {
     LevelObjective* o = objectiveAt(index);
-    if (!o) return;
-    o->type = (LevelObjective::Type)(((int)o->type + 1) % kLevelObjectiveTypeCount);
+    if (!o || (int)type < 0 || (int)type >= kLevelObjectiveTypeCount || o->type == type) return;
+    o->type = type;
     if (o->usesZone() && !_terrain.level.findZone(o->zoneId))
         if (const LevelZone* z = firstTargetZone(_terrain.level, false)) o->zoneId = z->id;
+    handEdited();
+}
+void TerrainEditor::cycleObjectiveType(int index) {
+    if (const LevelObjective* o = objectiveAt(index))
+        setObjectiveType(index, (LevelObjective::Type)(((int)o->type + 1) % kLevelObjectiveTypeCount));
+}
+
+void TerrainEditor::setObjectiveZone(int index, int zoneId) {
+    LevelObjective* o = objectiveAt(index);
+    const LevelZone* z = _terrain.level.findZone(zoneId);
+    if (!o || !o->usesZone() || !z || z->kind == LevelZone::Kind::Hazard || o->zoneId == zoneId) return;
+    o->zoneId = zoneId;
     handEdited();
 }
 
@@ -635,9 +943,41 @@ void TerrainEditor::toggleSequential() {
     handEdited();
 }
 
-void TerrainEditor::toggleAttemptOnly() {
-    _terrain.level.attemptOnly = !_terrain.level.attemptOnly;
+// What the file is: "course" (a level that can also be trained on), "level" (an exam: scripted,
+// never a course) or "location" (a place the player's character walks around in).
+void TerrainEditor::setLevelUse(const std::string& use) {
+    LevelData& lv = _terrain.level;
+    const bool location = use == "location", only = location || use == "level";
+    if (lv.attemptOnly == only && lv.location == location) return;
+    lv.attemptOnly = only;
+    lv.location = location;
     handEdited();
+}
+
+void TerrainEditor::setZoneText(const std::string& field, const std::string& value) {
+    auto& zones = _terrain.level.zones;
+    if (selType() != Sel::Zone || selA() < 0 || selA() >= (int)zones.size()) return;
+    LevelZone& z = zones[selA()];
+    if (field == "tZoneTarget") {
+        if (!value.empty() && exitRequest(value).kind == StoryRequest::Kind::None)
+            return _ed.showToast("Where it leads: LOCATION#DOOR, level:ID, workshop or shop:ID");
+        if (z.target == value) return;
+        z.target = value;
+    } else {
+        if (z.name == value) return;
+        z.name = value;
+    }
+    handEdited();
+}
+
+void TerrainEditor::setAttemptOnly(bool on) {
+    if (_terrain.level.attemptOnly == on) return;
+    _terrain.level.attemptOnly = on;
+    if (!on) _terrain.level.location = false;
+    handEdited();
+}
+void TerrainEditor::toggleAttemptOnly() {
+    setAttemptOnly(!_terrain.level.attemptOnly);
 }
 
 void TerrainEditor::setLevelText(const std::string& field, const std::string& value) {
@@ -651,18 +991,20 @@ void TerrainEditor::setLevelText(const std::string& field, const std::string& va
     handEdited();
 }
 
-void TerrainEditor::cycleControl() {
-    _terrain.level.control = (LevelControl)(((int)_terrain.level.control + 1) % kLevelControlCount);
+void TerrainEditor::setControl(LevelControl control) {
+    if ((int)control < 0 || (int)control >= kLevelControlCount || _terrain.level.control == control) return;
+    _terrain.level.control = control;
     handEdited();
+}
+void TerrainEditor::cycleControl() {
+    setControl((LevelControl)(((int)_terrain.level.control + 1) % kLevelControlCount));
 }
 
 void TerrainEditor::toggleGeneratorGoal() {
     if (!_terrain.generator.enabled) return;
     GeneratorParams gp = _terrain.generator;
     gp.goalZone = !gp.goalZone;
-    const std::string tileset = _terrain.tileset;
-    _terrain = generateTerrain(gp);
-    _terrain.tileset = tileset;
+    generateKeepingLook(gp);
     selectItem(Sel::None);
     changed();
 }
@@ -676,20 +1018,24 @@ void TerrainEditor::debugSelectLevel(char what, int index) {
                   : what == 'w' ? (int)lv.spawners.size()
                   : what == 't' ? (int)lv.events.size()
                                 : (int)lv.enemies.size();
-    if (index >= 0 && index < n)
-        selectItem(what == 'z'   ? Sel::Zone
-                   : what == 'i' ? Sel::Item
-                   : what == 'p' ? Sel::Prop
-                   : what == 'w' ? Sel::Spawner
-                   : what == 't' ? Sel::Event
-                                 : Sel::Enemy,
-                   index);
+    if (index >= 0 && index < n) {
+        const Ref r{what == 'z'   ? Sel::Zone
+                    : what == 'i' ? Sel::Item
+                    : what == 'p' ? Sel::Prop
+                    : what == 'w' ? Sel::Spawner
+                    : what == 't' ? Sel::Event
+                                  : Sel::Enemy,
+                    index};
+        setMode(modeOf(r));
+        _sels.assign(1, r);
+    }
 }
 
 // Terrain tab fields of the level: tLevelTime, the selected zone / item (tZone*, tItem*) and the
 // objective rows ("tObjCount:<index>", "tObjSeconds:<index>"). True if `f` is one of them.
 bool TerrainEditor::applyLevelFieldEdit(const std::string& f, double d) {
     LevelData& lv = _terrain.level;
+    if (applySceneryField(f, d)) return true;  // tDec*, tLay*: a look, the generator stays on
     if (setField(lv, f, d)) {
         handEdited();
         return true;
@@ -800,9 +1146,7 @@ bool TerrainEditor::applyGeneratorField(const std::string& f, double d) {
     if (!_terrain.generator.enabled) return true;
     GeneratorParams gp = _terrain.generator;
     setField(gp, f, d);
-    const std::string tileset = _terrain.tileset;
-    _terrain = generateTerrain(gp);
-    _terrain.tileset = tileset;
+    generateKeepingLook(gp);
     selectItem(Sel::None);  // generated zones / items are new ones
     changed();
     return true;
@@ -827,19 +1171,29 @@ void TerrainEditor::changed() {
     if (_simRunner.isRunning()) std::cout << " - applies from the next run";
     std::cout << "\n";
 }
+// A newly generated ground under the same look: the biome and the hand-placed scenery stay.
+void TerrainEditor::generateKeepingLook(const GeneratorParams& gp) {
+    const std::string tileset = _terrain.tileset;
+    Scenery scenery = std::move(_terrain.scenery);
+    _terrain = generateTerrain(gp);
+    _terrain.tileset = tileset;
+    _terrain.scenery = std::move(scenery);
+}
 void TerrainEditor::setType(TerrainGenType type) {
-    const std::string tileset = _terrain.tileset;  // look survives switching generators
     GeneratorParams gp = _terrain.generator;
     if (type == TerrainGenType::Flat) {
+        const std::string tileset = _terrain.tileset;  // the look survives switching generators
+        Scenery scenery = std::move(_terrain.scenery);
         _terrain = TerrainDesign::flatDefault();
         gp.enabled = false;
         _terrain.generator = gp;  // remember params for switching back
+        _terrain.tileset = tileset;
+        _terrain.scenery = std::move(scenery);
     } else {
         gp.type = type;
         gp.enabled = true;
-        _terrain = generateTerrain(gp);
+        generateKeepingLook(gp);
     }
-    _terrain.tileset = tileset;
     _file.clear();
     changed();
 }
@@ -858,18 +1212,14 @@ void TerrainEditor::newSeed() {
     if (!_terrain.generator.enabled) return;
     GeneratorParams gp = _terrain.generator;
     gp.seed = gp.seed + 1;
-    const std::string tileset = _terrain.tileset;
-    _terrain = generateTerrain(gp);
-    _terrain.tileset = tileset;
+    generateKeepingLook(gp);
     changed();
 }
 void TerrainEditor::adjustDifficulty(double delta) {
     if (!_terrain.generator.enabled) return;
     GeneratorParams gp = _terrain.generator;
     gp.difficulty = std::clamp(std::round((gp.difficulty + delta) * 100.0) / 100.0, 0.0, 1.0);
-    const std::string tileset = _terrain.tileset;
-    _terrain = generateTerrain(gp);
-    _terrain.tileset = tileset;
+    generateKeepingLook(gp);
     changed();
 }
 void TerrainEditor::cycleTileset() {
@@ -899,8 +1249,13 @@ void TerrainEditor::load(const std::string& filename) {
         return;
     }
     // Levels are attempted, not trained on (the command line still opens them, for authoring).
+    // The level designer opens them to be worked on, never as the design's training course.
     if (t.level.attemptOnly) {
-        _ed.showToast("'" + t.name + "' is a level: attempt it from File > Play Levels");
+        if (_editMode) {
+            _uiManager.setDialogPath(FileDialogPurpose::Terrain, filename);
+            return editLevel(t);
+        }
+        _ed.showToast("'" + t.name + "' is a level: attempt it from File > Play Levels, edit it in the Level Designer");
         return;
     }
     _terrain = std::move(t);

@@ -18,8 +18,16 @@ namespace mech {
 
 using ListRow = PropertiesLayout::ListRow;
 
+int PropertiesPanel::tabIndex(const Editor& editor, RightTab t) {
+    if (t == RightTab::Designer) {
+        const TerrainEditor& te = editor.terrainEditor();
+        return std::min(kScrollSlots - 1, 3 + (int)te.mode() * 2 + (te.selCount() == 1 ? 1 : 0));
+    }
+    return t == RightTab::Train ? 1 : t == RightTab::Terrain ? 2 : 0;
+}
+
 PropertiesLayout::Layout PropertiesPanel::layout(const LayoutMetrics& lm, Editor& editor, RightTab tab) {
-    double& scroll = _scroll[tabIndex(tab)];
+    double& scroll = _scroll[tabIndex(editor, tab)];
     auto lyt = PropertiesLayout::build(lm, editor, tab, scroll, _collapsed);
     const double maxScroll = std::max(0.0, lyt.contentH - lyt.clip.h);
     if (scroll > maxScroll) {  // content shrank (collapse, resize, selection change)
@@ -30,7 +38,8 @@ PropertiesLayout::Layout PropertiesPanel::layout(const LayoutMetrics& lm, Editor
 }
 
 bool PropertiesPanel::handleScroll(double yoff, const LayoutMetrics& lm, Editor& editor, RightTab tab) {
-    _scroll[tabIndex(tab)] = std::max(0.0, _scroll[tabIndex(tab)] - yoff * lm.rowH() * 2.0);
+    double& scroll = _scroll[tabIndex(editor, tab)];
+    scroll = std::max(0.0, scroll - yoff * lm.rowH() * 2.0);
     layout(lm, editor, tab);  // clamps
     return true;
 }
@@ -257,7 +266,7 @@ void PropertiesPanel::dragRows(Editor& editor, double mx, double my, const Layou
     if (!_gesture.active) return;
     const double uiY = lm.winH - my;
     auto lyt = layout(lm, editor, tab);
-    double& scroll = _scroll[tabIndex(tab)];
+    double& scroll = _scroll[tabIndex(editor, tab)];
     if (uiY > lyt.clip.y + lyt.clip.h && scroll > 0) {
         scroll = std::max(0.0, scroll - lm.rowH() * 0.5);
         lyt = layout(lm, editor, tab);

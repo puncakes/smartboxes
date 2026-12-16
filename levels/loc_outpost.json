@@ -1,0 +1,106 @@
+{
+  "format": "neuralmech-terrain",
+  "version": 1,
+  "name": "Outpost Kestrel",
+  "spawnX": 0,
+  "tileset": "desert",
+  "finishX": 42,
+  "killY": -3.1,
+  "genEnabled": 0,
+  "genType": "flat",
+  "genSeed": 1,
+  "genLength": 40,
+  "genDifficulty": 0.3,
+  "surfaces": [
+    {"friction": 0.95, "points": [-6, -2.1, -6, -0.1, 2, -0.1, 42, -0.1, 48, -0.1, 48, -2.1]}
+  ],
+  "obstacles": [
+  ],
+  "lvAttemptOnly": 1,
+  "lvLocation": 1,
+  "lvZones": [
+    {"id": 1, "kind": "exit", "x": -3.5, "y": 1, "w": 1.4, "h": 2.2, "zName": "west", "zTarget": "loc_trail#east"},
+    {"id": 2, "kind": "exit", "x": 4, "y": 1, "w": 1.4, "h": 2.2, "zName": "garage", "zTarget": "workshop"},
+    {"id": 3, "kind": "interact", "x": 31.5, "y": 1, "w": 1.4, "h": 2.2, "zName": "Read the duty board"}
+  ],
+  "lvEvents": [
+    {"evId": 1, "evX": 33.5, "evY": 2.7, "evWhen": "interact", "evRef": 3, "evRefKind": "zone", "evActions": [{"acType": "talk", "acTarget": 4}]}
+  ],
+  "lvNpcs": [
+    {"npId": 1, "npName": "Rhea", "npX": 9.5, "npY": -0.1, "npH": 1.6, "npArt": "guard", "npTalk": 1},
+    {"npId": 2, "npName": "Bolt", "npX": 17, "npY": -0.1, "npH": 1.6, "npTint": 1, "npArt": "bot", "npTalk": 2},
+    {"npId": 3, "npName": "Dr. Ilo", "npX": 28.5, "npY": -0.1, "npH": 1.6, "npTint": 2, "npArt": "scientist", "npTalk": 3}
+  ],
+  "lvTalks": [
+    {"tlId": 1, "tlName": "Rhea", "tlNodes": [
+      {"tnId": 1, "tnSpeaker": 1, "tnText": "So you are Mara's pupil. Out here a robot takes orders - you call the skill, it does the walking. First job, the remote course.", "tnIf": "quest:job_remote=new", "tnDo": "quest:start:job_remote", "tnChoices": [{"tcText": "Show me the course.", "tcNext": 8}, {"tcText": "Later.", "tcNext": -1}]},
+      {"tnId": 2, "tnSpeaker": 1, "tnText": "The remote course is waiting. Your keys pick the skill, the robot does the rest.", "tnIf": "quest:job_remote=active", "tnChoices": [{"tcText": "Take me there.", "tcNext": 8}, {"tcText": "Not yet.", "tcNext": -1}]},
+      {"tnId": 3, "tnSpeaker": 1, "tnText": "Good piloting. The next one is long - you get a recover and extra time if it goes wrong. We call it second wind.", "tnIf": "quest:job_wind=new", "tnDo": "quest:start:job_wind", "tnChoices": [{"tcText": "Take me there.", "tcNext": 9}, {"tcText": "I'll train first.", "tcNext": -1}]},
+      {"tnId": 4, "tnSpeaker": 1, "tnText": "Second wind is still open. Spend the assists, that is what they are for.", "tnIf": "quest:job_wind=active", "tnChoices": [{"tcText": "Take me there.", "tcNext": 9}, {"tcText": "Not yet.", "tcNext": -1}]},
+      {"tnId": 5, "tnSpeaker": 1, "tnText": "Now take your hands off it. On the proving ground the robot is on its own - no keys, no help.", "tnIf": "quest:job_proving=new", "tnDo": "quest:start:job_proving", "tnChoices": [{"tcText": "Take me there.", "tcNext": 10}, {"tcText": "I'll train first.", "tcNext": -1}]},
+      {"tnId": 6, "tnSpeaker": 1, "tnText": "The proving ground does not care how you feel about it. Train, then come back.", "tnIf": "quest:job_proving=active", "tnChoices": [{"tcText": "Take me there.", "tcNext": 10}, {"tcText": "Not yet.", "tcNext": -1}]},
+      {"tnId": 7, "tnSpeaker": 1, "tnText": "You have earned your place here. Dr. Ilo at the lab has work with live targets - tell her I cleared you.", "tnNext": -1},
+      {"tnId": 8, "tnNext": -1, "tnDo": "level:campaign/04_remote_control"},
+      {"tnId": 9, "tnNext": -1, "tnDo": "level:campaign/05_second_wind"},
+      {"tnId": 10, "tnNext": -1, "tnDo": "level:campaign/06_proving_ground"}
+    ]},
+    {"tlId": 2, "tlName": "Bolt", "tlNodes": [
+      {"tnId": 1, "tnSpeaker": 2, "tnText": "DEPOT OPEN. Trained robots. Trained skills. A skill fits the body it was trained on.", "tnNext": -1, "tnDo": "shop:depot"}
+    ]},
+    {"tlId": 3, "tlName": "Dr. Ilo", "tlNodes": [
+      {"tnId": 1, "tnSpeaker": 3, "tnText": "The range is closed until the commander clears you. Talk to Rhea, by the garage.", "tnNext": -1, "tnIf": "!quest:job_proving=done"},
+      {"tnId": 2, "tnSpeaker": 3, "tnText": "Cleared? Good. My targets do not shoot back. Yet. Fit a gun and hit every one of them.", "tnIf": "quest:job_targets=new", "tnDo": "quest:start:job_targets", "tnChoices": [{"tcText": "To the range.", "tcNext": 9}, {"tcText": "Later.", "tcNext": -1}]},
+      {"tnId": 3, "tnSpeaker": 3, "tnText": "The targets are still standing. A gun fires along its arrow - teach the robot to aim it.", "tnIf": "quest:job_targets=active", "tnChoices": [{"tcText": "To the range.", "tcNext": 9}, {"tcText": "Not yet.", "tcNext": -1}]},
+      {"tnId": 4, "tnSpeaker": 3, "tnText": "Now they shoot back. The gauntlet - armour matters, and so does cover.", "tnIf": "quest:job_gauntlet=new", "tnDo": "quest:start:job_gauntlet", "tnChoices": [{"tcText": "To the gauntlet.", "tcNext": 10}, {"tcText": "I'll train first.", "tcNext": -1}]},
+      {"tnId": 5, "tnSpeaker": 3, "tnText": "The gauntlet is still armed. A part at zero hit points falls off. Plan for that.", "tnIf": "quest:job_gauntlet=active", "tnChoices": [{"tcText": "To the gauntlet.", "tcNext": 10}, {"tcText": "Not yet.", "tcNext": -1}]},
+      {"tnId": 6, "tnSpeaker": 3, "tnText": "The last one is cargo. Crates through all of it, intact. Special delivery.", "tnIf": "quest:job_delivery=new", "tnDo": "quest:start:job_delivery", "tnChoices": [{"tcText": "Load the crates.", "tcNext": 11}, {"tcText": "I'll train first.", "tcNext": -1}]},
+      {"tnId": 7, "tnSpeaker": 3, "tnText": "The crates are waiting. Lose them and you lose the job.", "tnIf": "quest:job_delivery=active", "tnChoices": [{"tcText": "Load the crates.", "tcNext": 11}, {"tcText": "Not yet.", "tcNext": -1}]},
+      {"tnId": 8, "tnSpeaker": 3, "tnText": "That is everything the outpost has. The Level Designer is yours - build something worse.", "tnNext": -1},
+      {"tnId": 9, "tnNext": -1, "tnDo": "level:campaign/07_target_practice"},
+      {"tnId": 10, "tnNext": -1, "tnDo": "level:campaign/08_gauntlet"},
+      {"tnId": 11, "tnNext": -1, "tnDo": "level:campaign/09_special_delivery"}
+    ]},
+    {"tlId": 4, "tlName": "Duty board", "tlNodes": [
+      {"tnId": 1, "tnText": "OUTPOST KESTREL - Piloted work, see Cmdr. Rhea. Range work, see Dr. Ilo at the lab."},
+      {"tnId": 2, "tnText": "Levels pay credits for a first win and for every new star. The depot takes credits.", "tnNext": -1}
+    ]}
+  ],
+  "lvShops": [
+    {"shId": "depot", "shName": "Kestrel Depot", "shStock": "robot:starter_walker=40, robot:starter_pilot=60, skill:starter_pilot:walk_left=25, skill:starter_pilot:walk_right=25"}
+  ],
+  "scLayers": [
+    {"slId": 1, "slName": "Far background", "slSlot": "backdrop", "slParallax": 0.3, "slShade": 0.75},
+    {"slId": 2, "slName": "Background", "slSlot": "backdrop", "slParallax": 0.7, "slShade": 0.9},
+    {"slId": 3, "slName": "Behind", "slSlot": "behind"},
+    {"slId": 4, "slName": "Front", "slSlot": "front"},
+    {"slId": 5, "slName": "Foreground", "slSlot": "foreground", "slParallax": 1.3, "slShade": 0.35}
+  ],
+  "scDecor": [
+    {"dcId": 1, "dcLayer": 3, "dcArt": "town_fence", "dcX": -5, "dcY": -0.4},
+    {"dcId": 2, "dcLayer": 3, "dcArt": "town_garage", "dcX": 4, "dcY": -0.4},
+    {"dcId": 3, "dcLayer": 3, "dcArt": "town_lamp", "dcX": 8, "dcY": -0.4},
+    {"dcId": 4, "dcLayer": 3, "dcArt": "town_crates", "dcX": 11.5, "dcY": -0.4},
+    {"dcId": 5, "dcLayer": 3, "dcArt": "town_shop", "dcX": 17, "dcY": -0.4},
+    {"dcId": 6, "dcLayer": 3, "dcArt": "town_water_tower", "dcX": 22.5, "dcY": -0.4},
+    {"dcId": 7, "dcLayer": 3, "dcArt": "town_house_tall", "dcX": 27, "dcY": -0.4},
+    {"dcId": 8, "dcLayer": 3, "dcArt": "town_board", "dcX": 31.5, "dcY": -0.4},
+    {"dcId": 9, "dcLayer": 3, "dcArt": "wild_tent", "dcX": 35.5, "dcY": -0.4},
+    {"dcId": 10, "dcLayer": 3, "dcArt": "wild_tent", "dcX": 39, "dcY": -0.4},
+    {"dcId": 11, "dcLayer": 3, "dcArt": "town_fence", "dcX": 43, "dcY": -0.4},
+    {"dcId": 12, "dcLayer": 3, "dcArt": "town_fence", "dcX": 45, "dcY": -0.4},
+    {"dcId": 13, "dcLayer": 2, "dcArt": "far_ridge", "dcX": -4, "dcY": -1.2},
+    {"dcId": 14, "dcLayer": 2, "dcArt": "far_skyline", "dcX": 8, "dcY": -1.2},
+    {"dcId": 15, "dcLayer": 2, "dcArt": "far_ridge", "dcX": 18, "dcY": -1.2},
+    {"dcId": 16, "dcLayer": 2, "dcArt": "far_ridge", "dcX": 28, "dcY": -1.2},
+    {"dcId": 17, "dcLayer": 2, "dcArt": "far_ridge", "dcX": 38, "dcY": -1.2},
+    {"dcId": 18, "dcLayer": 1, "dcArt": "far_mountains", "dcX": -6, "dcY": -6.7},
+    {"dcId": 19, "dcLayer": 1, "dcArt": "far_mountains", "dcX": 3, "dcY": -6.7},
+    {"dcId": 20, "dcLayer": 1, "dcArt": "far_mountains", "dcX": 12, "dcY": -6.7},
+    {"dcId": 21, "dcLayer": 1, "dcArt": "far_mountains", "dcX": 21, "dcY": -6.7},
+    {"dcId": 22, "dcLayer": 4, "dcArt": "town_barrels", "dcX": 13, "dcY": 0},
+    {"dcId": 23, "dcLayer": 4, "dcArt": "wild_rock", "dcX": 24.5, "dcY": 0},
+    {"dcId": 24, "dcLayer": 4, "dcArt": "town_crates", "dcX": 33, "dcY": 0},
+    {"dcId": 25, "dcLayer": 5, "dcArt": "town_lamp", "dcX": 20, "dcY": 0.7},
+    {"dcId": 26, "dcLayer": 5, "dcArt": "wild_boulder", "dcX": 37, "dcY": 0.7}
+  ]
+}

@@ -199,6 +199,28 @@ void LevelProgress::fireEvent(size_t i) {
     }
 }
 
+int LevelProgress::interact(LevelAction::Target kind, int id) {
+    if (!_active || _outcome != Outcome::Running) return 0;
+    int fired = 0;
+    for (size_t i = 0; i < _events.size(); ++i) {
+        const LevelEvent& e = _level.events[i];
+        if (e.when != LevelEvent::When::Interact || e.refKind != kind || e.ref != id) continue;
+        if (!_eventBlocked.empty() && _eventBlocked[i]) continue;
+        fireEvent(i);
+        ++fired;
+    }
+    return fired;
+}
+
+void LevelProgress::setEventAllowed(size_t i, bool allowed) {
+    if (i >= _events.size()) return;
+    if (_eventBlocked.empty()) {
+        if (allowed) return;
+        _eventBlocked.assign(_events.size(), 0);
+    }
+    _eventBlocked[i] = allowed ? 0 : 1;
+}
+
 void LevelProgress::stepEvents(Vec2 chestPos) {
     // Delayed actions that have come due, in the order they were queued.
     for (size_t p = 0; p < _pending.size();) {
@@ -225,6 +247,7 @@ void LevelProgress::stepEvents(Vec2 chestPos) {
         EventState& st = _events[i];
         const int limit = e.repeats() ? std::clamp(e.repeat, 1, kMaxEventRepeat) : 1;
         if (st.tries >= limit) continue;
+        if (!_eventBlocked.empty() && _eventBlocked[i]) continue;  // its story condition does not hold (yet)
         switch (e.when) {
             case LevelEvent::When::Start: fireEvent(i); break;
             case LevelEvent::When::Time:

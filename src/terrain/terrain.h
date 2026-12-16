@@ -2,6 +2,7 @@
 
 #include "mech_math.h"
 #include "terrain/level_data.h"
+#include "terrain/level_scenery.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -67,6 +68,8 @@ struct TerrainDesign {
     // Zones, items and objectives: what makes this terrain a level, or a training course with
     // level elements. Empty on a plain terrain (nothing is tracked, nothing is written).
     LevelData level;
+    // Hand-placed pictures on draw layers (terrain/level_scenery.h): a look only, like the tileset.
+    Scenery scenery;
 
     // Legacy 40 m flat ground (top at kLegacyGroundTop): behaviour matches the
     // old hard-coded box.
@@ -74,6 +77,14 @@ struct TerrainDesign {
 
     // Highest solid surface at x (surfaces and obstacles); killY if none.
     double heightAt(double x) const;
+    // For something that walks (game/avatar.h): the highest surface or obstacle top at x that is
+    // not above maxY (what is higher is a wall, a ceiling or a floor overhead). False: nothing there.
+    bool groundBelow(double x, double maxY, double& ground) const;
+    // Is there something solid at x between y0 and y1 (y0 < y1): ground rising through that span
+    // or an obstacle overlapping it?
+    bool solidAt(double x, double y0, double y1) const;
+    // The x range the surfaces cover (false without surfaces): where something that walks can be.
+    bool walkRangeX(double& minX, double& maxX) const;
     // Highest solid point over [x0, x1].
     double maxHeightOver(double x0, double x1) const;
     // Horizontal extent of all geometry.

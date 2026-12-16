@@ -50,10 +50,13 @@ private:
     RowGesture _gesture;
     RowKey _anchor;  // the last row clicked without Shift
 
-    double _scroll[3] = {0, 0, 0};  // per tab (Robot, Train, Terrain)
+    // Scroll per tab (Robot, Train, Terrain), then per page of the level designer: each of its
+    // modes has one, and another while a single element's card is shown.
+    static constexpr int kScrollSlots = 19;
+    double _scroll[kScrollSlots] = {};
     std::map<std::string, bool> _collapsed;  // section id -> collapsed
     ui::TooltipTimer _tip;  // field/button under the mouse
-    static int tabIndex(RightTab t) { return t == RightTab::Train ? 1 : t == RightTab::Terrain ? 2 : 0; }
+    static int tabIndex(const Editor& editor, RightTab t);
 };
 
 }  // namespace mech

@@ -17,6 +17,7 @@ struct LibraryItem {
     std::string shortcut;
     bool isAction = false;
     const CatalogEntry* entry = nullptr;  // a catalog part (robot/part_catalog.h): a taller row with a thumbnail
+    std::string picture{};  // a scenery picture (render/sprite.h findScenery): a taller row with a thumbnail
 };
 
 // Icon colour for a library item id (also used for rows in the properties list).
@@ -50,6 +51,8 @@ inline Color libraryItemColor(const std::string& id) {
     if (id == "door") return Color{0.6, 0.4, 0.25};
     if (id.rfind("spawner_", 0) == 0) return Color{0.95, 0.5, 0.75};
     if (id.rfind("event_", 0) == 0) return Color{0.72, 0.5, 1.0};
+    if (id == "story_exit") return Color{0.35, 0.85, 0.95};
+    if (id == "story_spot") return Color{0.95, 0.85, 0.40};
     if (id == "npc") return Color{0.35, 0.75, 0.95};
     return Color{0.6, 0.65, 0.75};
 }
@@ -95,7 +98,7 @@ public:
                         double scrollOffset);
 
     // Height of an item's row: catalog parts get room for a thumbnail and a third line.
-    static double rowH(const LayoutMetrics& lm, const LibraryItem& it) { return it.entry ? lm.hPct(42) : lm.itemH(); }
+    static double rowH(const LayoutMetrics& lm, const LibraryItem& it) { return it.entry || !it.picture.empty() ? lm.hPct(42) : lm.itemH(); }
     static UIRect searchFieldRect(const LayoutMetrics& lm);
     static UIRect clearButtonRect(const LayoutMetrics& lm, const UIRect& field);
     // The Parts Library's "Advanced" checkbox, right of the "Search:" label.

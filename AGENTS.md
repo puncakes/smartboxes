@@ -82,6 +82,24 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
   0 fine / 1 a problem.
 - `--biome NAME`: the look of the terrain, whatever built it (`--terrain`, `--terrain-gen`; kept by `--save-terrain`):
   a tileset name, or `none` for flat colours. Never changes a run's result.
+- `--check-art`: one line per scenery picture of `gfx/scenery` (`scenery | name | WxH px | w x h m`) plus
+  `problem: …` (unreadable file) / `remark: …`; exit code 0 fine / 1 a problem. `--check-level F` on a terrain with
+  scenery adds `scenery: n pictures on m layers` and a `remark:` per picture file that is missing. Also one line per
+  character sheet of `gfx/characters` (`character | name | label | WxH px | frame WxH (m) | anim:frames ...`).
+- `--explore F [--explore-script "right:2;run:right:1;jump:right:1;use;next;choose:1;wait:1;print"] [--explore-door NAME]
+  [--talk-story EFFECTS]`: a location file walked by script with a scratch story, no window (`right:S` / `left:S` =
+  walk for S seconds, `use` = [E], `print` = the status line now). Prints each conversation line as it comes up and
+  ends with `Explore: location=NAME pos=x,y ground=0|1 falls=n items=n talk=id use=PROMPT [request=goto:town#gate]
+  flags=... credits=... quests=... parts=... robots=...`. The same script always prints the same lines.
+  `--check-level F` on a location prints `location: yes` instead of `verified:`. An event's Dialog line prints as
+  `Says: ...`; with a `campaign.json` next to the file its quests are on (`Quest done: ID`). Shops: the script ops `shop` (lists
+  the open shop: `K) item | label | price | for sale|owned|problem: ...`), `buy:K` (`Bought: ...` / `Refused: ...`),
+  `leave`. `--explore-story` (needs `--profile DIR`) uses and writes the profile's `story.json` instead of a scratch
+  story and installs what was bought into the profile's `robots/` (`Install: ...` lines).
+- `--play-talk F [--talk-id N] [--talk-choices "2,1"] [--talk-story "set:met, credits:+5"]`: a conversation of a level
+  file played as text against a scratch story (effects of `--talk-story` applied first; the reply taken at each choice,
+  default the first). Prints `Name: text` per line, the replies on offer, `Talk: ended lines=n`, `Request: …` (where an
+  effect would send the player) and `Story: flags=… credits=… quests=… parts=… robots=…`.
 - `--bench-sessions N --population P [--bench-seconds S]`: N sessions of P vs one runner of N×P, in
   robot-steps/s (use a release build).
 - Run smoke tests and screenshots from a throwaway copy (binary + `examples/` + `gfx/`), not from `build/`: session
@@ -96,20 +114,30 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
     `gID,ID,…[:HANDLE:DX:DY]` multi-selection of parts (optionally dragging a handle of the box around it),
     `zN` / `iN` / `eN` / `pN` level zone / item / enemy / prop by index (enters terrain edit mode).
     `:open` opens the parent chooser.
-  - `--screenshot-edit "OP;OP;…"` — terrain edit mode gestures, in order (`TerrainEditor::debugScript`; positions are
-    raw world): `select:REF` / `add:REF` (`zN iN eN pN oN wN tN nN` = zone / item / enemy / prop / obstacle / spawner / event / story actor index, `vS.V` =
+  - `--screenshot-edit "OP;OP;…"` — Level Designer gestures, in order (`TerrainEditor::debugScript`; positions are
+    raw world): `mode:ground|gameplay|scenery|story|settings` (`place:` and `select:` switch to their element's mode themselves),
+    `pick:LIST:VALUE` (a pick list of the right panel: `pick:zoneKind:2`, `pick:objType.0:3`, `pick:eventWhen:3`,
+    `pick:actTarget.0:n1`, `pick:addAction:dialog`, `pick:levelUse:level`; lists and values are the `kChoosers` rows
+    of `actions.cpp`), `select:REF` / `add:REF` (`zN iN eN pN oN wN tN nN dN` = zone / item / enemy / prop / obstacle / spawner / event / story actor / scenery picture index, `vS.V` =
     vertex, `spawn`, `finish`), `grab:HANDLE:DX:DY` (`move`, or a handle of the single selection: `ne nw sw se rot
     travel radius patrol link point.K`; `link` = an event's knob, dropped on an enemy / item / spawner / actor; `point.K` =
     the point of its action K), `place:WHAT:X:Y[:shift]` (a Level Library id), `arm:WHAT`, `click:X:Y[:shift]`,
     `drag:X0:Y0:X1:Y1[:shift]`, `move:X:Y`, `key:copy|paste|dup|all|del|enter|esc|left|right|up|down|undo|redo|mark`
-    (`mark` = an undo step here), `do:ACTION` (a Terrain tab button id, e.g. `do:addObjective`), `snap:STEP`,
+    (`mark` = an undo step here), `do:ACTION` (a button id of the designer's right panel, e.g. `do:addObjective`,
+    `do:pick:addAction` = open that list), `snap:STEP`, `talk:CMD` (the dialog editor's commands: `talk:new`,
+    `talk:open:ID`, `talk:close`, `talk:name:TEXT`, `talk:line` = a new line below the selected one, `talk:select:N`,
+    `talk:says:TEXT`, `talk:speaker:ACTORID|you|none`, `talk:then:N|end|below`, `talk:if:COND`, `talk:does:EFFECTS`,
+    `talk:reply:TEXT>N|end`, `talk:replyif:K:COND`; N = a line's number; no `;` in texts),
+    `set:FIELD=VALUE` (a text or number field of the right panel typed in: `set:tNpcName=Mara`,
+    `set:tZoneTarget=town#gate`, `set:tShopId:0=parts`),
     `save:FILE`. Check an edit by grepping the saved file rather than by a screenshot.
   - `--screenshot-place "OP;OP;…"` — catalog parts, in order (`CanvasTools::placeCatalog`; design coordinates):
     `ID:X:Y` (a click at X,Y with entry ID armed: mounts on the part there, snaps to a socket), `clear` (an empty
     design to build on), `arm:ID` (ID armed: its row lit, sockets shown), `find:TEXT` (the library filter),
     `save:FILE`. Check what was built by grepping the saved file or `--check-design` on it.
   - `--screenshot-camera X:Y:H` — the canvas looks at X,Y and shows H metres above and below (frame a robot: `0:1:1.3`)
-  - `--screenshot-tab robot|train|terrain|render`, `--screenshot-menu file|edit|simulate|view|terrain`
+  - `--screenshot-tab robot|train|terrain|render`, `--screenshot-menu file|edit|simulate|view|terrain` (with
+    `--screenshot-edit`, i.e. in the Level Designer: `level|edit|view`)
   - `--screenshot-tooltip NAME` — tooltip of a properties field / button id (or the Skills window help strip)
   - `--screenshot-sessions N` (train first N skills in background sessions, auto-save on),
     `--screenshot-view K` (show session K), `--screenshot-skills SEL` (Skills & Sessions window with
@@ -122,7 +150,9 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
   - `--screenshot-screen menu|levels|brief:L|play:L` (a game screen; `L` = level id such as `campaign/01_first_steps`
     or its number in the list; `play` attempts it, so give it frames and usually `--attempt-seed`; briefing buttons
     to click first follow the level: `brief:1:starter`, `brief:2:course:0`, `play:1:starter`; `import:FILE` = Terrain > Import Level of that file,
-    then the list). Every other
+    then the list; `explore:FILE[:EXPLORE SCRIPT]` = that location walked as a playtest, the script run first;
+    `story[:EXPLORE SCRIPT]` = the main menu's Start / Continue Story with the profile's story, the script run first:
+    what it asks for, e.g. a level's briefing, is then on screen). Every other
     `--screenshot*` flag starts in the workshop.
 - **Always pass `--profile DIR`** (a scratch folder) when a windowed run could reach the game screens: attempts made
   there write `progress.json` into the profile, which otherwise is the real per-user folder. The profile also decides
@@ -132,33 +162,35 @@ brew install cmake glfw box2d && cmake -S . -B build && cmake --build build -j
 | Path | Purpose |
 |------|---------|
 | `main.cpp` | Mode selection only: parse options, build the terrain, call one mode from `app/` |
-| `app/` | Command line: `cli_options` (flags → `CliOptions`, usage text), `design_setup` (a `--design`'s saved training params / links / slot course as defaults, terrain building), `modes.h` + `run_headless`, `run_attempt` (`--attempt`), `run_editor` (also applies `--screenshot*`), `check_design`, `check_campaign` (`--check-campaign`, `--pack-robot`, `--unpack-robot`), `bench_sessions` |
+| `app/` | Command line: `cli_options` (flags → `CliOptions`, usage text), `design_setup` (a `--design`'s saved training params / links / slot course as defaults, terrain building), `modes.h` + `run_headless`, `run_attempt` (`--attempt`), `run_editor` (also applies `--screenshot*`), `check_design`, `check_campaign` (`--check-campaign`, `--pack-robot`, `--unpack-robot`), `run_explore` (`--explore`), `bench_sessions` |
 | `mech_math.*` | Vec2/Mat3/Mat4/Rng |
 | `physics/` | Thin Box2D 3.x wrapper: bodies/joints/thrusters, terrain chains, ray casts, ground contacts, kinematic bodies. `ownerId != -1` robots don't collide with each other; `privateSlot` = a robot's private collision group with its level props |
 | `robot/` | `robot_design` (editable blueprint; `robot_design.cpp` = add/remove/find/pick, `_parts` = part geometry, `_fragments` = copy/paste, `attachFragment` (a fragment mounted on a host part), re-parenting, `_controllers` = subsystems + test-drive setup, `_json` = one read/write function per item kind) → `Robot` (sensors → network → motors/thrusters). `part_catalog.*`: the part catalog (`parts/*.json` → `CatalogEntry`, `placeCatalogEntry`, sockets) and `designCost` (what a design costs to build). `robot_pack.*`: a design plus every file it links to as one file (`RobotPack`, `packRobot` / `unpackRobot`). `input_layout.*`: single source of input **and** output count/order/names. `controller_layout.*`: per-controller layouts + `TrainTarget`. `robot_brain.*`: `BrainTemplate` (frozen networks, loaded once per run) + per-robot `RobotBrain` (skill switching, signals) |
-| `terrain/` | `TerrainDesign` (polylines, obstacles, spawn/finish/killY, JSON), seeded `terrain_generator`. `level_data` (`LevelData`, the `TerrainDesign::level` member: zones, items, enemies, props (crates, platforms, doors), objectives, time limit, control mode; a terrain with objectives is a level or a training course) and `level_progress` (`LevelProgress`: one robot's items / objectives / win-lose state its own copy of the enemies (hit points, cooldowns) and the mirrored state of its props), `level_check` (`checkLevel`: what is wrong with a level as authored; `levelContentHash` / `levelVerified`: the author's proof) |
+| `terrain/` | `TerrainDesign` (polylines, obstacles, spawn/finish/killY, JSON; `level_scenery` = `Scenery`, the `TerrainDesign::scenery` member: hand-placed pictures on draw layers, a look only), seeded `terrain_generator`. `level_data` (`LevelData`, the `TerrainDesign::level` member: zones, items, enemies, props (crates, platforms, doors), objectives, time limit, control mode; a terrain with objectives is a level or a training course) and `level_progress` (`LevelProgress`: one robot's items / objectives / win-lose state its own copy of the enemies (hit points, cooldowns) and the mirrored state of its props), `level_check` (`checkLevel`: what is wrong with a level as authored; `levelContentHash` / `levelVerified`: the author's proof), `level_talk` (conversations, `TalkRunner`), `story_script` (the conditions / effects language), `level_shop` (`LevelShop`, `ShopItem`: a location's shops) |
 | `sim/` | `SimulationRunner` (population sim loop, evolution timing, playback, test drive, judged level attempt → `AttemptResult`), best-genome replay |
 | `training/` | `training_session` (`SessionManager`, one thread per session), `slot_setup` (controller-slot lookups in a design, course flipping, default network paths; shared by the editor and `app/`) |
 | `evolution/` | `IEvolutionStrategy` / `INetwork`, `strategy_factory`, `EvoStrategyType`, `fitness_config`, `evolution_config`, `network_io` (one network as `neuralmech-network` JSON) |
 | `evolution/neat/`, `evolution/openai_es/` | NEAT (genome, k-means speciation, GA) and OpenAI-ES (`mlp_network`) |
-| `render/` | `Renderer` in two files: `renderer` (window, frames, primitives) and `terrain_renderer` (terrain, 2.5D depth, shadows, markers, the biome's sky / parallax layers / ground decor); `color.h` (`Color`, taken by every draw call), `robot_painter` (`RobotPainter`: robots and design items drawn the same way in every view), `tileset` (terrain textures, 2.5D), `sprite` (`findSprite`: part art `gfx/parts/<name>.png`, `Renderer::drawSprite`), `render_settings` (GL-free, persisted to `render_settings.json`) |
+| `render/` | `Renderer` in three files: `renderer` (window, frames, primitives), `scenery_renderer` (`drawScenery`: the hand-placed pictures of one layer slot), `character_sprite` (`CharacterSheet`, `findCharacter`, `Renderer::drawCharacter`: animated people) and `terrain_renderer` (terrain, 2.5D depth, shadows, markers, the biome's sky / parallax layers / ground decor); `color.h` (`Color`, taken by every draw call), `robot_painter` (`RobotPainter`: robots and design items drawn the same way in every view), `tileset` (terrain textures, 2.5D), `sprite` (`findSprite`: part art `gfx/parts/<name>.png`, `Renderer::drawSprite`), `render_settings` (GL-free, persisted to `render_settings.json`) |
 | `editor/` | `Editor` = coordinator: window, core objects, run loop and the steps that cut across components (selection changes, file I/O, undo, starting runs). `editor.cpp`, `editor_input` (event routing, canvas press / release / click), `editor_render` (the frame; `renderWorld` = the draw order below), `editor_types.h` (`SelType`, `Tool`). The Train tab's parameters, gravity and the fitness being edited are one `EvolutionConfig` (`Editor::training()`; `baseRunConfig()` = what a run uses). Components hold references to the core objects they use plus `Editor& _ed` for coordinator calls; reach one from outside via `editor.<accessor>()` |
 | `editor/document/` | `DesignDocument` (design + undo history + dirty state), `design_history` |
 | `editor/canvas/` | `EditorCamera`, `Selection`, `CanvasTools` (`tools()`: active tool, placing items, clipboard, re-parenting), `PartManipulator` (`manipulator()`: hover, handles, drags; snapping in `part_snap.cpp`) |
-| `editor/terrain/` | `TerrainEditor` (`terrainEditor()`): `terrain_editor.cpp` = the terrain, generator settings, the level's settings, new elements (`createElement`), its own undo history; `terrain_edit_tools.cpp` = terrain edit mode on the canvas, i.e. the level designer (picking, selection, handles, placing from the Level Library, surface drawing, snapping, clipboard, overlay, scripted gestures) |
+| `editor/terrain/` | `TerrainEditor` (`terrainEditor()`): `scenery_edit.cpp` = scenery layers and pictures (layer list, placing, handles, outlines); `terrain_editor.cpp` = the terrain, generator settings, the level's settings, new elements (`createElement`), its own undo history; `terrain_edit_tools.cpp` = terrain edit mode on the canvas, i.e. the level designer (picking, selection, handles, placing from the Level Library, surface drawing, snapping, clipboard, overlay, scripted gestures) |
 | `editor/training/` | `SlotController` (`slots()`: train target, slot files, per-slot setup, sessions, Skills & Sessions commands; `slot_controller.cpp` + `slot_sessions.cpp`), `TestDrive` (`testDrive()`: test keys + defaults → `RobotBrain::Override`; also starts level attempts), `PreviewWindow` (`preview()`: best-robot window, session views) |
 | `editor/commands/` | `property_fields` (one table row per numeric field: label, format, clamping setter, tooltip), `property_edit.cpp` (`Editor::commitPropertyEdit`: which object a field belongs to + after-edit steps), `actions` (one table row per button: click, shows-as-on, tooltip; plus the order in which the area dispatches are tried) |
 | `editor/debug/` | `ScreenshotDriver` (`screenshots()`: everything behind `--screenshot*`) |
-| `editor/shell/` | `GameShell` (`shell()`: main menu, level select, briefing, attempt screen). While a game screen is open it draws the whole frame (`renderWorld` + `renderUi`) and takes all input; `Screen::Workshop` = the editor |
-| `game/` | Editor-free game data: `campaign` (`Campaign`: `levels/campaign.json` → chapters, level order, unlock rule, part rewards, suggested training courses, starter robots; `checkCampaign`), `level_catalog` (`scanLevels`: campaign `levels/` in campaign order + the profile's `levels/` → `LevelEntry`), `progress` (`Progress`: per-level attempts / wins / stars / best time in the profile's `progress.json`) |
-| `editor/ui/` | Hand-rolled UI: bitmap font (`ui_text`), widgets, menu bar, panels, file dialog, fitness editor, Skills & Sessions window (`ui_skill_trainer` = drawing + input, `ui_skill_trainer_layout` = geometry; K), status bar; `*_layout` files compute geometry. Right panel: `properties_builder.h` (`props::Builder` building blocks) + one file per tab / page (`properties_robot_tab`, `properties_controllers`, `properties_train_tab`, `properties_terrain_tab`, `test_panel_layout`), clipped by `properties_layout.cpp` |
+| `editor/shell/` | `GameShell` (`shell()`: main menu, level select, briefing, attempt screen; `game_shell_explore.cpp` = `Screen::Explore`, the player's character in a location). While a game screen is open it draws the whole frame (`renderWorld` + `renderUi`) and takes all input; `Screen::Workshop` = the editor |
+| `game/` | Editor-free game data: `shop` (`shopOffers`, `buyOffer`, `installOwned`), `world_check` (`checkWorld`), `avatar` (`Avatar`: the player's character, a kinematic walker), `explore` (`ExploreSession`: a location being walked: the level's events, using things, conversations, doors), `story_save` (`StorySave`: the player's story in the profile's `story.json`: flags, quests, credits, owned parts / robots, location; answers story conditions and applies effects), `campaign` (`Campaign`: `levels/campaign.json` → chapters, level order, unlock rule, part rewards, suggested training courses, starter robots; `checkCampaign`), `level_catalog` (`scanLevels`: campaign `levels/` in campaign order + the profile's `levels/` → `LevelEntry`), `progress` (`Progress`: per-level attempts / wins / stars / best time in the profile's `progress.json`) |
+| `editor/ui/` | Hand-rolled UI: bitmap font (`ui_text`), widgets, menu bar, panels, file dialog, fitness editor, Skills & Sessions window (`ui_skill_trainer` = drawing + input, `ui_skill_trainer_layout` = geometry; K), dialog editor (`ui_talk_editor`), status bar; `*_layout` files compute geometry. Right panel: `properties_builder.h` (`props::Builder` building blocks) + one file per tab / page (`properties_robot_tab`, `properties_controllers`, `properties_train_tab`, `properties_terrain_tab`, `properties_designer` = the Level Designer's pages and element cards, `test_panel_layout`), clipped by `properties_layout.cpp` |
 | `util/` | `mini_json` (JSON parser/writer), `png_decode` (PNG reader), `thread_pool`, `key_names` (GLFW-free key names for test keys), `profile` (the player's folder: `profile::path(rel)`, `--profile DIR`) |
 
 `levels/` (copied next to the binary): the campaign, one terrain file per level plus `campaign.json`, which lists
 them by chapter in play order (file names are numbered to match, but the list decides) with what each adds: a lesson,
 training courses, a starter robot, part rewards, stars needed. A level file the list does not name is shown after
 the campaign, always open; a file without a required objective is skipped. Without `campaign.json` every level is
-open, in file-name order, and no part is locked.
+open, in file-name order, and no part is locked. `loc_*.json` are the story's locations (`loc_town` = Rustwater,
+`loc_trail`, `loc_outpost`): `campaign.json` names the first one as `start` and lists the `quests` their people hand
+out; each quest's goal is a won level, and a conversation's reply leads to that level's briefing.
 
 `robots/` (copied next to the binary): the campaign's starter robots, one robot pack each (`<name>.robot.json`: the
 design and its trained networks in one file). They were trained with this build's physics: after a change that
@@ -176,6 +208,18 @@ scrapyard are drawn by `tools/gen_biome_tilesets.cpp`, which writes the atlas an
 CMake target: `cmake --build --preset windows-debug --target gen_biome_tilesets`, then
 `build/windows-debug/gen_biome_tilesets gfx [NAME]`; write into a scratch folder and look at the one atlas instead
 of taking screenshots). `underground` has no descriptor and comes from the older `tools/gen_underground_tileset.py`.
+
+`gfx/scenery/<category>_<what>.png`: the pictures the Level Designer's Scenery mode places (64 pixels per metre,
+standing on their bottom edge). The shipped ones (town, wild, far) are drawn by `tools/gen_scenery_sprites.cpp` (its
+own CMake target: `cmake --build --preset windows-debug --target gen_scenery_sprites`, then
+`build/windows-debug/gen_scenery_sprites gfx/scenery [--sheet FILE]`; the sheet is every picture on one enlarged
+picture: look at that one file instead of the pictures).
+
+`gfx/characters/<name>.png` + `<name>.json`: animated people (the player = `player`, story actors by their `art`):
+a grid of frames facing right plus a descriptor (`frameW` / `frameH`, `pxPerMetre`, `feetX` / `feetY`, `anims`: `anim`,
+`row`, `count`, `fps`; the game asks for idle, walk, run, jump, fall, talk). Drawn by
+`tools/gen_character_sprites.cpp` (target `gen_character_sprites`, then
+`build/windows-debug/gen_character_sprites gfx/characters [--sheet FILE]`; the sheet shows a few frames of everyone).
 
 `examples/` (copied next to the binary, like `gfx/`): `example_robot.json` (the default
 walker, opened by the editor at startup) and `terrain_*.json` (`terrain_underground.json` = tileset test
@@ -207,17 +251,19 @@ needs a trained walker or a robot with two skills and test keys).
   `_ed.<accessor>()`, never by including another component's internals.
 - **Top-menu item**: `{label, action}` in `MenuBar::items()` (`ui_menu_bar.cpp`).
 - **Level objective type**: enum value + name in `terrain/level_data.*` (`usesZone()` / `usesSeconds()`, `describe()`),
-  its done-test, target point and partial progress in `LevelProgress` (`level_progress.cpp`), its row controls in
-  `Builder::levelSection()` (`properties_terrain_tab.cpp`). Fitness, compass, HUD and attempts follow from those.
+  its done-test, target point and partial progress in `LevelProgress` (`level_progress.cpp`), its pick-list label
+  (`kObjectiveLabels`) and row controls in `Builder::objectiveList()` (`properties_designer.cpp`). Fitness, compass,
+  HUD and attempts follow from those.
   A new zone kind / item kind: `level_data.*` + `Renderer::drawLevelElements` + `TerrainEditor::addZone` / `addItem`.
 - **Enemy kind**: `LevelEnemy::Kind` + name in `level_data.*` (`shoots()`, `posAt()` = where it is at a level time),
-  its look in `Renderer::drawLevelElements`, its field rows in `Builder::levelSection()` (`kEnemyFields`), a Terrain
-  menu entry. Behaviour that needs the robot's parts or the terrain (who it shoots, line of sight) goes in
+  its look in `Renderer::drawLevelElements`, its field rows (`enemyStats`) and pick-list option (`enemyKinds`) in
+  `Builder::elementCard()`, a Level Library row. Behaviour that needs the robot's parts or the terrain (who it shoots, line of sight) goes in
   `Robot::enemiesFire()`; state that is the enemy's own (hit points, cooldown) in `LevelProgress`.
 - **Prop kind** (physical level object): `LevelProp::Kind` + name in `level_data.*` (`moves()`, JSON keys written only
   for that kind), where it belongs each step in `LevelProgress::propGoal()`, its body in `Robot::buildProps()` (kinematic
   if it moves; `Robot::moveProps()` drives it there), its look in `Renderer::drawLevelElements`, defaults in
-  `propDefaults()` (`terrain_editor.cpp`), field rows (`kPropFields`) in `Builder::levelSection()`, a Terrain menu entry.
+  `propDefaults()` (`terrain_editor.cpp`), its field rows and `propKind` option in `Builder::elementCard()`, a Level
+  Library row.
 - **Weapon / thruster mode**: `DesignThruster::Mode` (+ its JSON `mode` name and extra keys, written only for that
   mode), its firing in `Robot::driveThruster`, its look in `RobotPainter` (`drawGun`), a library tool
   (`Tool::Add*` → `CanvasTools::addThrusterAt`) and its field rows in `Builder::thrusterProps()`. A mode reuses the
@@ -239,21 +285,60 @@ needs a trained walker or a robot with two skills and test keys).
   `props()` / `stand()` write their descriptor entries; add it to `all[]`), regenerate into `gfx/`. No game code: the
   Terrain tab's picker, `--biome` and the menu's Next Biome find it by its file. Hand-made art works the same way:
   an atlas with the standard regions plus a descriptor. Check with `--check-biomes`.
-- **Level Library element** (what terrain edit mode can place): its id and defaults in `TerrainEditor::createElement`
-  (`terrain_editor.cpp`), a row in `LibraryPanel::buildLevelCategories` + its colour in `libraryItemColor`. An element
+- **Character**: a sheet + descriptor in `gfx/characters` (no code: the actor card's Looks list and `--check-art` find
+  it). A generated one is a `Look` row in `tools/gen_character_sprites.cpp` (one rig, posed per frame by the `Anim`
+  table, dressed per look); a new animation is a pose function + a row of `kAnims` there and whoever asks for it by
+  name (`Renderer::drawLevelElements` for actors, `GameShell::renderExploreWorld` for the player).
+- **Location** (a place the player walks): a terrain file with Use = Location (`lvLocation`), authored in the Level
+  Designer like a level: ground, scenery, story actors with conversations, Door / Exit zones (`zName` = the door's
+  name, `zTarget` = `LOCATION#DOOR` / `level:ID` / `workshop` / `shop:ID`), Interact Spots with their event. No code.
+  Check with `--check-level`, walk it with F5 or `--explore`. A locked door is a door with a "When used" event that
+  has a condition and says why (`!flag:gate_open` + a Dialog action): while an event fires for it the door stays shut.
+  In a script, give elements their place by field after placing them (`place:npc:5:0;set:tNpcX=5`): a canvas click
+  lands in the element's own coordinates, which are not the raw world's away from the view centre.
+- **Shop**: Story page > Shops in a location (`lvShops`: `shId`, `shName`, `shStock` = "part:ID, robot:PACK,
+  skill:PACK:SKILL", each with an optional `=PRICE`); whatever applies the effect `shop:ID` opens it. A new kind of
+  item: `ShopItem::Kind` + its syntax in `terrain/level_shop.cpp`, its label / default price / problem in
+  `shopOffers`, what owning it means in `buyOffer` and the files it brings in `installOwned` (`game/shop.cpp`).
+- **Quest**: an entry of `quests` in `levels/campaign.json` (`quest` id, `questTitle`, `questText`, `questGoal` =
+  conditions that complete it, `questReward` = effects), started by the effect `quest:start:ID` somewhere in the
+  world. Credits for levels: `credits` (first win) and `starCredits` (per new star) on the level's campaign entry.
+  Check with `--check-campaign`.
+- **Scenery picture**: a PNG in `gfx/scenery` named `<category>_<what>` (no code: the Scenery palette lists every
+  file under its category, `--check-art` checks them). A generated one is a function in
+  `tools/gen_scenery_sprites.cpp` (an `Img` of its size in metres, painted at 32 px/m and written at twice that;
+  call it from `main`). What a layer or a picture can be told (a new field): the member + JSON key in
+  `terrain/level_scenery.*` (written only when not the default), its use in `Renderer::drawScenery`, a `tLay*` /
+  `tDec*` case in `TerrainEditor::applySceneryField`, its tooltip in `findInfo` (`property_fields.cpp`) and its
+  row in `Builder::sceneryPage()` / the `Sel::Decor` card.
+- **Level Library element** (what the Level Designer can place): its id and defaults in `TerrainEditor::createElement`
+  (`terrain_editor.cpp`), a row in `LibraryPanel::buildLevelCategories` under its mode + its colour in
+  `libraryItemColor`, its mode in `TerrainEditor::modeOfPlace` / `modeOf`. An element
   of a new kind also needs a `TerrainEditor::Sel` value with its cases in `terrain_edit_tools.cpp` (`exists`, `posOf` /
-  `setPos`, `boxOf` or `circleOf` for outline and handles, `pick`, `selectInRect`, delete, clipboard) and a check in
-  `checkLevel` (`terrain/level_check.cpp`) for whatever can make it pointless.
+  `setPos`, `boxOf` or `circleOf` for outline and handles, `pick`, `selectInRect`, delete, clipboard, `refFromTag`),
+  its card in `Builder::elementCard()` and a check in `checkLevel` (`terrain/level_check.cpp`) for whatever can make
+  it pointless.
+- **Pick list** (a choice among named options in the designer's right panel): a row in `kChoosers`
+  (`editor/commands/actions.cpp`: name, what is chosen now, choosing a value, tooltip) + `chooserRow(id, label,
+  options)` in the layout; the setter it calls lives in `TerrainEditor` (`setZoneKind`, `setEventWhen`, …). A list per
+  row of something is `name.<index>` (`objType.2`). Scripts choose with `pick:LIST:VALUE`.
+- **Story condition / effect** (the script of conversations and events): a `StoryTerm::Verb` + its parsing in
+  `parseStoryCond` / `parseStoryEffect` (`terrain/story_script.cpp`; the help texts `storyCondHelp` /
+  `storyEffectHelp` and the tooltips that list the language: `tEvIf`, `tActDo` in `property_fields.cpp`, `cond` /
+  `effects` in `TalkEditor::help`), what it asks in `StoryFacts` + `storyHolds`, or what it changes in
+  `StorySave::apply`. An effect that sends the player somewhere is a `StoryRequest` kind, acted on by whoever plays
+  the conversation.
 - **Level event action** (what an event does): `LevelAction::Type` (before `Other`) + its JSON name and label in
   `terrain/level_events.cpp`, `kLevelActionTypeCount`. One that changes the run: add it to `gameplay()` and act in
   `LevelProgress::runAction` (per robot, batch-step safe). One that is only shown (camera, dialog): leave it out of
   `gameplay()`; it is then recorded as a cue and played for the watched robot (`Editor::drawLevelHud` shows Dialog).
   A presentation action is played in `storyAt`; one with a point (`hasPoint()`) gets a `Handle::Point` diamond on
-  the canvas and `tActX` / `tActY` rows for free; its button goes in the event block of `Builder::levelSection()`.
+  the canvas and `tActX` / `tActY` rows for free; its entry goes in the "Add action..." list of the event card
+  (`Builder::elementCard()`, made by `TerrainEditor::addAction`).
   What the link handle makes when dropped on an element: `TerrainEditor::dropLink`. A new trigger: `LevelEvent::When`
-  + `LevelProgress::eventCondition`, `TerrainEditor::cycleEventRef`.
+  + `LevelProgress::eventCondition`, `TerrainEditor::eventRefChoices` (what it may wait for; `refLabel` names them).
 - **Level assist type** (lifeline): `LevelAssist::Type` + name / label in `level_data.*`, its effect in
-  `SimulationRunner::useAssist`, a uses field (`tAssist*` row of `kLevelFields`) in `Builder::levelSection()`, its
+  `SimulationRunner::useAssist`, a uses field (`tAssist*` row of `kLevelFields`) in `Builder::gameplayPage()`, its
   button in `Builder::testPanel()` (`act:testAssist:<name>`, tooltip in `buttonHelp`) and in `GameShell::drawPlay`.
   The HUD line, the limit of uses, the assist log and `--attempt-assists` follow from those. One that needs a point
   (`levelAssistNeedsPoint`) is spent by a click: `TestDrive::canvasClick` (a waypoint unless a strike is armed).
@@ -473,18 +558,33 @@ needs a trained walker or a robot with two skills and test keys).
 - `MoveEnemy` is gameplay: `LevelProgress` keeps an offset track per enemy (`enemyOffset`, a function of level time),
   added in `enemyPos()`, which everything already asks. Only authored enemies can be named.
 - JSON after `lvProps`, only when set: `lvEvents` (`ev*` keys, actions `ac*`) and `lvSpawners` (`sp*`); unknown
-  action types are kept as read. Events name objectives by index: remove / reorder them through
+  action types are kept as read; a Talk action's conversation is `acTarget` without `acKind`. Events name objectives by index: remove / reorder them through
   `LevelData::removeObjective` / `TerrainEditor::moveObjectiveUp`. Deleting an element calls `LevelData::forgetTarget`
   (a watching `ref` becomes -1 = nothing; 0 means "none left" for enemies / items).
 - Editor: spawners and event markers are drawn only by `TerrainEditor::drawOverlay` (solid arrows = actions, dashed =
   what an event waits for, a violet ring = not there at the start). Generator: `spawners=N` / `genSpawners`.
 
-**Level designer** (terrain edit mode, `terrain_edit_tools.cpp`)
-- The left panel is the Level Library while editing (`LibraryPanel` in level mode; item ids are what
-  `TerrainEditor::armPlace` takes). A click on the canvas places the armed element under the mouse; whatever stands on
-  the ground is lifted out of it (`createElement`). The menu's Add entries use the same code at the middle of the view.
+**Level designer** (`TerrainEditor::editMode()`, `terrain_edit_tools.cpp`; Tab, the main menu, a briefing's "Edit level")
+- It is a workspace of its own: while it is open nothing of the robot workshop is shown. `UIManager::designerOpen()`
+  swaps the right panel's tabs for the mode strip and its page for `RightTab::Designer` (`Builder::designerPage()`,
+  `properties_designer.cpp`), the menu bar for Level / Edit / View (`MenuBar::items(…, designer)`), the left panel for
+  the mode's palette (`LibraryPanel::setLevelPalette`); the canvas draws a faint silhouette of the design at the
+  spawn instead of the design and its handles (`Editor::renderWorld`), and the robot's tool keys are off.
+- Modes (`TerrainEditor::Mode`: Ground, Gameplay, Scenery, Story, Settings; keys 1-5): each element belongs to one
+  (`modeOf`: vertices, obstacles, markers = Ground; zones, items, enemies, props, spawners = Gameplay; scenery
+  pictures = Scenery; events, story actors, trigger zones = Story). Only the mode's elements are picked, box-selected and outlined; the rest is dimmed
+  (`Renderer::LevelFade`, the overlay's alphas). A double-click on another mode's element, placing from a palette,
+  `selectTag` (the `sel:<tag>` list buttons) and an event's link knob (`dropLink` picks across modes) switch modes.
+- The right panel shows the selected element's card (`elementCard()`), a count while several are selected, else the
+  mode's page. Choices among named options are pick lists (`chooserRow`, `kChoosers`; the open one is
+  `TerrainEditor::chooser()`, closed by any canvas click, Esc or a mode change); the older `*Cycle` actions remain
+  for scripts. The workshop's Terrain tab keeps only generator, biome, course markers and a summary of the level.
+- A click on the canvas places the armed palette element under the mouse; whatever stands on
+  the ground is lifted out of it (`createElement`). Item ids are what `TerrainEditor::armPlace` takes.
+- An attempt-only file can be opened from the designer (Level > Open, Ctrl+O): `TerrainEditor::load` hands it to
+  `editLevel` while `editMode()` is on, and still refuses it in the workshop.
 - The selection is a list of `TerrainEditor::Ref` (`selection()`); `selType()` / `selA()` / `selB()` describe it only
-  while exactly one element is selected, which is when the Terrain tab shows fields and the canvas handles.
+  while exactly one element is selected, which is when the right panel shows its card and the canvas its handles.
 - Two coordinate spaces: vertices, obstacles and the markers are raw world; zones, items, enemies and props are in
   design coordinates (drawn through `Editor::designXf()`, whose offset grows away from the view centre). Go through
   `toOwn` / `toWorld` / `ownScale`; snapping happens in the element's own coordinates, so its fields show round numbers.
@@ -493,7 +593,7 @@ needs a trained walker or a robot with two skills and test keys).
 - Pasted / duplicated elements get new ids; a door copied with its switch zone follows the copy. Deleting a zone
   removes the objectives that named it and clears the `zoneId` of its doors (ids are reused: a stale one would bind
   the door to the next zone made).
-- Check (`checkLevel`): shown in the Terrain tab's Level section and by `--check-level`. Proof
+- Check (`checkLevel`): shown by the designer's Gameplay and Settings pages (`Builder::levelCheck()`) and by `--check-level`. Proof
   (`LevelData::proof`, keys `lvProofHash` / `lvProofTime` / `lvProofHelp` after `lvAttemptOnly`): a won attempt of the
   workshop's own terrain stores `levelContentHash()` (`TestDrive::update` → `TerrainEditor::noteWin`; never for a
   level of the game shell). The hash covers everything but the name, briefing and proof, so any edit that changes how
@@ -501,6 +601,100 @@ needs a trained walker or a robot with two skills and test keys).
 - `TerrainEditor::newLevel` / `editLevel` (briefing's "Edit level", own levels only) replace the workshop's terrain
   without resetting its undo history: Ctrl+Z brings the old one back. `editLevel` clears the terrain's file name so
   the level does not become the design's course link.
+
+**Scenery** (`terrain/level_scenery.*`, `render/scenery_renderer.cpp`, `editor/terrain/scenery_edit.cpp`)
+- A look only, like the biome: `Scenery` (`TerrainDesign::scenery`) is layers (`SceneLayer`: id, name, slot, parallax,
+  shade, opacity) and pictures on them (`SceneDecor`: id, layer, art, position = the middle of its bottom edge, scale,
+  angle, flip, name). Nothing collides with it, no `sim/` / `robot/` / `physics/` code may read it, `levelContentHash`
+  ignores it (decorating keeps a level verified) and regenerating the ground keeps it (`generateKeepingLook`). JSON
+  `scLayers` (`sl*`) / `scDecor` (`dc*`) after every level key, only when set.
+- Slots, in draw order (several layers per slot, drawn in list order; pictures in list order within a layer): sky and
+  biome layers → **Backdrop** (parallax below 1) → `drawTerrainBack` → **Behind** (the walkway's far edge) →
+  **Actors** (the robots' depth, drawn before them) → robots → `drawTerrainFront` → **Front** → level elements →
+  `drawTerrainForeground` → **Foreground** (parallax above 1). `Renderer::drawScenery(terrain, slot, SceneDraw)` is
+  called at those points by `Editor::renderWorld` and `PreviewWindow::drawWorldView`; the workshop canvas leaves
+  the Foreground out outside the designer (it would cover the robot being built). A backdrop is drawn behind a
+  biome's back wall: a scene with a far distance needs a biome with a sky.
+- A picture's position is in its layer's coordinates: `SceneTransform` (`Renderer::sceneTransformFor`: the view's
+  eye, the slot's depth, the layer's parallax) maps it to the world, so every layer has its own. The designer goes
+  through `Editor::sceneXf(layer)` and the `Ref` overloads of `toOwn` / `toWorld` / `ownScale`. Moving a picture to
+  another layer or a layer to another slot keeps it where it is on the canvas (the coordinates are converted).
+- Designer (Scenery mode): the palette is every file of `gfx/scenery` (ids `scene_<art>`), a click places it on the
+  active layer (`activeLayer()`; the first picture makes the five standard layers), standing on the ground under the
+  mouse. Corner handles scale about the bottom centre, the knob turns, `[` / `]` reorder within the layer. Hidden and
+  locked layers are editor-only state (never saved). Scenery edits go through `sceneEdited()`, not `handEdited()`:
+  they do not turn a generated course into a hand-edited one.
+- Events: `LevelAction::Target::Decor` (Show / Hide, and `MoveNpc` with that kind) is presentation only, like story
+  actors: recorded as cues, played by `storyAt(…, &scenery)` into `StoryState::decor` (`DecorPose`), which
+  `sceneryPoses()` hands to `drawScenery`. A picture some Show names is not there at the start (derived, as for
+  enemies); the designer draws it faintly (`SceneDraw::ghostAlpha`).
+
+**Story** (`terrain/level_talk.*`, `terrain/story_script.*`, `game/story_save.*`, `editor/terrain/story_edit.cpp`)
+- Conversations (`LevelData::talks`, JSON `lvTalks` with `tl*` / lines `tn*` / replies `tc*`, written after `lvNpcs`)
+  are shown only: `levelContentHash` ignores them, as it ignores an event's condition and every Interact event.
+  A line (`TalkNode`): speaker (a story actor's id, `kTalkNarrator`, `kTalkPlayer`), text, `cond`, `effects`, `next`
+  (`kTalkNext` = the line below, `kTalkEnd`, or a line's id) and up to four replies (`TalkChoice`: text, `next`,
+  `cond`). A line whose condition fails is skipped and the line below gets its turn (special case above, usual
+  case below); a line without text only applies its effects.
+- `TalkRunner` is the one place that plays a conversation (the dialog editor's preview, `--play-talk`, the game):
+  it takes "does this condition hold" and "apply this effect" as callbacks and knows nothing about saves.
+- Story script is strings: conditions and effects as comma-separated terms (`story_script.h` lists the language).
+  Whatever stores one checks it first (`checkStoryConds` / `checkStoryEffects`: the designer refuses script that
+  does not parse with a toast), so stored script always parses; `checkLevel` still remarks on files edited by hand.
+- A robot's run never depends on a story: `LevelProgress` never evaluates a condition (an event's `cond` is ignored
+  there), Interact events never fire, a Talk action is a cue that `storyAt` plays by itself (the conversation's first
+  path, `talkFirstPath`, each line up for `talkLineSeconds`), an Effect action is a cue nothing acts on.
+- `StorySave` (`game/`, editor-free) is the player's story: it implements `StoryFacts` (what conditions ask) and
+  `apply()` (effects; a shop / level / goto / workshop effect changes nothing and comes back as a `StoryRequest`).
+  Without a file it is a scratch story (previews, playtests, `--play-talk`): same behaviour, never written. Lists
+  are stored as one comma-separated string each (names never hold a comma).
+- Designer: a story actor's "When used" (`LevelNpc::talk`, `npTalk`) starts a conversation; an event's Talk action
+  does too; `event_use` places an Interact event (`evRefKind` + `evRef`: the actor / zone / scenery object used).
+  The dialog editor (`TalkEditor`, `ui_talk_editor.*`) is a modal window open while `TerrainEditor::talkOpen()`;
+  every edit goes through `story_edit.cpp`, so undo and saving need nothing of their own. Deleting a line makes
+  whatever led to it end the conversation; deleting a conversation clears the actors and Talk actions that named it.
+
+**Locations** (`game/avatar.*`, `game/explore.*`, `editor/shell/game_shell_explore.cpp`)
+- A location is a terrain file with `lvLocation` (always `lvAttemptOnly` too): its level data is its content. It has
+  no required objective, so `scanLevels` never lists it as a level. Zone kinds `Exit` and `Interact` (appended;
+  `LevelZone::name` / `target`, JSON `zName` / `zTarget` only when set) belong to the designer's Story mode, are never
+  shown to a run and do nothing in a robot level.
+- No physics: `Avatar` asks the `TerrainDesign` for the ground (`groundBelow`, `solidAt`, `walkRangeX`: surfaces and
+  obstacle tops; the ends of the surfaces are walls) at a fixed 1/60 s step, so a walk is exactly repeatable. Props
+  (crates, platforms, doors) have no bodies in a location.
+- `ExploreSession` runs the place with the level's own machinery: a `LevelProgress` on a copy of the level without
+  objectives, time limit and hazard zones, stepped with the character where a robot's chest would be (trigger zones,
+  timers, pickups, Show / Hide, cues). What a location adds is judged in the session only: story conditions
+  (`LevelProgress::setEventAllowed`), using things (`LevelProgress::interact`, then an actor's own conversation or a
+  door), Talk cues as answered conversations (`TalkRunner`), Effect cues applied to the `StorySave`. With neither
+  call used, `LevelProgress` behaves as before (robot runs are untouched). The world waits while a conversation is on.
+- Whoever owns the session acts on `request()` (a door or an effect: another location, a level's briefing, the
+  workshop, a shop) once the conversation is over, and saves the story when `takeStoryChanged()`. Never copy a
+  session while a conversation is on (its callbacks point at it).
+- The shell (`Screen::Explore`) is the only owner in the game: real time to fixed steps, keys, the follow camera,
+  the player's sheet, the HUD. `Renderer::storyView` tells `drawLevelElements` what only the owner knows (the
+  animation clock, who speaks, where the player is so actors turn to them). `WorldExtras` lets
+  `PreviewWindow::drawWorldView` show a level's state without a robot and draw the player.
+- A briefing or the workshop reached from the world leads back there (`GameShell::backToWorld`, `MenuBar::backTo`).
+  The designer's Playtest [F5] of a location is `GameShell::playtestLocation`: a scratch story, nothing written, and
+  requests are only told (a toast).
+
+**Shops, credits, quests** (`terrain/level_shop.*`, `game/shop.*`, `game/world_check.cpp`)
+- The story owns things by name (`StorySave`: parts by catalog id, robots by pack name, skills as `PACK:SKILL`);
+  buying (`buyOffer`) only changes the story. Files follow from it: `installOwned` unpacks every owned robot that
+  has no copy in the profile's `robots/` (a copy that exists is the player's and is never replaced) and adds every
+  owned skill that is on no robot yet to a design whose controller has the same driver layout hash as in the pack
+  (the skill entry, its network into `<name>_networks/`, its test key); a skill that fits no robot stays owned and
+  is tried again at the next purchase. Robots handed out by an effect (`robot:PACK`) are installed the same way.
+- Part locks (`GameShell::partLockReason`): free when the story owns the part; else locked by an unwon reward level
+  (as before), else by any shop of any location file that sells it (`"$<shop> (<place>)"`). A part no level
+  rewards and no shop sells is free. `--unlock-all` lifts everything.
+- Credits come from `campaign.json` (a level's `credits` / `starCredits`, paid in `GameShell::update` when the
+  attempt is recorded), quest rewards and effects. Quests complete themselves (`StorySave::updateQuests`, called by
+  the explore session whenever the story changed, and when coming back from a level).
+- `--check-campaign` also checks the world (`checkWorld`): `place | …`, `shop | …`, `quest | …` lines; a door or
+  effect that leads to something that is not there, a location that cannot be reached from `start` are problems.
+- `--profile` is applied before any mode runs (`main.cpp`): every mode that touches the profile must stay behind it.
 
 **Game shell** (`GameShell`, `game/`)
 - A level is attempted with the workshop's current design on the level's own terrain: `TestDrive::start(true, &level)`.
@@ -523,6 +717,12 @@ needs a trained walker or a robot with two skills and test keys).
 - Unlock rule (`Campaign::unlocked`): the first level is open; a later one once the level before it is won and the
   player has its `needStars` stars on campaign levels. The player's own levels and unlisted files are always open.
   `GameShell::levelOpen` is the one test (list rows, the briefing's Attempt, `play()`, "Next level").
+- Story mode (`GameShell::storyMode()`: the campaign names a `start` location that exists) replaces that rule: the
+  main menu offers Start / Continue Story (`enterLocation` at the story's saved location and door) and Free Play (the
+  level list). A campaign level is then open when it was won, or when the world sent the player to it
+  (`_worldLevel`, set by a `level:ID` request and by `--screenshot-screen brief|play`); `needStars` is not asked.
+  A briefing, attempt or workshop reached from the world leads back there ("Back to <place>", `backToWorld`), where
+  the win completes its quest. Without `start` nothing changes.
 - Part rewards lock catalog entries in the Parts Library only (`LibraryPanel::lockReason` → `GameShell::partLockReason`):
   a part that is some level's reward cannot be armed from the library until that level is won. Designs are never
   checked (a loaded or pasted design may hold locked parts), and `CanvasTools::placeCatalog` (`--screenshot-place`)

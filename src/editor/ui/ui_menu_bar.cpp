@@ -18,6 +18,12 @@ const MenuDef kMenus[] = {
     {OpenMenu::File, "File", 38}, {OpenMenu::Edit, "Edit", 38},       {OpenMenu::Simulate, "Simulate", 62},
     {OpenMenu::View, "View", 38}, {OpenMenu::Terrain, "Terrain", 52},
 };
+// The level designer's bar: nothing of the robot workshop.
+const MenuDef kDesignerMenus[] = {
+    {OpenMenu::Level, "Level", 42},
+    {OpenMenu::Edit, "Edit", 38},
+    {OpenMenu::View, "View", 38},
+};
 
 double dropdownWidth(const LayoutMetrics& lm) {
     return lm.wPct(160);
@@ -37,8 +43,58 @@ double barTextY(const LayoutMetrics& lm) {
 // Menu contents
 // ---------------------------------------------------------------------------
 
-std::vector<MenuBar::Item> MenuBar::items(OpenMenu menu, bool simRunning) {
+std::string MenuBar::backTo;
+
+std::vector<MenuBar::Item> MenuBar::items(OpenMenu menu, bool simRunning, bool designer) {
+    std::vector<Item> out = baseItems(menu, simRunning, designer);
+    // The workshop was entered from the world: its first menu leads back there.
+    if (!backTo.empty() && (menu == OpenMenu::File || menu == OpenMenu::Level))
+        out.insert(out.begin(), Item{"Back to " + backTo, [](Editor& e) { e.shell().backToWorld(); }});
+    return out;
+}
+
+std::vector<MenuBar::Item> MenuBar::baseItems(OpenMenu menu, bool simRunning, bool designer) {
     const Item sep{"", nullptr};
+    if (designer) {
+        switch (menu) {
+            case OpenMenu::Level:
+                return {
+                    {"New Level", [](Editor& e) { e.terrainEditor().newLevel(); }},
+                    {"Open...", [](Editor& e) { e.ui().showTerrainLoadDialog(); }},
+                    {"Save As...", [](Editor& e) { e.ui().showTerrainSaveDialog(); }},
+                    {"Save to My Levels", [](Editor& e) { e.shell().saveUserLevel(e.terrain()); }},
+                    {"Import Level...", [](Editor& e) { e.ui().showLevelImportDialog(); }},
+                    sep,
+                    {simRunning ? "Stop Playtest [F5]" : "Playtest [F5]", [](Editor& e) { runAction(e, "act:testAttempt"); }},
+                    sep,
+                    {"Back to the Workshop [Tab]", [](Editor& e) { e.terrainEditor().toggleEditMode(); }},
+                    {"Main Menu", [](Editor& e) { e.shell().open(GameShell::Screen::MainMenu); }},
+                };
+            case OpenMenu::Edit:
+                return {
+                    {"Undo [Ctrl+Z]", [](Editor& e) { e.undo(); }},
+                    {"Redo [Ctrl+Y]", [](Editor& e) { e.redo(); }},
+                    sep,
+                    {"Copy [Ctrl+C]", [](Editor& e) { e.terrainEditor().copySelection(); }},
+                    {"Paste [Ctrl+V]", [](Editor& e) { e.terrainEditor().paste(); }},
+                    {"Duplicate [Ctrl+D]", [](Editor& e) { e.terrainEditor().duplicateSelection(); }},
+                    {"Select All [Ctrl+A]", [](Editor& e) { e.terrainEditor().selectAll(); }},
+                    sep,
+                    {"Delete [Del]", [](Editor& e) { e.terrainEditor().deleteSelected(); }},
+                    sep,
+                    {"Next Snap Step", [](Editor& e) { e.terrainEditor().cycleSnap(); }},
+                };
+            case OpenMenu::View:
+                return {
+                    {"Home [H]", [](Editor& e) { e.resetCamera(); }},
+                    {"Zoom In", [](Editor& e) { e.zoomIn(); }},
+                    {"Zoom Out", [](Editor& e) { e.zoomOut(); }},
+                    sep,
+                    {"Next Biome", [](Editor& e) { e.terrainEditor().cycleTileset(); }},
+                };
+            default: return {};
+        }
+    }
     switch (menu) {
         case OpenMenu::File:
             return {
@@ -104,33 +160,11 @@ std::vector<MenuBar::Item> MenuBar::items(OpenMenu menu, bool simRunning) {
                                       {"Save Terrain As...", [](Editor& e) { e.ui().showTerrainSaveDialog(); }},
                                       {"Save to My Levels", [](Editor& e) { e.shell().saveUserLevel(e.terrain()); }},
                                       {"Import Level...", [](Editor& e) { e.ui().showLevelImportDialog(); }},
-                                      {"New Level", [](Editor& e) { e.terrainEditor().newLevel(); }},
                                       {"Playtest Level [F5]", [](Editor& e) { runAction(e, "act:testAttempt"); }},
                                       sep,
-                                      {"Edit Terrain [Tab]", [](Editor& e) { e.terrainEditor().toggleEditMode(); }},
-                                      {"Add Obstacle", [](Editor& e) { e.terrainEditor().addObstacle(); }},
-                                      {"Add Finish Line", [](Editor& e) { e.terrainEditor().addFinish(); }},
-                                      sep,
-                                      {"Add Goal Zone",
-                                       [](Editor& e) { e.terrainEditor().addZone(LevelZone::Kind::Goal); }},
-                                      {"Add Hazard Zone",
-                                       [](Editor& e) { e.terrainEditor().addZone(LevelZone::Kind::Hazard); }},
-                                      {"Add Switch Zone",
-                                       [](Editor& e) { e.terrainEditor().addZone(LevelZone::Kind::Switch); }},
-                                      {"Add Item", [](Editor& e) { e.terrainEditor().addItem(); }},
-                                      {"Add Crate",
-                                       [](Editor& e) { e.terrainEditor().addProp(LevelProp::Kind::Crate); }},
-                                      {"Add Platform",
-                                       [](Editor& e) { e.terrainEditor().addProp(LevelProp::Kind::Platform); }},
-                                      {"Add Door",
-                                       [](Editor& e) { e.terrainEditor().addProp(LevelProp::Kind::Door); }},
-                                      {"Add Target",
-                                       [](Editor& e) { e.terrainEditor().addEnemy(LevelEnemy::Kind::Target); }},
-                                      {"Add Turret",
-                                       [](Editor& e) { e.terrainEditor().addEnemy(LevelEnemy::Kind::Turret); }},
-                                      {"Add Drone",
-                                       [](Editor& e) { e.terrainEditor().addEnemy(LevelEnemy::Kind::Drone); }},
-                                      {"Add Objective", [](Editor& e) { e.terrainEditor().addObjective(); }},
+                                      // Everything a level is made of is placed in the designer.
+                                      {"New Level", [](Editor& e) { e.terrainEditor().newLevel(); }},
+                                      {"Level Designer [Tab]", [](Editor& e) { e.terrainEditor().toggleEditMode(); }},
                                   });
             return out;
         }
@@ -153,27 +187,31 @@ std::vector<MenuBar::Item> MenuBar::items(OpenMenu menu, bool simRunning) {
 // Geometry (shared by drawing and hit testing)
 // ---------------------------------------------------------------------------
 
-std::vector<MenuBar::Tab> MenuBar::tabs(const LayoutMetrics& lm) const {
+std::vector<MenuBar::Tab> MenuBar::tabs(const LayoutMetrics& lm, bool designer) const {
     std::vector<Tab> out;
     double x = lm.wPct(8);
-    for (auto& def : kMenus) {
+    const auto add = [&](const MenuDef& def) {
         double w = lm.wPct(def.widthPct);
         out.push_back(
             {def.id, def.label, UIRect{x, lm.winH - lm.topBarH() + lm.gapXS() * 0.5, w, lm.topBarH() - lm.gapXS()}});
         x += w + lm.gapS();
-    }
+    };
+    if (designer)
+        for (auto& def : kDesignerMenus) add(def);
+    else
+        for (auto& def : kMenus) add(def);
     return out;
 }
 
-MenuBar::Dropdown MenuBar::dropdown(const LayoutMetrics& lm, OpenMenu menu, bool simRunning) const {
+MenuBar::Dropdown MenuBar::dropdown(const LayoutMetrics& lm, OpenMenu menu, bool simRunning, bool designer) const {
     Dropdown out;
     if (menu == OpenMenu::None) return out;
-    out.items = items(menu, simRunning);
+    out.items = items(menu, simRunning, designer);
     double dropH = 0;
     for (auto& it : out.items) dropH += it.isSeparator() ? separatorHeight(lm) : rowHeight(lm);
     // Aligned under its tab.
     double dropX = 0;
-    for (auto& t : tabs(lm))
+    for (auto& t : tabs(lm, designer))
         if (t.menu == menu) dropX = t.rect.x;
     const double dropW = dropdownWidth(lm), dropY = lm.winH - lm.topBarH() - dropH;
     out.bounds = UIRect{dropX, dropY, dropW, dropH};
@@ -190,10 +228,10 @@ MenuBar::Dropdown MenuBar::dropdown(const LayoutMetrics& lm, OpenMenu menu, bool
 // Drawing
 // ---------------------------------------------------------------------------
 
-void MenuBar::render(Renderer& renderer, const LayoutMetrics& layout, OpenMenu openMenu) const {
+void MenuBar::render(Renderer& renderer, const LayoutMetrics& layout, OpenMenu openMenu, bool designer) const {
     const auto [mx, uiY] = ui::mousePos(renderer, layout.winH);
     const double textY = barTextY(layout);
-    for (auto& tab : tabs(layout)) {
+    for (auto& tab : tabs(layout, designer)) {
         bool active = (openMenu == tab.menu);
         bool hov = tab.rect.contains(mx, uiY);
         Color bg = Theme::PanelBg;
@@ -209,10 +247,10 @@ void MenuBar::render(Renderer& renderer, const LayoutMetrics& layout, OpenMenu o
     }
 }
 
-void MenuBar::renderDropdown(Renderer& renderer, const LayoutMetrics& layout, OpenMenu openMenu,
-                             bool simRunning) const {
+void MenuBar::renderDropdown(Renderer& renderer, const LayoutMetrics& layout, OpenMenu openMenu, bool simRunning,
+                             bool designer) const {
     if (openMenu == OpenMenu::None) return;
-    auto dd = dropdown(layout, openMenu, simRunning);
+    auto dd = dropdown(layout, openMenu, simRunning, designer);
     drawUIRect(renderer, dd.bounds, Theme::BtnBg);
     drawUIRectOutline(renderer, dd.bounds, Color{0.27, 0.28, 0.33});
     const auto [mx, uiY] = ui::mousePos(renderer, layout.winH);
@@ -242,16 +280,17 @@ bool MenuBar::handleMouseButton(Editor& editor, int button, int action, double m
                                 const LayoutMetrics& layout, OpenMenu& openMenu) const {
     if (action != GLFW_PRESS || button != GLFW_MOUSE_BUTTON_LEFT) return false;
     const double uiY = layout.winH - my;
+    const bool designer = editor.terrainEditor().editMode();
     // Click in the bar: toggle the menu under the cursor (or close when none).
     if (my < layout.topBarH()) {
         OpenMenu hit = OpenMenu::None;
-        for (auto& t : tabs(layout))
+        for (auto& t : tabs(layout, designer))
             if (t.rect.contains(mx, uiY)) hit = t.menu;
         openMenu = (hit != OpenMenu::None && openMenu != hit) ? hit : OpenMenu::None;
         return true;
     }
     if (openMenu == OpenMenu::None) return false;
-    auto dd = dropdown(layout, openMenu, editor.isSimRunning());
+    auto dd = dropdown(layout, openMenu, editor.isSimRunning(), designer);
     if (dd.bounds.contains(mx, uiY)) {
         for (size_t i = 0; i < dd.rows.size(); ++i) {
             if (!dd.rows[i].contains(mx, uiY)) continue;

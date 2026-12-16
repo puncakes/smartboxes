@@ -170,7 +170,8 @@ void applyScreenshotOptions(Editor& editor, const ScreenshotOptions& shot) {
                                                               {"edit", OpenMenu::Edit},
                                                               {"simulate", OpenMenu::Simulate},
                                                               {"view", OpenMenu::View},
-                                                              {"terrain", OpenMenu::Terrain}};
+                                                              {"terrain", OpenMenu::Terrain},
+                                                              {"level", OpenMenu::Level}};
     for (auto& [name, menu] : kMenus)
         if (shot.menu == name) editor.debugOpenMenu(menu);
 }

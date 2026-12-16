@@ -214,6 +214,13 @@ bool TestDrive::action(const std::string& a) {
         return true;
     }
     if (a == "testAttempt") {
+        if (_ed.terrain().level.location) {  // a location is walked, not attempted
+            if (busy)
+                _ed.showToast("Stop the run before walking the location");
+            else
+                _ed.shell().playtestLocation(_ed.terrain(), _ed.terrain().name);
+            return true;
+        }
         if (isDriving())
             _ed.stopSimulation();
         else if (busy)

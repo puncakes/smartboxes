@@ -4,6 +4,7 @@
 #include "editor/ui/ui_text.h"
 #include "render/renderer.h"
 #include "editor/editor.h"
+#include <cctype>
 #include <sstream>
 #include <iomanip>
 
@@ -18,8 +19,10 @@ void StatusBar::render(Renderer& renderer, const LayoutMetrics& layout, Editor& 
         mode = "PRESS A KEY - Esc cancels, Del removes";
     else if (editor.isSimRunning())
         mode = runner->isAttempt() ? "ATTEMPT" : runner->isTest() ? "TEST DRIVE" : runner->isPlayback() ? "PLAYBACK" : "SIMULATING";
-    else if (editor.terrainEditor().editMode())
-        mode = "TERRAIN";
+    else if (editor.terrainEditor().editMode()) {  // the level designer: its mode
+        mode = TerrainEditor::modeLabel(editor.terrainEditor().mode());
+        for (char& c : mode) c = (char)std::toupper((unsigned char)c);
+    }
     else if (!editor.tools().pickParentSlot.empty()) {
         const std::string& s = editor.tools().pickParentSlot;
         mode = std::string("PICK ") +

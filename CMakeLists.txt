@@ -84,6 +84,7 @@ set(SOURCES
   src/editor/commands/actions.cpp
   src/editor/debug/screenshot_driver.cpp
   src/editor/shell/game_shell.cpp
+  src/editor/shell/game_shell_explore.cpp
   src/editor/canvas/canvas_tools.cpp
   src/editor/training/slot_controller.cpp
   src/editor/training/test_drive.cpp
@@ -104,6 +105,22 @@ set(SOURCES
   src/editor/ui/properties_layout.cpp
   src/editor/ui/properties_train_tab.cpp
   src/editor/ui/properties_terrain_tab.cpp
+  src/editor/ui/properties_designer.cpp
+  src/editor/ui/ui_talk_editor.cpp
+  src/editor/terrain/scenery_edit.cpp
+  src/editor/terrain/story_edit.cpp
+  src/terrain/level_scenery.cpp
+  src/terrain/level_talk.cpp
+  src/terrain/level_shop.cpp
+  src/terrain/story_script.cpp
+  src/game/story_save.cpp
+  src/game/avatar.cpp
+  src/game/explore.cpp
+  src/game/shop.cpp
+  src/game/world_check.cpp
+  src/app/run_explore.cpp
+  src/render/scenery_renderer.cpp
+  src/render/character_sprite.cpp
   src/editor/ui/properties_robot_tab.cpp
   src/editor/ui/properties_controllers.cpp
   src/editor/ui/test_panel_layout.cpp
@@ -186,6 +203,22 @@ add_executable(gen_part_sprites EXCLUDE_FROM_ALL tools/gen_part_sprites.cpp src/
 target_include_directories(gen_part_sprites PRIVATE src)
 if(WIN32)
   target_compile_definitions(gen_part_sprites PRIVATE _USE_MATH_DEFINES NOMINMAX)
+endif()
+
+# Art tool, not part of the game: draws the placeholder scenery pictures into gfx/scenery (see tools/gen_scenery_sprites.cpp).
+#   cmake --build --preset windows-debug --target gen_scenery_sprites && <build dir>/gen_scenery_sprites gfx/scenery
+add_executable(gen_scenery_sprites EXCLUDE_FROM_ALL tools/gen_scenery_sprites.cpp src/util/png_writer.cpp)
+target_include_directories(gen_scenery_sprites PRIVATE src)
+if(WIN32)
+  target_compile_definitions(gen_scenery_sprites PRIVATE _USE_MATH_DEFINES NOMINMAX)
+endif()
+
+# Art tool, not part of the game: draws the placeholder character sheets into gfx/characters (see tools/gen_character_sprites.cpp).
+#   cmake --build --preset windows-debug --target gen_character_sprites && <build dir>/gen_character_sprites gfx/characters
+add_executable(gen_character_sprites EXCLUDE_FROM_ALL tools/gen_character_sprites.cpp src/util/png_writer.cpp)
+target_include_directories(gen_character_sprites PRIVATE src)
+if(WIN32)
+  target_compile_definitions(gen_character_sprites PRIVATE _USE_MATH_DEFINES NOMINMAX)
 endif()
 
 # Art tool, not part of the game: draws the biome atlases and their descriptors into gfx (see tools/gen_biome_tilesets.cpp).

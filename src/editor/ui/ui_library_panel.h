@@ -18,8 +18,9 @@ public:
 
     // `levelMode`: terrain edit mode, where the panel is the Level Library (what can be placed on a
     // terrain) and `placing` the element being placed (TerrainEditor::placing()).
-    // Whether the Level Library offers event scripting: only while the terrain is a level.
-    void setLevelEvents(bool on);
+    // The level designer's palette: what its mode (TerrainEditor::Mode as an int) can place.
+    // `events`: the terrain is a level, so the Story mode offers event scripting.
+    void setLevelPalette(int mode, bool events);
     void render(Renderer& renderer, const LayoutMetrics& layout, Tool currentTool, bool isSimRunning,
                 const std::string& activePreset = "", bool levelMode = false, const std::string& placing = "");
 
@@ -66,7 +67,8 @@ private:
 
     void buildDefaultCategories();
     void buildLevelCategories();
-    bool _levelEvents = false;  // the Level Library lists the Events category (the terrain is a level)
+    bool _levelEvents = false;  // the Story palette lists events (the terrain is a level)
+    int _levelPalette = 0;  // TerrainEditor::Mode whose palette _levelCategories holds
     // legacy helpers now delegate to LibraryLayout
     std::string lower(const std::string& s) const;
     bool matchesSearch(const LibraryItem& it, const std::string& qLower) const;
